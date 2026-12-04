@@ -1,0 +1,19 @@
+{
+  "version": 4,
+  "configurations": [
+    {
+      "name": "Linux GCC x64",
+      "includePath": [
+        "${workspaceFolder}/src/core",
+        "${workspaceFolder}/src/platform",
+        "${workspaceFolder}/src/third_party"
+      ],
+      "defines": [
+        "VGA_LINUX_SYMVERS"
+      ],
+      "compilerPath": "/usr/bin/gcc",
+      "cStandard": "gnu11",
+      "intelliSenseMode": "linux-gcc-x64"
+    }
+  ]
+}
