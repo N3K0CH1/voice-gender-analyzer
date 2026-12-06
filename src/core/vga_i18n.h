@@ -4,7 +4,7 @@
 #include <string.h>
 
 #define VGA_NUM_LANGS 10
-#define VGA_APP_VERSION "v1.2.2"
+#define VGA_APP_VERSION "v1.3.0"
 
 static const char *const VGA_LANG_CODES[VGA_NUM_LANGS] = {
     "en", "de", "es", "fr", "it", "pt", "nl", "pl", "ru", "ja"
@@ -631,16 +631,16 @@ static const char *const VGA_UI_STRS[U_KEY_COUNT][VGA_NUM_LANGS] = {
     },
     [U_RPT_DATE] = { "Analyzed", "Analysiert am", "Fecha", "Date", "Data", "Data", "Datum", "Data analizy", "Дата", "解析日時" },
     [U_RPT_FOOTER] = {
-        "Voice Gender & Acoustic Analyzer v1.2.2  ·  by N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.2.2  ·  von N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.2.2  ·  por N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.2.2  ·  par N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.2.2  ·  di N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.2.2  ·  por N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.2.2  ·  door N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.2.2  ·  autor: N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.2.2  ·  автор: N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.2.2  ·  Author: N3K0CH1"
+        "Voice Gender & Acoustic Analyzer v1.3.0  ·  by N3K0CH1",
+        "Voice Gender & Acoustic Analyzer v1.3.0  ·  von N3K0CH1",
+        "Voice Gender & Acoustic Analyzer v1.3.0  ·  por N3K0CH1",
+        "Voice Gender & Acoustic Analyzer v1.3.0  ·  par N3K0CH1",
+        "Voice Gender & Acoustic Analyzer v1.3.0  ·  di N3K0CH1",
+        "Voice Gender & Acoustic Analyzer v1.3.0  ·  por N3K0CH1",
+        "Voice Gender & Acoustic Analyzer v1.3.0  ·  door N3K0CH1",
+        "Voice Gender & Acoustic Analyzer v1.3.0  ·  autor: N3K0CH1",
+        "Voice Gender & Acoustic Analyzer v1.3.0  ·  автор: N3K0CH1",
+        "Voice Gender & Acoustic Analyzer v1.3.0  ·  Author: N3K0CH1"
     },
     [U_SET_SCALE] = {
         "Interface Scale", "Oberflächen-Skalierung", "Escala de interfaz", "Échelle de l'interface",
@@ -1307,6 +1307,87 @@ static const char *const VGA_NB_DIR_TR[5][VGA_NUM_LANGS - 2][3] = {
 static inline const char *vga_nb_dir_str(int slot, int li, int field) {
     if (li < 2 || li >= VGA_NUM_LANGS || slot < 0 || slot >= 5 || field < 0 || field >= 3) return "";
     return VGA_NB_DIR_TR[slot][li - 2][field];
+}
+
+/* Direction-specific coaching refinements for li >= 2:
+   0 = Male High Vocal Fry (>18% with firm closure)
+   1 = Female Fry-Only (gentle closure already on target, reduce phrase-end fry)
+   2 = NB Sibilant Low (<5800 Hz: brighten slightly forward)
+   3 = NB Sibilant High (>7400 Hz: soften slightly back)
+   4 = NB Prosody Monotone (<1.4 st: add gentle 2-3 st melodic movement)
+   5 = NB Prosody Wide (>3.2 st: calm wide pitch swings into smooth 2-3 st arcs) */
+static const char *const VGA_COACH_DIR2_TR[6][VGA_NUM_LANGS - 2][3] = {
+    /* 0: Male High Vocal Fry */
+    {
+        { "Sostener la voz grave con aire continuo (reducir vocal fry)", "La resonancia grave suena más rica con apoyo de aire constante en lugar de crepitación tensa al final.", "Tararea cómodo en registro de pecho con cuello suelto y mantén el aire fluido hasta el punto." },
+        { "Soutenir le grave par un souffle continu (réduire le fry)", "Une voix grave résonne mieux lorsqu'elle est portée par un flux d'air régulier plutôt qu'un craquement serré.", "Fredonnez calmement en voix de poitrine sans tension et gardez l'air fluide jusqu'en fin de phrase." },
+        { "Sostenere la voce grave con il fiato (ridurre il vocal fry)", "Il registro grave suona più pieno quando è sostenuto da un flusso d'aria continuo anziché da crepitii compressi.", "Canticchia comodo di petto con collo rilassato e accompagna il respiro fino a fine frase." },
+        { "Sustentar a voz grave com fluxo de ar (reduzir o vocal fry)", "A ressonância grave soa mais encorpada com ar contínuo em vez de crepitação tensa no final das frases.", "Faça um zumbido confortável no peito com pescoço solto e mantenha o ar fluindo até o fim." },
+        { "Ondersteun een lage stem met ademstroom (minder vocal fry)", "Een lage resonantie klinkt voller met rustige ademsteun dan met geknepen gekraak aan het zinseinde.", "Neurie ontspannen in je borststem met losse nek en houd een gelijkmatige ademstroom aan." },
+        { "Podprzyj niski głos oddechem (ogranicz nadmiar vocal fry)", "Niski rezonans brzmi najpełniej przy równym przepływie powietrza zamiast ściśniętego trzeszczenia na końcu zdań.", "Mrucz swobodnie w rejestrze piersiowym z luźną szyją i prowadź oddech do końca frazy." },
+        { "Поддержите низкий голос дыханием (меньше вокал-фрая)", "Глубокий тембр звучит богаче на ровном свободном выдохе, а не за счёт зажатого скрипа связок в конце фраз.", "Спокойно помычите в грудном регистре без зажима шеи и сохраняйте плавный выдох до точки." },
+        { "低い声を安定した息で支える（過度なボーカルフライを軽減）", "低い共鳴は喉を締めた軋み（フライ）ではなく、文末までゆったり息を流して支えると豊かに響きます。", "首の力を抜いて楽な胸声でハミングし、句点まで滑らかな呼気を保って話しましょう。" }
+    },
+    /* 1: Female Fry-Only */
+    {
+        { "Reducir el vocal fry y sostener los finales de frase", "Tu cierre vocal ya es suave, pero el aire cae en crepitación al cerrar frases; mantén un soplo continuo hasta la última sílaba.", "Suspira un 'Haaa...' ligero en ~210 Hz y enlázalo con frases cortas manteniendo el apoyo final." },
+        { "Réduire le craquement (vocal fry) en fin de phrase", "Votre fermeture vocale est déjà douce, mais le souffle retombe parfois en fry en fin de phrase ; gardez un flux continu.", "Soupirez un léger 'Haaa...' vers 210 Hz et prolongez ce souffle régulier jusqu'au dernier mot." },
+        { "Ridurre il vocal fry sostenendo la fine delle frasi", "La chiusura vocale è già morbida, ma il fiato cala nel vocal fry a fine frase; mantieni aria costante fino all'ultima sillaba.", "Sospira un leggero 'Haaa...' intorno a 210 Hz e porta quel flusso continuo nelle parole finali." },
+        { "Reduzir o vocal fry sustentando o fim das frases", "Seu fechamento vocal já é suave, mas o ar cai em crepitação no final; mantenha fluxo leve e contínuo até a última sílaba.", "Solte um 'Haaa...' suave em ~210 Hz e mantenha esse apoio leve até o fim da frase." },
+        { "Verminder vocal fry aan het einde van zinnen", "Je stembandsluiting is al zacht, maar de adem zakt aan het zinseinde soms weg in fry; houd lichte ademsteun vast.", "Zucht een zachte 'Haaa...' rond 210 Hz en draag die rustige adem door tot het laatste woord." },
+        { "Ogranicz vocal fry i podtrzymuj końce zdań", "Zwarcie fałdów jest już miękkie, ale pod koniec fraz pojawia się chrypka (fry); utrzymaj lekki wydech do ostatniej sylaby.", "Westchnij delikatnie 'Haaa...' około 210 Hz i zachowaj ten płynny oddech do końca zdania." },
+        { "Уменьшите вокал-фрай в окончаниях фраз", "Смыкание связок уже мягкое, но к концу фраз дыхание ослабевает и переходит в скрип; сохраняйте лёгкий выдох до конца.", "Мягко выдохните «Хааа...» около 210 Гц и удерживайте плавный поток воздуха на последних словах." },
+        { "文末のボーカルフライを抑えて最後まで息を支える", "普段の声門閉鎖は十分柔らかいですが、文末で息が落ちて軋みやすいため最後の音節まで軽く息を流しましょう。", "210 Hz付近で優しい「ハァー…」の息の流れを作り、文末の単語までそのまま支えます。" }
+    },
+    /* 2: NB Sibilant Low (<5800 Hz) */
+    {
+        { "Aclarar suavemente las 'S' graves hacia la zona neutra", "Acerca ligeramente la punta de la lengua a los alvéolos superiores para dar nitidez equilibrada (6,0–7,1 kHz).", "Lee frases cotidianas manteniendo una 'S' clara y centrada sin redondear los labios." },
+        { "Éclaircir légèrement les 'S' graves vers la zone neutre", "Rapprochez légèrement la pointe de la langue des alvéoles supérieures pour une 'S' nette et équilibrée (6,0–7,1 kHz).", "Lisez des phrases courantes avec des 'S' clairs et centrés sans arrondir les lèvres." },
+        { "Schiarire leggermente le 'S' basse verso la fascia neutra", "Avvicina di poco la punta della lingua agli alveoli superiori per una 'S' nitida ed equilibrata (6,0–7,1 kHz).", "Leggi frasi quotidiane mantenendo una 'S' chiara e centrata senza arrotondare le labbra." },
+        { "Clarear suavemente os sons de 'S' graves para a faixa neutra", "Aproxime levemente a ponta da língua dos alvéolos superiores para um 'S' limpo e equilibrado (6,0–7,1 kHz).", "Leia frases do dia a dia mantendo um 'S' claro e centralizado sem arredondar os lábios." },
+        { "Verhelder lage 'S'-klanken licht richting de neutrale zone", "Breng het puntje van de tong iets dichter bij de bovenste tandkas voor een heldere, neutrale 'S' (6,0–7,1 kHz).", "Lees alledaagse zinnen met een lichte, gecentreerde 'S' zonder lipronding." },
+        { "Lekko rozjaśnij niskie 'S' w stronę pasma neutralnego", "Zbliż odrobinę czubek języka do górnych dziąseł, aby uzyskać czyste, wyważone 'S' (6,0–7,1 kHz).", "Czytaj codzienne zdania z wyraźnym, wyśrodkowanym 'S' bez zaokrąglania warg." },
+        { "Слегка осветлите низкие «С» к нейтральному диапазону", "Приблизьте кончик языка чуть ближе к верхним альвеолам для чистой сбалансированной «С» (6,0–7,1 кГц).", "Читайте повседневные фразы с чёткой центральной «С», не округляя губы." },
+        { "低めのサ行（S音）を少し前にして中立帯域へ明るく整える", "舌先を上の歯茎にわずかに近づけ、6.0〜7.1 kHzのバランスの取れた明瞭な「S」音を作りましょう。", "唇を丸めずリラックスさせ、日常会話文をすっきりとしたサ行で読みます。" }
+    },
+    /* 3: NB Sibilant High (>7400 Hz) */
+    {
+        { "Suavizar ligeramente las 'S' agudas hacia la zona neutra", "Relaja las comisuras de los labios y apoya la lengua cómodamente en los alvéolos para centrar la 'S' (6,0–7,1 kHz).", "Lee el texto de calibración dejando las 'S' suaves, limpias y sin silbido agudo." },
+        { "Adoucir légèrement les 'S' très aigus vers la zone neutre", "Relâchez la tension des lèvres et laissez la pointe de la langue reposer sur les alvéoles (6,0–7,1 kHz).", "Lisez le texte de calibration avec des 'S' souples, nets et sans sifflement excessif." },
+        { "Ammorbidire leggermente le 'S' molto acute verso il centro", "Rilassa la tensione delle labbra lasciando poggiare la lingua comodamente sugli alveoli (6,0–7,1 kHz).", "Leggi il testo di calibrazione mantenendo le 'S' morbide e prive di sibilo acuto." },
+        { "Suavizar levemente os sons de 'S' agudos para a faixa neutra", "Relaxe a tensão labial e deixe a ponta da língua pousar confortável nos alvéolos (6,0–7,1 kHz).", "Leia o texto de calibração com 'S' macio, limpo e sem chiado estridente." },
+        { "Verzacht scherpe 'S'-klanken licht naar het neutrale midden", "Ontspan de lipspanning en laat de tongpunt rustig bij de tandkas rusten voor een neutrale 'S' (6,0–7,1 kHz).", "Lees de kalibratietekst met rustige, milde 'S'-klanken zonder scherpe sis." },
+        { "Lekko zmiękcz ostre 'S' w stronę strefy neutralnej", "Rozluźnij napięcie warg i oprzyj czubek języka swobodnie za dziąsłami dla neutralnego 'S' (6,0–7,1 kHz).", "Przeczytaj tekst kalibracyjny z miękkim, spokojnym 'S' bez ostrego świstu." },
+        { "Слегка смягчите резкие «С» к нейтральной зоне", "Расслабьте губы и свободно располагайте кончик языка у альвеол для спокойной «С» (6,0–7,1 кГц).", "Прочтите калибровочный текст с мягкими, естественными «С» без резкого свиста." },
+        { "鋭すぎるサ行（S音）を少し和らげて中立帯域へ整える", "口元の緊張を解き、舌先を上の歯茎にゆったり添えて6.0〜7.1 kHzの落ち着いたサ行に整えましょう。", "校正テキストを、鋭い歯擦音を抑えた自然で柔らかなサ行で読みます。" }
+    },
+    /* 4: NB Prosody Monotone (<1.4 st) */
+    {
+        { "Añadir suave movimiento melódico (±1,8–2,8 semitonos)", "Tu línea tonal es algo plana; añade ligeras curvas de 2–3 semitonos en palabras clave dentro de 145–175 Hz.", "Lee 'El viento norte y el sol' elevando suavemente las palabras importantes sin perder calma." },
+        { "Ajouter un léger relief mélodique (±1,8–2,8 demi-tons)", "Votre contour est un peu plat ; accompagnez les mots clés de douces inflexions de 2–3 demi-tons autour de 145–175 Hz.", "Lisez 'La bise et le soleil' avec un mouvement souple et vivant sans exagérer." },
+        { "Aggiungere un morbido movimento melodico (±1,8–2,8 semitoni)", "Il contorno tonale è piuttosto piatto; inserisci lievi curve di 2–3 semitoni sulle parole chiave tra 145–175 Hz.", "Leggi 'La tramontana e il sole' dando un'inflessione naturale e fluida alle frasi." },
+        { "Adicionar leve movimento melódico (±1,8–2,8 semitons)", "Sua linha tonal está um pouco reta; inclua curvas suaves de 2–3 semitons nas palavras-chave entre 145–175 Hz.", "Leia 'O vento norte e o sol' com fluidez natural nas palavras importantes." },
+        { "Voeg lichte melodische beweging toe (±1,8–2,8 halve tonen)", "Je spreekmelodie is nu vrij vlak; geef kernwoorden een zachte boog van 2–3 halve tonen binnen 145–175 Hz.", "Lees 'De noordenwind en de zon' levendig en vloeiend met subtiele intonatie." },
+        { "Dodaj łagodny ruch melodyczny (±1,8–2,8 półtonu)", "Linia tonu jest dość płaska; wprowadź miękkie łuki o 2–3 półtony na ważnych słowach w paśmie 145–175 Hz.", "Przeczytaj tekst płynnie, lekko ożywiając melodię na akcentowanych wyrazach." },
+        { "Добавьте мягкое мелодическое движение (±1.8–2.8 полутона)", "Интонация сейчас звучит довольно ровно; добавьте плавные дуги в 2–3 полутона на важных словах в зоне 145–175 Гц.", "Прочтите «Северный ветер и солнце» живо и текуче с лёгкими смысловыми акцентами." },
+        { "単調さを和らげ、穏やかな抑揚を加える（±1.8〜2.8半音）", "音程の変化がやや平坦なため、145〜175 Hz帯の中で大事な言葉に2〜3半音の柔らかな動きを添えましょう。", "『北風と太陽』のキーワードに自然な高低のふくらみをつけて滑らかに読みます。" }
+    },
+    /* 5: NB Prosody Wide (>3.2 st) */
+    {
+        { "Suavizar saltos amplios hacia una melodía equilibrada (±1,8–2,8 st)", "Modera los picos muy agudos o caídas profundas manteniendo arcos suaves dentro de la banda neutra de 145–175 Hz.", "Lee 'El viento norte y el sol' con fluidez serena y cierres de frase tranquilos." },
+        { "Apaiser les grands écarts vers une mélodie équilibrée (±1,8–2,8 st)", "Tempérez les montées très hautes ou chutes profondes en gardant des courbes douces autour de 145–175 Hz.", "Lisez 'La bise et le soleil' d'un ton posé et continu avec des finales calmes." },
+        { "Smussare gli sbalzi ampi in una melodia equilibrata (±1,8–2,8 st)", "Riduci i picchi molto acuti o le discese profonde mantenendo archi morbidi nella fascia 145–175 Hz.", "Leggi 'La tramontana e il sole' con passo calmo e contorni più raccolti." },
+        { "Suavizar saltos amplos para uma melodia equilibrada (±1,8–2,8 st)", "Modere subidas muito agudas ou quedas bruscas mantendo curvas calmas na faixa neutra de 145–175 Hz.", "Leia 'O vento norte e o sol' de modo sereno e contínuo com finais estáveis." },
+        { "Kalmeer grote uitschieters naar een rustige melodie (±1,8–2,8 st)", "Beperk hoge pieken en diepe dalen tot rustige, gelijkmatige bogen rond de neutrale 145–175 Hz-band.", "Lees 'De noordenwind en de zon' kalm en beheerst met rustige zinseinden." },
+        { "Wygładź szerokie skoki tonu do spokojnej melodii (±1,8–2,8 st)", "Ogranicz wysokie szczyty i głębokie spadki, utrzymując łagodne łuki w paśmie 145–175 Hz.", "Przeczytaj tekst spokojnym, wyrównanym tokiem ze stabilnymi końcówkami zdań." },
+        { "Сгладьте широкие скачки в спокойную мелодику (±1.8–2.8 пт)", "Умерьте слишком высокие подъёмы и глубокие спады, удерживая плавные дуги около полосы 145–175 Гц.", "Прочтите «Северный ветер и солнце» спокойно и собранно с ровными окончаниями." },
+        { "大きすぎる音程の振れ幅を穏やかな抑揚に整える（±1.8〜2.8半音）", "急な高音への跳ね上がりや深い落ち込みを控え、145〜175 Hz付近の穏やかなカーブにまとめましょう。", "『北風と太陽』を落ち着いた一定のペースと穏やかな語尾で読んでみてください。" }
+    }
+};
+
+static inline const char *vga_coach_dir2_str(int slot, int li, int field) {
+    if (li < 2 || li >= VGA_NUM_LANGS || slot < 0 || slot >= 6 || field < 0 || field >= 3) return "";
+    return VGA_COACH_DIR2_TR[slot][li - 2][field];
 }
 
 /* 10-language Warnings & Diagnostics for JSON & Overview UI */

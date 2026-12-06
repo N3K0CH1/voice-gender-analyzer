@@ -26,16 +26,21 @@
 #include "vga_export.h"
 
 /* -------------------------------------------------------------------------
-   Monotonic Millisecond Timer (uses GLIBC_2.2.5 gettimeofday)
+   Lock-Free Monotonic Millisecond Timer (uses GLIBC_2.2.5 gettimeofday)
    ------------------------------------------------------------------------- */
 static double linux_now_ms(void) {
     struct timeval tv;
-    static double g_prev_ms = 0.0;
+    static int64_t g_prev_us = 0;
     gettimeofday(&tv, NULL);
-    double cur = (double)tv.tv_sec * 1000.0 + (double)tv.tv_usec * 0.001;
-    if (cur < g_prev_ms) cur = g_prev_ms;
-    g_prev_ms = cur;
-    return cur;
+    int64_t cur_us = (int64_t)tv.tv_sec * 1000000LL + (int64_t)tv.tv_usec;
+    int64_t prev = __atomic_load_n(&g_prev_us, __ATOMIC_RELAXED);
+    while (cur_us > prev) {
+        if (__atomic_compare_exchange_n(&g_prev_us, &prev, cur_us, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+            prev = cur_us;
+            break;
+        }
+    }
+    return (double)prev * 0.001;
 }
 
 static double vga_now_ms(void) { return linux_now_ms(); }
@@ -160,6 +165,9 @@ typedef struct {
     uint16_t wbuf[4096];
     char name[256], short_n[64], status[64];
     char meas[512], norms[512], interp[1024], summary[2048];
+    char obs_txt[768];
+    char meas_full[600];
+    char norm_full[600];
     VgaCoachItem coach[6];
     int n_coach;
     char *md_cache;
@@ -266,26 +274,54 @@ static int path_is_dir(const char *path) {
 static uint8_t *linux_read_file_alloc(const char *path, size_t *out_sz) {
     *out_sz = 0;
     if (!path || !path[0] || path_is_dir(path)) return NULL;
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
-    long sz = ftell(f);
-    if (sz <= 0 || sz > 256L * 1024L * 1024L) { fclose(f); return NULL; }
-    rewind(f);
-    uint8_t *buf = (uint8_t *)malloc((size_t)sz);
-    if (!buf) { fclose(f); return NULL; }
-    size_t got = fread(buf, 1, (size_t)sz, f);
-    fclose(f);
-    *out_sz = got;
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return NULL;
+    off_t fsz = lseek(fd, 0, SEEK_END);
+    if (fsz <= 0 || fsz > 256LL * 1024LL * 1024LL || lseek(fd, 0, SEEK_SET) < 0) {
+        close(fd);
+        return NULL;
+    }
+    size_t sz = (size_t)fsz;
+    uint8_t *buf = (uint8_t *)malloc(sz);
+    if (!buf) { close(fd); return NULL; }
+    size_t off = 0;
+    while (off < sz) {
+        ssize_t r = read(fd, buf + off, sz - off);
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (r == 0) break;
+        off += (size_t)r;
+    }
+    close(fd);
+    if (off == 0) { free(buf); return NULL; }
+    *out_sz = off;
     return buf;
 }
 
 static int linux_write_file_bytes(const char *path, const void *data, size_t len) {
-    FILE *f = fopen(path, "wb");
-    if (!f) return 0;
-    size_t w = fwrite(data, 1, len, f);
-    fclose(f);
-    return (w == len);
+    if (!path || !path[0] || (!data && len > 0)) return 0;
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return 0;
+    const uint8_t *p = (const uint8_t *)data;
+    size_t off = 0;
+    while (off < len) {
+        size_t chunk = len - off;
+        if (chunk > 4U * 1024U * 1024U) chunk = 4U * 1024U * 1024U;
+        ssize_t w = write(fd, p + off, chunk);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return 0;
+        }
+        if (w == 0) {
+            close(fd);
+            return 0;
+        }
+        off += (size_t)w;
+    }
+    return (close(fd) == 0);
 }
 
 static int find_in_path(const char *exe, char *out_buf, size_t cap) {
@@ -1222,8 +1258,13 @@ typedef struct {
 static void *playback_worker_thread(void *arg) {
     PlayJob *pj = (PlayJob *)arg;
     init_linux_audio_libs();
-    const char *dev = (pj->dev_idx > 0 && pj->dev_idx < g_out_dev_count && g_out_dev_ids[pj->dev_idx][0])
-                      ? g_out_dev_ids[pj->dev_idx] : NULL;
+    char dev_buf[128] = "";
+    VGA_LOCK();
+    if (pj->dev_idx > 0 && pj->dev_idx < g_out_dev_count && g_out_dev_ids[pj->dev_idx][0]) {
+        snprintf(dev_buf, sizeof(dev_buf), "%s", g_out_dev_ids[pj->dev_idx]);
+    }
+    VGA_UNLOCK();
+    const char *dev = dev_buf[0] ? dev_buf : NULL;
     int played = 0;
     int natural_end = 0;
     int16_t chunk_buf[1024];
@@ -1359,6 +1400,7 @@ static void stop_audio_playback(void) {
 }
 
 static void start_audio_playback_at(double start_sec) {
+    if (g_analyzing) return;
     stop_audio_playback();
     VGA_LOCK();
     int n = g_play_n, sr = g_play_sr, dev_idx = g_out_dev_idx;
@@ -1393,6 +1435,7 @@ static void start_audio_playback_at(double start_sec) {
 }
 
 static void seek_or_start_playback(double target_sec, int is_drag_motion) {
+    if (g_analyzing) return;
     VGA_LOCK();
     int n = g_play_n, sr = g_play_sr;
     int has_pcm = ((g_auto_boost ? g_play_pcm_boost : g_play_pcm_raw) != NULL && n > 0 && sr > 0);
@@ -1445,6 +1488,7 @@ static void seek_from_mouse_x(int act, int mx, int is_drag_motion) {
 }
 
 static void toggle_audio_playback(void) {
+    if (g_analyzing) return;
     if (g_playing) {
         double cur = vga_get_play_pos_s();
         double tot = vga_play_total_dur_s();
@@ -1480,8 +1524,13 @@ static void live_append_samples(const float *s, int n) {
 
 static void *live_capture_worker(void *arg) {
     int dev_idx = (int)(intptr_t)arg;
-    const char *dev = (dev_idx > 0 && dev_idx < g_in_dev_count && g_in_dev_ids[dev_idx][0])
-                      ? g_in_dev_ids[dev_idx] : NULL;
+    char dev_buf[128] = "";
+    VGA_LOCK();
+    if (dev_idx > 0 && dev_idx < g_in_dev_count && g_in_dev_ids[dev_idx][0]) {
+        snprintf(dev_buf, sizeof(dev_buf), "%s", g_in_dev_ids[dev_idx]);
+    }
+    VGA_UNLOCK();
+    const char *dev = dev_buf[0] ? dev_buf : NULL;
     int16_t ibuf[1024];
     float   fbuf[1024];
 
@@ -1608,85 +1657,98 @@ typedef struct {
     double gate;
 } AnalyzeJob;
 
+typedef struct {
+    char err[256];
+    char cached_nm[128];
+    char cached_pt[512];
+    VgaAudioData audio;
+    VgaResult r;
+    VgaCoachItem tmp_c[6];
+} AnalyzeWorkerScratch;
+
 static void *analyze_worker_thread(void *arg) {
     AnalyzeJob *job = (AnalyzeJob *)arg;
     double t0 = linux_now_ms();
-    char err[256] = "";
-    char cached_nm[128] = "", cached_pt[512] = "";
-    VgaAudioData audio;
-    memset(&audio, 0, sizeof(audio));
+    AnalyzeWorkerScratch *ws = (AnalyzeWorkerScratch *)calloc(1, sizeof(AnalyzeWorkerScratch));
+    if (!ws) {
+        VGA_LOCK();
+        g_analyzing = 0;
+        VGA_UNLOCK();
+        free(job);
+        request_redraw();
+        return NULL;
+    }
     int ok = 0;
     int live_denoised = 0;
 
     if (job->is_live == 2) {
         VGA_LOCK();
         if (g_has_cached_audio) {
-            ok = copy_vga_audio_data(&g_cached_audio, &audio);
-            snprintf(cached_nm, sizeof(cached_nm), "%s", g_cached_name);
-            snprintf(cached_pt, sizeof(cached_pt), "%s", g_cached_path);
+            ok = copy_vga_audio_data(&g_cached_audio, &ws->audio);
+            snprintf(ws->cached_nm, sizeof(ws->cached_nm), "%s", g_cached_name);
+            snprintf(ws->cached_pt, sizeof(ws->cached_pt), "%s", g_cached_path);
         }
         VGA_UNLOCK();
-        if (!ok && !err[0]) snprintf(err, sizeof(err), "No cached audio available.");
+        if (!ok && !ws->err[0]) snprintf(ws->err, sizeof(ws->err), "No cached audio available.");
     } else if (job->is_live == 1) {
         VGA_LOCK();
         int ns = g_live_len;
+        int li_loc = vga_lang_idx(g_lang);
         float *copy = (ns > 0 && g_live_pcm) ? (float *)malloc((size_t)ns * sizeof(float)) : NULL;
         if (copy) memcpy(copy, g_live_pcm, (size_t)ns * sizeof(float));
         VGA_UNLOCK();
         if (!copy || ns < 11025) {
             free(copy);
-            snprintf(err, sizeof(err), "%s", vga_ui(vga_lang_idx(g_lang), U_SHORT_REC));
+            snprintf(ws->err, sizeof(ws->err), "%s", vga_ui(li_loc, U_SHORT_REC));
         } else {
             live_denoised = vga_denoise_live_pcm_f32(copy, ns, 44100);
             ok = vga_prepare_audio_from_pcm(copy, ns, 44100, 1, 705600, (double)ns / 44100.0,
-                                            "wav", live_denoised ? "pcm_live_dn" : "pcm_s16le", &audio, err, sizeof(err));
+                                            "wav", live_denoised ? "pcm_live_dn" : "pcm_s16le", &ws->audio, ws->err, sizeof(ws->err));
             free(copy);
         }
     } else {
         size_t sz = 0;
         uint8_t *buf = linux_read_file_alloc(job->path, &sz);
         if (!buf) {
-            snprintf(err, sizeof(err), "Could not open file: %.180s", job->path);
+            snprintf(ws->err, sizeof(ws->err), "Could not open file: %.180s", job->path);
         } else {
-            ok = vga_decode_memory_file(buf, sz, linux_basename(job->path), &audio, err, sizeof(err));
+            ok = vga_decode_memory_file(buf, sz, linux_basename(job->path), &ws->audio, ws->err, sizeof(ws->err));
             free(buf);
-            if (!ok) ok = linux_decode_with_optional_ffmpeg(job->path, &audio, err, sizeof(err));
+            if (!ok) ok = linux_decode_with_optional_ffmpeg(job->path, &ws->audio, ws->err, sizeof(ws->err));
         }
     }
 
     if (ok) {
-        VgaResult r;
         char dstr[32] = "", tstamp[24] = "", live_name[64] = "";
         linux_capture_local_datetime(dstr, sizeof(dstr), tstamp, sizeof(tstamp));
         snprintf(live_name, sizeof(live_name), "live_recording_%s.wav", tstamp);
-        const char *fname = (job->is_live == 2) ? cached_nm : (job->is_live ? live_name : linux_basename(job->path));
-        const char *fpath = (job->is_live == 2) ? cached_pt : (job->is_live ? live_name : job->path);
-        if (!vga_analyze_audio(&audio, fname, fpath, job->gate, &r, err, sizeof(err))) {
-            vga_free_audio_data(&audio);
+        const char *fname = (job->is_live == 2) ? ws->cached_nm : (job->is_live ? live_name : linux_basename(job->path));
+        const char *fpath = (job->is_live == 2) ? ws->cached_pt : (job->is_live ? live_name : job->path);
+        if (!vga_analyze_audio(&ws->audio, fname, fpath, job->gate, &ws->r, ws->err, sizeof(ws->err))) {
+            vga_free_audio_data(&ws->audio);
             ok = 0;
         } else {
-            if (live_denoised) r.noise_reduced = 1;
+            if (live_denoised || strcmp(ws->audio.codec, "pcm_live_dn") == 0) ws->r.noise_reduced = 1;
             double el = linux_now_ms() - t0;
             VGA_LOCK();
             if (job->is_live != 2) {
-                build_playable_pcm_from_mono(audio.x44, audio.n44, 44100, audio.gain_applied_db);
+                build_playable_pcm_from_mono(ws->audio.x44, ws->audio.n44, 44100, ws->audio.gain_applied_db);
                 vga_free_audio_data(&g_cached_audio);
-                g_has_cached_audio = copy_vga_audio_data(&audio, &g_cached_audio);
+                g_has_cached_audio = copy_vga_audio_data(&ws->audio, &g_cached_audio);
                 snprintf(g_cached_name, sizeof(g_cached_name), "%.127s", fname ? fname : "audio");
                 snprintf(g_cached_path, sizeof(g_cached_path), "%.511s", fpath ? fpath : "audio");
                 g_has_active_drill = 0;
             }
             vga_free_result(&g_res);
-            g_res = r;
+            g_res = ws->r;
             g_has_result = 1;
             g_last_proc_ms = el;
             if (job->is_live == 2 && g_has_active_drill && g_identity[0]) {
-                VgaCoachItem tmp_c[6];
-                int nc = vga_build_coaching(&g_res, g_identity, g_lang, tmp_c, 6);
+                int nc = vga_build_coaching(&g_res, g_identity, g_lang, ws->tmp_c, 6);
                 int matched = 0;
                 for (int ci = 0; ci < nc; ++ci) {
-                    if (strcmp(tmp_c[ci].key, g_active_drill.key) == 0) {
-                        g_active_drill = tmp_c[ci];
+                    if (strcmp(ws->tmp_c[ci].key, g_active_drill.key) == 0) {
+                        g_active_drill = ws->tmp_c[ci];
                         matched = 1;
                         break;
                     }
@@ -1704,19 +1766,20 @@ static void *analyze_worker_thread(void *arg) {
             g_error_msg[0] = '\0';
             invalidate_md_cache();
             VGA_UNLOCK();
-            vga_free_audio_data(&audio);
+            vga_free_audio_data(&ws->audio);
         }
     }
 
     if (!ok) {
         VGA_LOCK();
-        snprintf(g_error_msg, sizeof(g_error_msg), "%s", err[0] ? err : "Analysis failed.");
-        VGA_UNLOCK();
+        snprintf(g_error_msg, sizeof(g_error_msg), "%s", ws->err[0] ? ws->err : "Analysis failed.");
         set_linux_toast_str(g_error_msg, 1, 4500.0);
+        VGA_UNLOCK();
     }
     VGA_LOCK();
     g_analyzing = 0;
     VGA_UNLOCK();
+    free(ws);
     free(job);
     request_redraw();
     return NULL;
@@ -1788,10 +1851,31 @@ static void stop_live_and_analyze_gui(void) {
 /* -------------------------------------------------------------------------
    Clipboard Support (In-Memory X11 Selection + wl-copy / xclip / xsel)
    ------------------------------------------------------------------------- */
+static char *get_cached_or_format_markdown_locked(void) {
+    if (!g_has_result) return NULL;
+    ensure_scratch();
+    if (g_sc && g_sc->md_valid && g_sc->md_cache) {
+        size_t n = strlen(g_sc->md_cache) + 1U;
+        char *dup = (char *)malloc(n);
+        if (dup) memcpy(dup, g_sc->md_cache, n);
+        return dup;
+    }
+    char *md = vga_format_markdown_dated(&g_res, g_lang, g_expl, g_last_proc_ms, g_analysis_date);
+    if (md && g_sc) {
+        free(g_sc->md_cache);
+        size_t n = strlen(md) + 1U;
+        g_sc->md_cache = (char *)malloc(n);
+        if (g_sc->md_cache) {
+            memcpy(g_sc->md_cache, md, n);
+            g_sc->md_valid = 1;
+        }
+    }
+    return md;
+}
+
 static void copy_report_to_clipboard(void) {
     VGA_LOCK();
-    int has = g_has_result;
-    char *md = has ? vga_format_markdown_dated(&g_res, g_lang, g_expl, g_last_proc_ms, g_analysis_date) : NULL;
+    char *md = get_cached_or_format_markdown_locked();
     VGA_UNLOCK();
     if (!md) return;
 
@@ -1991,19 +2075,21 @@ static void open_builtin_fdlg(int save_mode, int save_fmt, void *export_buf, siz
 static void paint_fdlg_modal(VgaCtx hdc, int W, int H, const ThemePal *pal) {
     int mw = 640, mh = 500;
     if (mw > W - 40) mw = W - 40;
-    if (mh > H - 40) mh = H - 40;
-    if (mh < 260) mh = H - 20;
-    int mx = (W - mw) / 2, my = (H - mh) / 2;
-    if (my < 18) my = 18;
+    int max_mh = (H - 60 > 200) ? (H - 60) : (H - 16);
+    if (mh > max_mh) mh = max_mh;
+    int mx = (W - mw) / 2;
+    int my = 48 + ((H - 60 > mh) ? ((H - 60 - mh) / 2) : 0);
+    if (my < 48 && H >= 240) my = 48;
     int dark = (strcmp(g_theme, "dark") == 0);
 
     gdi_dim_backdrop(0, W, H, dark);
     add_hit(0, 0, W, H, ACT_FDLG_CLOSE, 0, 0);
+    rebind_window_control_hits(W);
     gdi_card_shadow(hdc, mx, my, mw, mh, 16, dark);
     gdi_round_rect(hdc, mx, my, mw, mh, 16, pal->win_bg, pal->card_border, 2);
     add_hit(mx, my, mw, mh, ACT_NONE, 0, 0);
 
-    gdi_draw_rect_w(hdc, mx + 20, my + 14, mw - 80, 28, g_fdlg.title, g_fnt_h2, pal->text, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    gdi_draw_rect_w(hdc, mx + 20, my + 14, mw - 80, 28, g_fdlg.title, g_fnt_h2, pal->text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     int c_idx = add_hit(mx + mw - 42, my + 12, 28, 28, ACT_FDLG_CLOSE, 0, 0);
     int c_hov = (c_idx >= 0 && g_hover_idx == c_idx);
     double fcx = (double)(mx + mw - 28), fcy = (double)(my + 26);
@@ -2011,14 +2097,26 @@ static void paint_fdlg_modal(VgaCtx hdc, int W, int H, const ThemePal *pal) {
     gdi_line_aa(fcx - 4.0, fcy - 4.0, fcx + 4.0, fcy + 4.0, c_hov ? rgb(255, 255, 255) : pal->text, 1.7, 1.0);
     gdi_line_aa(fcx - 4.0, fcy + 4.0, fcx + 4.0, fcy - 4.0, c_hov ? rgb(255, 255, 255) : pal->text, 1.7, 1.0);
 
-    /* Path bar & Up / Home / Filter buttons */
-    draw_btn(hdc, mx + 20, my + 52, 56, 30, 8, "..", -1, pal->sec_bg, pal->sec_hov, pal->card_border, 1, pal->text, g_fnt_bold, ACT_FDLG_UP, 0, 0, 1);
-    draw_btn(hdc, mx + 82, my + 52, 68, 30, 8, "Home", -1, pal->sec_bg, pal->sec_hov, pal->card_border, 1, pal->text, g_fnt_bold, ACT_FDLG_HOME, 0, 0, 1);
-    int path_w = mw - 180 - (g_fdlg.save_mode ? 0 : 98);
-    gdi_round_rect(hdc, mx + 156, my + 52, path_w, 30, 8, pal->chart_bg, pal->card_border, 1);
-    gdi_draw_rect_w(hdc, mx + 164, my + 52, path_w - 16, 30, g_fdlg.dir, g_fnt_small, pal->muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    /* Path bar & localized Up / Home / Filter buttons */
+    int li = vga_lang_idx(g_lang);
+    const char *home_s = vga_desk_str(li, DS_FDLG_HOME);
+    const char *flt_s  = vga_desk_str(li, g_fdlg.audio_filter ? DS_FDLG_AUDIO_ONLY : DS_FDLG_ALL_FILES);
+    int home_w = gdi_measure_text_w(hdc, home_s, g_fnt_bold) + 22;
+    if (home_w < 68) home_w = 68;
+    if (home_w > 116) home_w = 116;
+    int flt_w = gdi_measure_text_w(hdc, flt_s, g_fnt_small) + 22;
+    if (flt_w < 92) flt_w = 92;
+    if (flt_w > 148) flt_w = 148;
+
+    draw_btn(hdc, mx + 20, my + 52, 52, 30, 8, "..", -1, pal->sec_bg, pal->sec_hov, pal->card_border, 1, pal->text, g_fnt_bold, ACT_FDLG_UP, 0, 0, 1);
+    draw_btn(hdc, mx + 78, my + 52, home_w, 30, 8, home_s, -1, pal->sec_bg, pal->sec_hov, pal->card_border, 1, pal->text, g_fnt_bold, ACT_FDLG_HOME, 0, 0, 1);
+    int path_x = mx + 78 + home_w + 6;
+    int path_r = g_fdlg.save_mode ? (mx + mw - 20) : (mx + mw - 20 - flt_w - 6);
+    int path_w = (path_r - path_x > 80) ? (path_r - path_x) : 80;
+    gdi_round_rect(hdc, path_x, my + 52, path_w, 30, 8, pal->chart_bg, pal->card_border, 1);
+    gdi_draw_rect_w(hdc, path_x + 8, my + 52, path_w - 16, 30, g_fdlg.dir, g_fnt_small, pal->muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     if (!g_fdlg.save_mode) {
-        draw_btn(hdc, mx + mw - 112, my + 52, 92, 30, 8, g_fdlg.audio_filter ? "Audio Only" : "All Files",
+        draw_btn(hdc, mx + mw - 20 - flt_w, my + 52, flt_w, 30, 8, flt_s,
                  -1, pal->sec_bg, pal->sec_hov, pal->card_border, 1, pal->text, g_fnt_small, ACT_FDLG_FILTER, 0, 0, 1);
     }
 
@@ -2048,7 +2146,6 @@ static void paint_fdlg_modal(VgaCtx hdc, int W, int H, const ThemePal *pal) {
     draw_btn(hdc, lx + lw - 28, ly + lh - 32, 22, 26, 6, "v", -1, pal->sec_bg, pal->sec_hov, pal->card_border, 1, pal->text, g_fnt_small, ACT_FDLG_SCROLL_DOWN, 0, 0, g_fdlg.scroll_row + vis_rows < g_fdlg.n_entries);
 
     /* Selected filename bar & action buttons */
-    int li = vga_lang_idx(g_lang);
     gdi_round_rect(hdc, mx + 20, my + mh - 76, mw - 40, 26, 6, pal->chart_bg, pal->card_border, 1);
     gdi_draw_rect_w(hdc, mx + 28, my + mh - 76, mw - 56, 26, g_fdlg.sel_name[0] ? g_fdlg.sel_name : "--", g_fnt_small, pal->text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
@@ -2169,7 +2266,7 @@ static void export_report_dialog(int is_json) {
     if (has) {
         out = is_json
             ? vga_format_json(&g_res, g_lang, g_expl, g_identity, g_last_proc_ms, 0)
-            : vga_format_markdown_dated(&g_res, g_lang, g_expl, g_last_proc_ms, g_analysis_date);
+            : get_cached_or_format_markdown_locked();
     }
     VGA_UNLOCK();
     if (!has || !out) { free(out); return; }
@@ -2185,11 +2282,11 @@ static uint8_t *export_audio_to_wav_mem(size_t *out_len) {
     int n = g_play_n, sr = g_play_sr;
     const int16_t *src = g_auto_boost ? g_play_pcm_boost : g_play_pcm_raw;
     int prefer_live = (g_mode == MODE_LIVE && g_live_pcm && g_live_len >= 4410);
-    int16_t *tmp16 = NULL;
+    int16_t *pcm_copy = NULL;
     if (prefer_live || ((!src || n <= 0) && g_live_pcm && g_live_len >= 4410)) {
         n = g_live_len; sr = 44100;
-        tmp16 = (int16_t *)malloc((size_t)n * sizeof(int16_t));
-        if (tmp16) {
+        pcm_copy = (int16_t *)malloc((size_t)n * sizeof(int16_t));
+        if (pcm_copy) {
             double gain = 1.0;
             if (g_auto_boost) {
                 double pk = 0.0;
@@ -2204,14 +2301,16 @@ static uint8_t *export_audio_to_wav_mem(size_t *out_len) {
             }
             for (int i = 0; i < n; ++i) {
                 double v = vga_clamp((double)g_live_pcm[i] * gain, -1.0, 1.0);
-                tmp16[i] = (int16_t)(v * 32767.0);
+                pcm_copy[i] = (int16_t)(v * 32767.0);
             }
-            src = tmp16;
         }
+    } else if (src && n > 0) {
+        pcm_copy = (int16_t *)malloc((size_t)n * sizeof(int16_t));
+        if (pcm_copy) memcpy(pcm_copy, src, (size_t)n * sizeof(int16_t));
     }
-    uint8_t *wav = (src && n > 0) ? vga_encode_wav_pcm16_mem(src, n, sr, out_len) : NULL;
     VGA_UNLOCK();
-    free(tmp16);
+    uint8_t *wav = (pcm_copy && n > 0) ? vga_fast_encode_wav_pcm16_mem(pcm_copy, n, sr, out_len) : NULL;
+    free(pcm_copy);
     return wav;
 }
 
@@ -2280,7 +2379,7 @@ static uint8_t *export_image_to_png_mem(size_t *out_len) {
     set_sw_clip_phys(0, 0, g_mem_w, g_mem_h);
     VGA_UNLOCK();
 
-    uint8_t *png = vga_encode_png_bgra_mem((const uint32_t *)rep_px, rw, rh, out_len);
+    uint8_t *png = vga_fast_encode_png_bgra_mem((const uint32_t *)rep_px, rw, rh, out_len);
     free(rep_px);
     return png;
 }
@@ -2442,15 +2541,16 @@ static void trigger_hit_action(int act, int param) {
             g_running = 0;
             break;
         case ACT_OPEN_FILE:
-            if (g_analyzing) break;
+            if (g_analyzing || (g_show_onboarding && !g_identity_confirmed)) break;
             g_show_settings = 0; g_show_help = 0; g_show_prompt_menu = 0; g_show_export_menu = 0; g_show_fdlg = 0;
-            if (g_identity_confirmed) g_show_onboarding = 0;
+            g_show_onboarding = 0;
             open_audio_file_dialog();
             break;
         case ACT_GO_LIVE:
+            if (g_analyzing || (g_show_onboarding && !g_identity_confirmed)) break;
             stop_audio_playback();
             g_show_settings = 0; g_show_help = 0; g_show_prompt_menu = 0; g_show_export_menu = 0; g_show_fdlg = 0;
-            if (g_identity_confirmed) g_show_onboarding = 0;
+            g_show_onboarding = 0;
             if (g_mode == MODE_LIVE && g_live_active) {
                 stop_live_and_analyze_gui();
             } else {
@@ -2463,6 +2563,8 @@ static void trigger_hit_action(int act, int param) {
             toggle_audio_playback();
             break;
         case ACT_TOGGLE_EXPORT_MENU:
+            if (g_show_onboarding && !g_identity_confirmed) break;
+            g_show_onboarding = 0; g_show_onb_lang_menu = 0;
             g_show_settings = 0; g_show_help = 0; g_show_prompt_menu = 0; g_show_fdlg = 0;
             g_show_export_menu = !g_show_export_menu;
             break;
@@ -2491,6 +2593,8 @@ static void trigger_hit_action(int act, int param) {
             g_error_msg[0] = '\0';
             break;
         case ACT_OPEN_SETTINGS:
+            if (g_show_onboarding && !g_identity_confirmed) break;
+            g_show_onboarding = 0; g_show_onb_lang_menu = 0;
             g_show_help = 0; g_show_prompt_menu = 0; g_show_export_menu = 0; g_show_fdlg = 0;
             g_show_settings = !g_show_settings;
             g_modal_scroll_y = 0.0; g_modal_scroll_max = 0.0;
@@ -2500,6 +2604,8 @@ static void trigger_hit_action(int act, int param) {
             g_modal_scroll_y = 0.0; g_modal_scroll_max = 0.0;
             break;
         case ACT_OPEN_HELP:
+            if (g_show_onboarding && !g_identity_confirmed) break;
+            g_show_onboarding = 0; g_show_onb_lang_menu = 0;
             g_show_settings = 0; g_show_prompt_menu = 0; g_show_export_menu = 0; g_show_fdlg = 0;
             g_show_help = !g_show_help;
             g_modal_scroll_y = 0.0; g_modal_scroll_max = 0.0;
@@ -2516,6 +2622,9 @@ static void trigger_hit_action(int act, int param) {
             g_show_prompt_menu = 0;
             break;
         case ACT_TAB_SELECT:
+            if (g_show_onboarding && !g_identity_confirmed) break;
+            g_show_onboarding = 0; g_show_onb_lang_menu = 0;
+            g_show_settings = 0; g_show_help = 0; g_show_fdlg = 0;
             g_show_export_menu = 0; g_show_prompt_menu = 0;
             if (param >= 0 && param <= 4) {
                 g_tab = param;
@@ -2537,6 +2646,21 @@ static void trigger_hit_action(int act, int param) {
             g_has_active_drill = 0;
             save_linux_settings();
             break;
+        case ACT_CYCLE_GOAL: {
+            if (strcmp(g_identity, "female") == 0) snprintf(g_identity, sizeof(g_identity), "male");
+            else if (strcmp(g_identity, "male") == 0) snprintf(g_identity, sizeof(g_identity), "nonbinary");
+            else snprintf(g_identity, sizeof(g_identity), "female");
+            g_identity_confirmed = 1;
+            g_has_active_drill = 0;
+            save_linux_settings();
+            int li_g = vga_lang_idx(g_lang);
+            int gk = (strcmp(g_identity, "female") == 0) ? DS_ONB_FEMALE
+                   : ((strcmp(g_identity, "male") == 0) ? DS_ONB_MALE : DS_ONB_NB);
+            char gmsg[96];
+            snprintf(gmsg, sizeof(gmsg), vga_desk_str(li_g, DS_GOAL_TOAST_FMT), vga_desk_str(li_g, gk));
+            set_linux_toast_str(gmsg, 0, 1800.0);
+            break;
+        }
         case ACT_OPEN_ONBOARDING:
             g_show_settings = 0; g_show_help = 0; g_show_prompt_menu = 0; g_show_export_menu = 0; g_show_fdlg = 0;
             g_show_onb_lang_menu = 0;
@@ -2922,6 +3046,7 @@ static void handle_key_press(uint32_t keysym, int ctrl_down) {
         else if (g_show_settings) { g_show_settings = 0; g_modal_scroll_y = 0.0; g_modal_scroll_max = 0.0; request_redraw(); }
         else if (g_show_help)     { g_show_help = 0; g_modal_scroll_y = 0.0; g_modal_scroll_max = 0.0; request_redraw(); }
         else if (g_show_prompt_menu) { g_show_prompt_menu = 0; request_redraw(); }
+        else if (g_toast_until_ms > 0.0 || g_error_msg[0]) trigger_hit_action(ACT_DISMISS_TOAST, 0);
         else if (g_mode == MODE_LIVE) trigger_hit_action(ACT_LIVE_BACK, 0);
     } else if (g_show_fdlg && (keysym == 0xFF0D /* Return */ || keysym == 0xFF8D /* KP_Enter */)) {
         trigger_hit_action(ACT_FDLG_CONFIRM, 0);
@@ -2932,6 +3057,8 @@ static void handle_key_press(uint32_t keysym, int ctrl_down) {
         else g_fdlg.scroll_row += 6;
         if (g_fdlg.scroll_row < 0) g_fdlg.scroll_row = 0;
         request_redraw();
+    } else if (g_show_fdlg) {
+        return;
     } else if ((g_show_settings || g_show_help || g_show_onboarding) && !g_show_fdlg) {
         if (keysym == 0xFF52 /* Up */)        handle_scroll_delta(-1.0);
         else if (keysym == 0xFF54 /* Down */) handle_scroll_delta(+1.0);
@@ -2945,6 +3072,8 @@ static void handle_key_press(uint32_t keysym, int ctrl_down) {
             g_modal_scroll_y = 0.0; request_redraw();
         } else if (keysym == 0xFF57 /* End */) {
             g_modal_scroll_y = g_modal_scroll_max; request_redraw();
+        } else if (keysym == 0xFFBE /* F1 */ && g_identity_confirmed) {
+            trigger_hit_action(ACT_OPEN_HELP, 0);
         }
     } else if (g_show_onboarding && !g_identity_confirmed) {
         return;
@@ -2968,8 +3097,20 @@ static void handle_key_press(uint32_t keysym, int ctrl_down) {
         if (g_has_result || g_play_n > 0 || g_live_len >= 4410) {
             trigger_hit_action(ACT_TOGGLE_EXPORT_MENU, 0);
         }
-    } else if (!ctrl_down && !vga_modal_active() && keysym >= '1' && keysym <= '5') {
-        if (g_has_result) trigger_hit_action(ACT_TAB_SELECT, (int)(keysym - '1'));
+    } else if ((keysym == 0xFFBE /* F1 */ || (!ctrl_down && keysym == '?')) && !(g_show_onboarding && !g_identity_confirmed)) {
+        trigger_hit_action(ACT_OPEN_HELP, 0);
+    } else if (ctrl_down && (keysym == 'c' || keysym == 'C') && g_has_result && !vga_modal_active()) {
+        trigger_hit_action(ACT_COPY_REPORT, 0);
+    } else if ((keysym == 0xFF51 /* Left */ || keysym == 0xFF53 /* Right */) && g_mode == MODE_RESULT && !vga_modal_active() && g_play_n > 0) {
+        double step_s = ctrl_down ? 5.0 : 2.0;
+        double cur_s = vga_get_play_pos_s();
+        double tot_s = vga_play_total_dur_s();
+        double tgt_s = vga_clamp(cur_s + ((keysym == 0xFF53) ? step_s : -step_s), 0.0, (tot_s > 0.04) ? (tot_s - 0.02) : 0.0);
+        if (g_playing) seek_or_start_playback(tgt_s, 0);
+        else { VGA_LOCK(); g_play_pos_s = tgt_s; VGA_UNLOCK(); request_redraw(); }
+    } else if (!ctrl_down && !vga_modal_active() && ((keysym >= '1' && keysym <= '5') || (keysym >= 0xFFB1 && keysym <= 0xFFB5))) {
+        int ti = (keysym >= 0xFFB1) ? (int)(keysym - 0xFFB1) : (int)(keysym - '1');
+        if (g_has_result) trigger_hit_action(ACT_TAB_SELECT, ti);
     } else if ((g_mode == MODE_RESULT || g_mode == MODE_LIVE) && !vga_modal_active()) {
         if (keysym == 0xFF55 /* PageUp */) {
             g_scroll_y -= 260.0;
@@ -3351,11 +3492,31 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                 g_tab = TAB_PITCH;    x11_present(); write_ppm_snapshot(dump_dir, "04_pitch.ppm");
                 {
                     double sv_ps = g_play_pos_s; int sv_pl = g_playing;
+                    int sv_mx = g_mouse_x, sv_my = g_mouse_y;
                     g_play_pos_s = 5.33; g_playing = 0;
                     x11_present(); write_ppm_snapshot(dump_dir, "04b_pitch_playhead_dark.ppm");
+                    /* Paused hover inspection over voiced contour + unvoiced region */
+                    g_mouse_x = g_pitch_plot_x + (int)(g_pitch_plot_w * 0.42);
+                    g_mouse_y = g_header_h + 380;
+                    x11_present(); write_ppm_snapshot(dump_dir, "04c_pitch_hover_paused.ppm");
+                    g_mouse_x = sv_mx; g_mouse_y = sv_my;
                     g_play_pos_s = sv_ps; g_playing = sv_pl;
                 }
                 g_tab = TAB_FORMANTS; x11_present(); write_ppm_snapshot(dump_dir, "05_formants.ppm");
+                {
+                    int sv_mx = g_mouse_x, sv_my = g_mouse_y;
+                    g_mouse_x = 340; g_mouse_y = g_header_h + 440;
+                    x11_present(); write_ppm_snapshot(dump_dir, "05b_formants_hover.ppm");
+                    g_mouse_x = sv_mx; g_mouse_y = sv_my;
+                }
+                {
+                    char sv_lg[8]; snprintf(sv_lg, sizeof(sv_lg), "%s", g_lang);
+                    g_tab = TAB_OVERVIEW;
+                    snprintf(g_lang, sizeof(g_lang), "de"); x11_present(); write_ppm_snapshot(dump_dir, "19_overview_de.ppm");
+                    snprintf(g_lang, sizeof(g_lang), "ru"); x11_present(); write_ppm_snapshot(dump_dir, "20_overview_ru.ppm");
+                    snprintf(g_lang, sizeof(g_lang), "ja"); x11_present(); write_ppm_snapshot(dump_dir, "21_overview_ja.ppm");
+                    snprintf(g_lang, sizeof(g_lang), "%s", sv_lg);
+                }
                 g_tab = TAB_DETAILS;  x11_present(); write_ppm_snapshot(dump_dir, "06_details.ppm");
                 g_tab = TAB_OVERVIEW;
                 g_show_export_menu = 1; x11_present(); write_ppm_snapshot(dump_dir, "12_export_menu.ppm");
@@ -3419,10 +3580,12 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                     int mx = phys_to_log(px), my = phys_to_log(py);
                     g_mouse_x = mx; g_mouse_y = my;
                     if (g_scrub_act == ACT_SEEK_PITCH_PLOT || g_scrub_act == ACT_SEEK_TRANSPORT) {
-                        seek_from_mouse_x(g_scrub_act, mx, 1);
+                        if (abs(mx - g_scrub_start_mx) >= 2) g_scrub_dragged = 1;
+                        if (g_scrub_dragged) seek_from_mouse_x(g_scrub_act, mx, 1);
                     }
                     int nh = find_hit_at(mx, my);
-                    int over_chart = (g_mode == MODE_RESULT && (g_tab == TAB_OVERVIEW || g_tab == TAB_PITCH || g_tab == TAB_FORMANTS));
+                    int over_chart = (g_mode == MODE_RESULT && (g_tab == TAB_OVERVIEW || g_tab == TAB_PITCH || g_tab == TAB_FORMANTS ||
+                                      (my >= g_header_h + 140 && my <= g_header_h + 195)));
                     if (nh != g_hover_idx || over_chart) {
                         g_hover_idx = nh;
                         g_need_redraw = 1;
@@ -3462,6 +3625,8 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                         if (hidx >= 0 && hidx < g_n_hits &&
                             (g_hits[hidx].act == ACT_SEEK_PITCH_PLOT || g_hits[hidx].act == ACT_SEEK_TRANSPORT)) {
                             g_scrub_act = g_hits[hidx].act;
+                            g_scrub_start_mx = mx;
+                            g_scrub_dragged = 0;
                             g_down_idx = -1;
                             g_show_export_menu = 0;
                             seek_from_mouse_x(g_scrub_act, mx, 0);
@@ -3476,8 +3641,10 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                         int mx = phys_to_log(ev.xbutton.x), my = phys_to_log(ev.xbutton.y);
                         if (g_scrub_act != 0) {
                             int sa = g_scrub_act;
+                            int was_drag = g_scrub_dragged;
                             g_scrub_act = 0;
-                            seek_from_mouse_x(sa, mx, 0);
+                            g_scrub_dragged = 0;
+                            if (was_drag) seek_from_mouse_x(sa, mx, 0);
                             break;
                         }
                         int up = find_hit_at(mx, my);
@@ -3516,8 +3683,9 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                         Atom act_t = 0; int act_f = 0; unsigned long ni = 0, ba = 0; unsigned char *data = NULL;
                         if (g_x11.XGetWindowProperty(g_x11.dpy, g_x11.win, ev.xselection.property, 0, 4096, 1, 0, &act_t, &act_f, &ni, &ba, &data) == 0 && data) {
                             char dropped[1024] = "";
-                            if (!g_analyzing && extract_dropped_filepath((const char *)data, dropped, sizeof(dropped))) {
+                            if (!(g_show_onboarding && !g_identity_confirmed) && !g_analyzing && extract_dropped_filepath((const char *)data, dropped, sizeof(dropped))) {
                                 g_show_settings = 0; g_show_help = 0; g_show_prompt_menu = 0; g_show_export_menu = 0; g_show_fdlg = 0;
+                                g_show_onboarding = 0;
                                 launch_async_file_analysis(dropped);
                             }
                             g_x11.XFree(data);
@@ -3710,10 +3878,12 @@ static void wl_on_ptr_motion(void *d, void *p, uint32_t t, int32_t sx, int32_t s
     int lmx = phys_to_log(g_wl.mx), lmy = phys_to_log(g_wl.my);
     g_mouse_x = lmx; g_mouse_y = lmy;
     if (g_scrub_act == ACT_SEEK_PITCH_PLOT || g_scrub_act == ACT_SEEK_TRANSPORT) {
-        seek_from_mouse_x(g_scrub_act, lmx, 1);
+        if (abs(lmx - g_scrub_start_mx) >= 2) g_scrub_dragged = 1;
+        if (g_scrub_dragged) seek_from_mouse_x(g_scrub_act, lmx, 1);
     }
     int nh = find_hit_at(lmx, lmy);
-    int over_chart = (g_mode == MODE_RESULT && (g_tab == TAB_OVERVIEW || g_tab == TAB_PITCH || g_tab == TAB_FORMANTS));
+    int over_chart = (g_mode == MODE_RESULT && (g_tab == TAB_OVERVIEW || g_tab == TAB_PITCH || g_tab == TAB_FORMANTS ||
+                      (lmy >= g_header_h + 140 && lmy <= g_header_h + 195)));
     if (nh != g_hover_idx || over_chart) { g_hover_idx = nh; g_need_redraw = 1; }
 }
 static void wl_on_ptr_button(void *d, void *p, uint32_t ser, uint32_t t, uint32_t btn, uint32_t st) {
@@ -3743,6 +3913,8 @@ static void wl_on_ptr_button(void *d, void *p, uint32_t ser, uint32_t t, uint32_
         if (hidx >= 0 && hidx < g_n_hits &&
             (g_hits[hidx].act == ACT_SEEK_PITCH_PLOT || g_hits[hidx].act == ACT_SEEK_TRANSPORT)) {
             g_scrub_act = g_hits[hidx].act;
+            g_scrub_start_mx = lmx;
+            g_scrub_dragged = 0;
             g_down_idx = -1;
             g_show_export_menu = 0;
             seek_from_mouse_x(g_scrub_act, lmx, 0);
@@ -3753,8 +3925,10 @@ static void wl_on_ptr_button(void *d, void *p, uint32_t ser, uint32_t t, uint32_
     } else {
         if (g_scrub_act != 0) {
             int sa = g_scrub_act;
+            int was_drag = g_scrub_dragged;
             g_scrub_act = 0;
-            seek_from_mouse_x(sa, lmx, 0);
+            g_scrub_dragged = 0;
+            if (was_drag) seek_from_mouse_x(sa, lmx, 0);
             return;
         }
         int up = find_hit_at(lmx, lmy);
@@ -3783,10 +3957,19 @@ static void wl_on_kbd_key(void *d, void *k, uint32_t ser, uint32_t t, uint32_t k
     else if (key == 24 /* KEY_O */ && g_wl.ctrl_down) handle_key_press('o', 1);
     else if ((key == 38 /* KEY_L */ || key == 19 /* KEY_R */) && g_wl.ctrl_down) handle_key_press('l', 1);
     else if (key == 18 /* KEY_E */ && g_wl.ctrl_down) handle_key_press('e', 1);
+    else if (key == 46 /* KEY_C */ && g_wl.ctrl_down) handle_key_press('c', 1);
+    else if (key == 59 /* KEY_F1 */) handle_key_press(0xFFBEU, 0);
     else if ((key == 13 /* KEY_EQUAL */ || key == 78 /* KEY_KPPLUS */) && g_wl.ctrl_down) handle_key_press('+', 1);
     else if ((key == 12 /* KEY_MINUS */ || key == 74 /* KEY_KPMINUS */) && g_wl.ctrl_down) handle_key_press('-', 1);
     else if ((key == 11 /* KEY_0 */ || key == 82 /* KEY_KP0 */) && g_wl.ctrl_down) handle_key_press('0', 1);
     else if (key >= 2 && key <= 6 && !g_wl.ctrl_down) handle_key_press((uint32_t)('1' + (key - 2)), 0);
+    else if (key == 79 && !g_wl.ctrl_down) handle_key_press('1', 0);
+    else if (key == 80 && !g_wl.ctrl_down) handle_key_press('2', 0);
+    else if (key == 81 && !g_wl.ctrl_down) handle_key_press('3', 0);
+    else if (key == 75 && !g_wl.ctrl_down) handle_key_press('4', 0);
+    else if (key == 76 && !g_wl.ctrl_down) handle_key_press('5', 0);
+    else if (key == 105 /* KEY_LEFT */)     handle_key_press(0xFF51U, g_wl.ctrl_down);
+    else if (key == 106 /* KEY_RIGHT */)    handle_key_press(0xFF53U, g_wl.ctrl_down);
     else if (key == 104 /* KEY_PAGEUP */)   handle_key_press(0xFF55U, 0);
     else if (key == 109 /* KEY_PAGEDOWN */) handle_key_press(0xFF56U, 0);
     else if (key == 102 /* KEY_HOME */)     handle_key_press(0xFF50U, 0);
@@ -4058,24 +4241,23 @@ void write_ppm_snapshot(const char *dir, const char *name) {
     if (!g_px || g_mem_w <= 0 || g_mem_h <= 0) return;
     char path[512];
     snprintf(path, sizeof(path), "%s/%s", dir, name);
-    FILE *f = fopen(path, "wb");
-    if (!f) return;
-    fprintf(f, "P6\n%d %d\n255\n", g_mem_w, g_mem_h);
-    uint8_t *row = (uint8_t *)malloc((size_t)g_mem_w * 3U);
-    if (row) {
-        for (int y = 0; y < g_mem_h; ++y) {
-            const uint32_t *src = g_px + y * g_mem_w;
-            for (int x = 0; x < g_mem_w; ++x) {
-                uint32_t c = src[x];
-                row[x * 3 + 0] = (uint8_t)((c >> 16) & 0xFFU);
-                row[x * 3 + 1] = (uint8_t)((c >> 8) & 0xFFU);
-                row[x * 3 + 2] = (uint8_t)(c & 0xFFU);
-            }
-            fwrite(row, 1, (size_t)g_mem_w * 3U, f);
-        }
-        free(row);
+    char hdr[64];
+    int hlen = snprintf(hdr, sizeof(hdr), "P6\n%d %d\n255\n", g_mem_w, g_mem_h);
+    if (hlen <= 0) return;
+    size_t pix_bytes = (size_t)g_mem_w * (size_t)g_mem_h * 3U;
+    uint8_t *buf = (uint8_t *)malloc((size_t)hlen + pix_bytes);
+    if (!buf) return;
+    memcpy(buf, hdr, (size_t)hlen);
+    uint8_t *dst = buf + hlen;
+    size_t np = (size_t)g_mem_w * (size_t)g_mem_h;
+    for (size_t i = 0; i < np; ++i) {
+        uint32_t c = g_px[i];
+        dst[i * 3U + 0U] = (uint8_t)((c >> 16) & 0xFFU);
+        dst[i * 3U + 1U] = (uint8_t)((c >> 8) & 0xFFU);
+        dst[i * 3U + 2U] = (uint8_t)(c & 0xFFU);
     }
-    fclose(f);
+    linux_write_file_bytes(path, buf, (size_t)hlen + pix_bytes);
+    free(buf);
 }
 
 /* -------------------------------------------------------------------------
@@ -4136,7 +4318,10 @@ int main(int argc, char **argv) {
     int cli_mode = 0, json_mode = 0, include_arrays = 0, self_test = 0, prefer_wl = 0;
     const char *input_path = NULL, *dump_dir = NULL;
 
-    load_linux_settings();
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--self-test-gui") == 0) self_test = 1;
+    }
+    if (!self_test) load_linux_settings();
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--cli") == 0) cli_mode = 1;
         else if (strcmp(argv[i], "--json") == 0) json_mode = 1;

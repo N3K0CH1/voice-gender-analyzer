@@ -26,11 +26,29 @@
 #define DR_FLAC_IMPLEMENTATION
 #define DR_FLAC_NO_STDIO
 #define DR_FLAC_NO_SIMD
+#define DR_FLAC_BUFFER_SIZE 1024
 #include "dr_flac.h"
 
 #define STB_VORBIS_NO_STDIO
 #define STB_VORBIS_NO_PUSHDATA_API
 #include "stb_vorbis.c"
+
+#if defined(__x86_64__) && !defined(__SANITIZE_ADDRESS__)
+/* Touch stack in <=1 KB increments before third-party decoders (minimp3/dr_flac/stb_vorbis)
+   so freestanding Windows (-mno-stack-arg-probe) commits guard pages safely with 0 chkstk. */
+static int __attribute__((noinline)) vga_pretouch_stack_step(int depth) {
+    volatile uint8_t probe[1024];
+    probe[0] = (uint8_t)depth;
+    probe[1023] = (uint8_t)(depth ^ 0x5AU);
+    int acc = (depth > 1) ? vga_pretouch_stack_step(depth - 1) : 0;
+    return acc + (int)probe[0] + (int)probe[1023];
+}
+static inline void vga_pretouch_decoder_stack(void) {
+    (void)vga_pretouch_stack_step(24);
+}
+#else
+static inline void vga_pretouch_decoder_stack(void) {}
+#endif
 
 typedef struct {
     double *x44;
@@ -95,16 +113,44 @@ static int vga_eq_nocase_ext(const char *path, const char *ext) {
     return (*dot == '\0' && *ext == '\0');
 }
 
-/* Blackman-windowed sinc anti-aliased resampler (zero-phase around fractional sample) */
-static double *vga_resample_sinc(const float *in, int n_in, int sr_in, int sr_out, int *out_n) {
+static double vga_decode_alaw_byte(uint8_t a_val) {
+    a_val ^= 0x55U;
+    int t = (int)(a_val & 0x0FU) << 4;
+    int seg = ((unsigned)a_val & 0x70U) >> 4;
+    if (seg == 0) t += 8;
+    else if (seg == 1) t += 0x108;
+    else { t += 0x108; t <<= (seg - 1); }
+    int pcm = (a_val & 0x80U) ? t : -t;
+    return (double)pcm / 32768.0;
+}
+
+static double vga_decode_ulaw_byte(uint8_t u_val) {
+    u_val = (uint8_t)(~u_val);
+    int t = (((int)(u_val & 0x0FU) << 3) + 0x84) << (((unsigned)u_val & 0x70U) >> 4);
+    int pcm = (u_val & 0x80U) ? (0x84 - t) : (t - 0x84);
+    return (double)pcm / 32768.0;
+}
+
+/* Blackman-windowed sinc anti-aliased resampler using precomputed 2048-subdivision LUT */
+static double *vga_resample_sinc_f64(const double *in_f64, const float *in_f32, int n_in, int sr_in, int sr_out, int *out_n) {
     if (out_n) *out_n = 0;
-    if (!in || n_in <= 0 || sr_in <= 0 || sr_out <= 0) {
+    if ((!in_f64 && !in_f32) || n_in <= 0 || sr_in <= 0 || sr_out <= 0) {
         return NULL;
     }
     if (sr_in == sr_out) {
         double *out = (double *)malloc((size_t)n_in * sizeof(double));
         if (!out) return NULL;
-        for (int i = 0; i < n_in; ++i) out[i] = (double)in[i];
+        if (in_f64) {
+            for (int i = 0; i < n_in; ++i) {
+                double v = in_f64[i];
+                out[i] = (isfinite(v) && fabs(v) >= 1e-30) ? v : 0.0;
+            }
+        } else {
+            for (int i = 0; i < n_in; ++i) {
+                double v = (double)in_f32[i];
+                out[i] = (isfinite(v) && fabs(v) >= 1e-30) ? v : 0.0;
+            }
+        }
         if (out_n) *out_n = n_in;
         return out;
     }
@@ -113,17 +159,45 @@ static double *vga_resample_sinc(const float *in, int n_in, int sr_in, int sr_ou
     double cutoff = (sr_out < sr_in) ? (0.45 * (double)sr_out / (double)sr_in) : 0.475;
     int half_taps = (sr_out < sr_in) ? (int)ceil(8.0 / (2.0 * cutoff)) : 20;
     if (half_taps < 6) half_taps = 6;
-    if (half_taps > 96) half_taps = 96;
+    if (half_taps > 256) half_taps = 256;
 
-    int n_out = (int)floor((double)n_in / ratio);
-    if (n_out <= 0) return NULL;
+    double n_out_f = floor((double)n_in / ratio);
+    if (!isfinite(n_out_f) || n_out_f < 1.0 || n_out_f > 40000000.0) return NULL;
+    int n_out = (int)n_out_f;
     double *out = (double *)malloc((size_t)n_out * sizeof(double));
     if (!out) return NULL;
 
+    const int n_sub = 2048;
+    int tbl_len = half_taps * n_sub + 2;
+    double *ktbl = (double *)malloc((size_t)tbl_len * sizeof(double));
+    if (!ktbl) { free(out); return NULL; }
+
     double two_fc = 2.0 * cutoff;
+    double inv_sub = 1.0 / (double)n_sub;
+    double inv_two_ht = 1.0 / (2.0 * (double)half_taps);
+    for (int k = 0; k < tbl_len; ++k) {
+        double d = (double)k * inv_sub;
+        if (d > (double)half_taps) {
+            ktbl[k] = 0.0;
+            continue;
+        }
+        double sinc_v;
+        if (d < 1e-9) {
+            sinc_v = two_fc;
+        } else {
+            double x = M_PI * two_fc * d;
+            sinc_v = two_fc * sin(x) / x;
+        }
+        double u = 0.5 + d * inv_two_ht;
+        double win = 0.42 - 0.5 * cos(2.0 * M_PI * u) + 0.08 * cos(4.0 * M_PI * u);
+        ktbl[k] = sinc_v * win;
+    }
+
+    double sub_scale = (double)n_sub;
+    int max_k = half_taps * n_sub;
     for (int i = 0; i < n_out; ++i) {
         double center = (double)i * ratio;
-        int c_idx = (int)floor(center);
+        int c_idx = (int)center;
         int j_start = c_idx - half_taps + 1;
         int j_end = c_idx + half_taps;
         if (j_start < 0) j_start = 0;
@@ -131,28 +205,40 @@ static double *vga_resample_sinc(const float *in, int n_in, int sr_in, int sr_ou
 
         double acc = 0.0;
         double wsum = 0.0;
-        for (int j = j_start; j <= j_end; ++j) {
-            double d = center - (double)j;
-            double sinc_v;
-            if (fabs(d) < 1e-9) {
-                sinc_v = two_fc;
-            } else {
-                double x = M_PI * two_fc * d;
-                sinc_v = two_fc * sin(x) / x;
+        if (in_f64) {
+            for (int j = j_start; j <= j_end; ++j) {
+                double ad = fabs(center - (double)j) * sub_scale;
+                int ki = (int)ad;
+                if (ki >= max_k) continue;
+                double frac = ad - (double)ki;
+                double w = ktbl[ki] + frac * (ktbl[ki + 1] - ktbl[ki]);
+                acc += in_f64[j] * w;
+                wsum += w;
             }
-            /* Blackman window on [-half_taps, +half_taps] */
-            double u = 0.5 + d / (2.0 * (double)half_taps);
-            if (u < 0.0 || u > 1.0) continue;
-            double win = 0.42 - 0.5 * cos(2.0 * M_PI * u) + 0.08 * cos(4.0 * M_PI * u);
-            double w = sinc_v * win;
-            acc += (double)in[j] * w;
-            wsum += w;
+        } else {
+            for (int j = j_start; j <= j_end; ++j) {
+                double ad = fabs(center - (double)j) * sub_scale;
+                int ki = (int)ad;
+                if (ki >= max_k) continue;
+                double frac = ad - (double)ki;
+                double w = ktbl[ki] + frac * (ktbl[ki + 1] - ktbl[ki]);
+                acc += (double)in_f32[j] * w;
+                wsum += w;
+            }
         }
-        out[i] = (wsum > 1e-12) ? (acc / wsum) : (double)in[(c_idx < n_in) ? c_idx : (n_in - 1)];
+        int fb_idx = (c_idx < n_in) ? c_idx : (n_in - 1);
+        double fb = in_f64 ? in_f64[fb_idx] : (double)in_f32[fb_idx];
+        double val = (wsum > 1e-12) ? (acc / wsum) : fb;
+        out[i] = (isfinite(val) && fabs(val) >= 1e-30) ? val : 0.0;
     }
 
+    free(ktbl);
     *out_n = n_out;
     return out;
+}
+
+static double *vga_resample_sinc(const float *in, int n_in, int sr_in, int sr_out, int *out_n) {
+    return vga_resample_sinc_f64(NULL, in, n_in, sr_in, sr_out, out_n);
 }
 
 static int vga_try_decode_wav(
@@ -184,29 +270,52 @@ static int vga_try_decode_wav(
             byte_rate = vga_rd_u32le(buf + pos + 8);
             block_align = vga_rd_u16le(buf + pos + 12);
             bits = vga_rd_u16le(buf + pos + 14);
-            if (audio_fmt == 0xFFFE && avail >= 26) {
-                audio_fmt = vga_rd_u16le(buf + pos + 24);
+            if (audio_fmt == 0xFFFE) {
+                static const uint8_t ks_guid_tail[14] = {
+                    0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00,
+                    0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71
+                };
+                if (avail >= 40) {
+                    if (memcmp(buf + pos + 26, ks_guid_tail, 14) == 0) {
+                        audio_fmt = vga_rd_u16le(buf + pos + 24);
+                    }
+                } else if (avail >= 26) {
+                    audio_fmt = vga_rd_u16le(buf + pos + 24);
+                }
             }
             found_fmt = 1;
-        } else if (memcmp(ch_hdr, "data", 4) == 0 && avail > 0) {
+        } else if (memcmp(ch_hdr, "data", 4) == 0 && avail > 0 && !data_ptr) {
             data_ptr = buf + pos;
             data_len = avail;
         }
         size_t adv = (size_t)ch_sz + (size_t)(ch_sz & 1u);
-        if (adv > len - pos) break;
-        pos += adv;
+        if (adv > len - pos) {
+            if ((size_t)ch_sz <= len - pos) {
+                pos += (size_t)ch_sz;
+            } else {
+                break;
+            }
+        } else {
+            pos += adv;
+        }
     }
 
-    if (!found_fmt || !data_ptr || ch == 0 || sr == 0 || sr > 384000u || (audio_fmt != 1 && audio_fmt != 3)) {
+    int fmt_ok = (audio_fmt == 1 || audio_fmt == 3 || audio_fmt == 6 || audio_fmt == 7);
+    if (!found_fmt || !data_ptr || ch == 0 || ch > 32 || sr < 4000u || sr > 384000u || !fmt_ok) {
         return 0;
     }
     if ((bits % 8u) != 0) return 0;
 
     int bps = bits / 8;
-    if (bps != 1 && bps != 2 && bps != 3 && bps != 4 && !(audio_fmt == 3 && bps == 8)) {
-        return 0;
+    if (audio_fmt == 1) {
+        if (bps != 1 && bps != 2 && bps != 3 && bps != 4) return 0;
+    } else if (audio_fmt == 3) {
+        if (bps != 4 && bps != 8) return 0;
+    } else { /* G.711 A-law (6) or mu-law (7) */
+        if (bps != 1) return 0;
     }
-    int frame_bytes = (block_align >= ch * bps) ? block_align : (ch * bps);
+    int min_frame_bytes = (int)ch * bps;
+    int frame_bytes = (block_align >= (uint16_t)min_frame_bytes) ? (int)block_align : min_frame_bytes;
     if (frame_bytes <= 0) return 0;
 
     size_t total_frames = (size_t)data_len / (size_t)frame_bytes;
@@ -236,7 +345,7 @@ static int vga_try_decode_wav(
                     int32_t s32 = (int32_t)vga_rd_u32le(sp);
                     v = (double)s32 / 2147483648.0;
                 }
-            } else { /* IEEE float */
+            } else if (audio_fmt == 3) { /* IEEE float */
                 if (bps == 4) {
                     float f32;
                     memcpy(&f32, sp, 4);
@@ -246,8 +355,12 @@ static int vga_try_decode_wav(
                     memcpy(&f64, sp, 8);
                     v = f64;
                 }
+            } else if (audio_fmt == 6) {
+                v = vga_decode_alaw_byte(sp[0]);
+            } else if (audio_fmt == 7) {
+                v = vga_decode_ulaw_byte(sp[0]);
             }
-            if (!isfinite(v)) v = 0.0;
+            if (!isfinite(v) || fabs(v) < 1e-30) v = 0.0;
             if (v > 1.0) v = 1.0;
             if (v < -1.0) v = -1.0;
             acc += v;
@@ -255,13 +368,18 @@ static int vga_try_decode_wav(
         mono[f] = (float)(acc / (double)ch);
     }
 
+    uint64_t br64 = (byte_rate > 0) ? ((uint64_t)byte_rate * 8ULL) : ((uint64_t)sr * (uint64_t)ch * (uint64_t)bits);
+    if (br64 > 2000000000ULL) br64 = 2000000000ULL;
+
     *out_mono = mono;
     *out_n = n_frames;
     *out_sr = (int)sr;
     *out_ch = (int)ch;
-    *out_bitrate = (int)(byte_rate * 8);
+    *out_bitrate = (int)br64;
     *out_total_dur = total_dur;
-    snprintf(out_codec, (size_t)codec_cap, "%s_%d", (audio_fmt == 3) ? "pcm_f" : "pcm_s", (int)bits);
+    if (audio_fmt == 6) snprintf(out_codec, (size_t)codec_cap, "pcm_alaw");
+    else if (audio_fmt == 7) snprintf(out_codec, (size_t)codec_cap, "pcm_mulaw");
+    else snprintf(out_codec, (size_t)codec_cap, "%s_%d", (audio_fmt == 3) ? "pcm_f" : "pcm_s", (int)bits);
     return 1;
 }
 
@@ -276,16 +394,50 @@ static size_t vga_skip_id3v2(const uint8_t *buf, size_t len) {
     return 0;
 }
 
+static size_t vga_skip_id3v2_all(const uint8_t *buf, size_t len) {
+    size_t off = 0;
+    for (int tags = 0; tags < 8 && off + 10 <= len; ++tags) {
+        size_t s = vga_skip_id3v2(buf + off, len - off);
+        if (!s || off + s >= len) break;
+        off += s;
+    }
+    return off;
+}
+
+static int vga_is_mp3_header_bytes(const uint8_t *p) {
+    return (p[0] == 0xFFU && (p[1] & 0xE0U) == 0xE0U &&
+            (p[1] & 0x18U) != 0x08U && (p[1] & 0x06U) != 0x00U &&
+            (p[2] & 0xF0U) != 0xF0U && (p[2] & 0x0CU) != 0x0CU);
+}
+
 static int vga_try_decode_mp3(
     const uint8_t *buf, size_t len, const char *filename,
     float **out_mono, int *out_n, int *out_sr, int *out_ch,
     int *out_bitrate, double *out_total_dur, char *out_codec, int codec_cap
 ) {
     if (!buf || len < 16) return 0;
-    size_t skip = vga_skip_id3v2(buf, len);
-    int mp3_sync = (len >= 2 && buf[0] == 0xFF && (buf[1] & 0xE0) == 0xE0 && (buf[1] & 0x06) != 0);
-    int looks_mp3 = (skip > 0) || mp3_sync || vga_eq_nocase_ext(filename, "mp3");
+    /* Never misidentify known non-MP3 media containers as raw MP3 sync streams */
+    if ((len >= 4 && (memcmp(buf, "RIFF", 4) == 0 || memcmp(buf, "OggS", 4) == 0 ||
+                      memcmp(buf, "fLaC", 4) == 0 || memcmp(buf, "\x1A\x45\xDF\xA3", 4) == 0 ||
+                      memcmp(buf, "FORM", 4) == 0)) ||
+        (len >= 12 && memcmp(buf + 4, "ftyp", 4) == 0)) {
+        return 0;
+    }
+
+    size_t skip = vga_skip_id3v2_all(buf, len);
+    int mp3_sync = 0;
+    size_t scan_end = skip + 4096U;
+    if (scan_end > len) scan_end = len;
+    for (size_t s = skip; s + 4 <= scan_end; ++s) {
+        if (buf[s] == 0x00U) continue;
+        if (vga_is_mp3_header_bytes(buf + s)) mp3_sync = 1;
+        break;
+    }
+    int ext_mp3 = vga_eq_nocase_ext(filename, "mp3");
+    int looks_mp3 = (skip > 0) || mp3_sync || ext_mp3;
     if (!looks_mp3) return 0;
+
+    vga_pretouch_decoder_stack();
 
     mp3dec_t *mp3d = (mp3dec_t *)malloc(sizeof(mp3dec_t));
     mp3d_sample_t *pcm = (mp3d_sample_t *)malloc(MINIMP3_MAX_SAMPLES_PER_FRAME * sizeof(mp3d_sample_t));
@@ -298,12 +450,13 @@ static int vga_try_decode_mp3(
 
     size_t pos = skip;
     int sr = 0, ch = 0, bitrate_kbps = 0;
-    size_t cap = 44100 * 16;
+    size_t cap = 65536U;
     float *mono = (float *)malloc(cap * sizeof(float));
     if (!mono) { free(mp3d); free(pcm); return 0; }
     size_t n_frames = 0;
     size_t max_frames = 0;
-    int kbps_sum = 0, frame_cnt = 0;
+    int64_t kbps_sum = 0;
+    int frame_cnt = 0;
 
     while (pos < len) {
         int left = (int)((len - pos > 0x7FFFFFFFUL) ? 0x7FFFFFFFUL : (len - pos));
@@ -312,49 +465,56 @@ static int vga_try_decode_mp3(
         pos += (size_t)info.frame_bytes;
         if (samples <= 0) continue;
 
-        if (sr == 0 && info.hz > 0 && info.channels > 0) {
+        if (sr == 0 && info.hz >= 4000 && info.hz <= 384000 && info.channels >= 1 && info.channels <= 8) {
             sr = info.hz;
             ch = info.channels;
             max_frames = (size_t)(VGA_MAX_ANALYSIS_SECONDS * (double)sr);
         }
-        if (info.channels <= 0 || (sr > 0 && info.hz != sr)) continue;
-        kbps_sum += info.bitrate_kbps;
+        if (sr == 0 || info.channels != ch || info.hz != sr) continue;
+        kbps_sum += (int64_t)info.bitrate_kbps;
         frame_cnt++;
 
-        if (n_frames + (size_t)samples > cap) {
-            size_t new_cap = cap * 2;
-            while (new_cap < n_frames + (size_t)samples) new_cap *= 2;
-            if (max_frames > 0 && new_cap > max_frames + 4096) new_cap = max_frames + 4096;
+        int use_samples = samples;
+        if (max_frames > 0 && n_frames + (size_t)use_samples > max_frames) {
+            use_samples = (int)(max_frames - n_frames);
+        }
+        if (use_samples <= 0) break;
+
+        if (n_frames + (size_t)use_samples > cap) {
+            size_t new_cap = cap * 2U;
+            while (new_cap < n_frames + (size_t)use_samples) new_cap *= 2U;
+            if (max_frames > 0 && new_cap > max_frames + 4096U) new_cap = max_frames + 4096U;
             float *nb = (float *)realloc(mono, new_cap * sizeof(float));
             if (!nb) { free(mono); free(mp3d); free(pcm); return 0; }
             mono = nb;
             cap = new_cap;
         }
 
-        int use_samples = samples;
-        if (max_frames > 0 && n_frames + (size_t)use_samples > max_frames) {
-            use_samples = (int)(max_frames - n_frames);
-        }
         for (int i = 0; i < use_samples; ++i) {
             double acc = 0.0;
-            for (int c = 0; c < info.channels; ++c) {
-                acc += (double)pcm[i * info.channels + c] / 32768.0;
+            for (int c = 0; c < ch; ++c) {
+                acc += (double)pcm[i * ch + c] / 32768.0;
             }
-            mono[n_frames++] = (float)(acc / (double)info.channels);
+            double v = acc / (double)ch;
+            if (!isfinite(v) || fabs(v) < 1e-30) v = 0.0;
+            if (v > 1.0) v = 1.0;
+            if (v < -1.0) v = -1.0;
+            mono[n_frames++] = (float)v;
         }
         if (max_frames > 0 && n_frames >= max_frames) {
-            /* Decode up to 90s cleanly, estimate total duration from average bitrate */
             break;
         }
     }
     free(mp3d);
     free(pcm);
 
-    if (n_frames == 0 || sr <= 0 || ch <= 0) {
+    /* Require >= 2 valid MP3 frames when extension was not .mp3 to reject false syncs */
+    if (n_frames == 0 || sr < 4000 || ch <= 0 || (!ext_mp3 && skip == 0 && frame_cnt < 2)) {
         free(mono);
         return 0;
     }
-    bitrate_kbps = (frame_cnt > 0) ? (kbps_sum / frame_cnt) : 128;
+    bitrate_kbps = (frame_cnt > 0) ? (int)(kbps_sum / (int64_t)frame_cnt) : 128;
+    if (bitrate_kbps <= 0) bitrate_kbps = 128;
     double decoded_dur = (double)n_frames / (double)sr;
     double total_dur = decoded_dur;
     if (pos < len && bitrate_kbps > 0) {
@@ -377,9 +537,15 @@ static int vga_try_decode_flac(
     int *out_sr, int *out_ch, int *out_bitrate, double *out_total_dur,
     char *out_codec, int codec_cap
 ) {
-    if (!buf || len < 16 || memcmp(buf, "fLaC", 4) != 0) return 0;
-    drflac *flac = drflac_open_memory(buf, len, NULL);
-    if (!flac || flac->sampleRate == 0 || flac->channels == 0) {
+    if (!buf || len < 16) return 0;
+    size_t skip = vga_skip_id3v2_all(buf, len);
+    if (skip + 16 > len || memcmp(buf + skip, "fLaC", 4) != 0) return 0;
+
+    vga_pretouch_decoder_stack();
+
+    drflac *flac = drflac_open_memory(buf + skip, len - skip, NULL);
+    if (!flac || flac->sampleRate < 4000 || flac->sampleRate > 384000 ||
+        flac->channels == 0 || flac->channels > 32) {
         if (flac) drflac_close(flac);
         return 0;
     }
@@ -390,9 +556,11 @@ static int vga_try_decode_flac(
     if (n_read_target == 0) n_read_target = (size_t)max_frames;
 
     int ch = (int)flac->channels;
-    const size_t chunk_frames = 4096;
+    const size_t chunk_frames = 4096U;
+    size_t cap = (n_read_target < 65536U) ? n_read_target : 65536U;
+    if (cap < 4096U) cap = 4096U;
     float *chunk_buf = (float *)malloc(chunk_frames * (size_t)ch * sizeof(float));
-    float *mono = (float *)malloc(n_read_target * sizeof(float));
+    float *mono = (float *)malloc(cap * sizeof(float));
     if (!chunk_buf || !mono) {
         free(chunk_buf); free(mono); drflac_close(flac);
         return 0;
@@ -404,10 +572,26 @@ static int vga_try_decode_flac(
         if (want > chunk_frames) want = chunk_frames;
         drflac_uint64 got = drflac_read_pcm_frames_f32(flac, (drflac_uint64)want, chunk_buf);
         if (got == 0) break;
+        if (got_total + (size_t)got > cap) {
+            size_t new_cap = cap * 2U;
+            while (new_cap < got_total + (size_t)got) new_cap *= 2U;
+            if (new_cap > n_read_target + 4096U) new_cap = n_read_target + 4096U;
+            float *nb = (float *)realloc(mono, new_cap * sizeof(float));
+            if (!nb) break;
+            mono = nb;
+            cap = new_cap;
+        }
         for (drflac_uint64 f = 0; f < got; ++f) {
             double acc = 0.0;
-            for (int c = 0; c < ch; ++c) acc += (double)chunk_buf[f * (drflac_uint64)ch + (drflac_uint64)c];
-            mono[got_total++] = (float)(acc / (double)ch);
+            for (int c = 0; c < ch; ++c) {
+                double s = (double)chunk_buf[f * (drflac_uint64)ch + (drflac_uint64)c];
+                if (isfinite(s)) acc += s;
+            }
+            double v = acc / (double)ch;
+            if (!isfinite(v) || fabs(v) < 1e-30) v = 0.0;
+            if (v > 1.0) v = 1.0;
+            if (v < -1.0) v = -1.0;
+            mono[got_total++] = (float)v;
         }
     }
     free(chunk_buf);
@@ -427,7 +611,7 @@ static int vga_try_decode_flac(
     *out_n = (int)got_total;
     *out_sr = (int)flac->sampleRate;
     *out_ch = ch;
-    *out_bitrate = (total_dur > 0.1) ? (int)((double)len * 8.0 / total_dur) : 0;
+    *out_bitrate = (total_dur > 0.1) ? (int)(((double)(len - skip) * 8.0 / total_dur) < 2e9 ? ((double)(len - skip) * 8.0 / total_dur) : 2e9) : 0;
     *out_total_dur = total_dur;
     snprintf(out_codec, (size_t)codec_cap, "flac");
     drflac_close(flac);
@@ -440,17 +624,28 @@ static int vga_try_decode_ogg(
     char *out_codec, int codec_cap
 ) {
     if (!buf || len < 16 || len > 0x7FFFFFFFUL || memcmp(buf, "OggS", 4) != 0) return 0;
+
+    vga_pretouch_decoder_stack();
+
     int err = 0;
     stb_vorbis *v = stb_vorbis_open_memory(buf, (int)len, &err, NULL);
     if (!v) return 0;
 
     stb_vorbis_info info = stb_vorbis_get_info(v);
-    int sr = info.sample_rate > 0 ? (int)info.sample_rate : 44100;
-    int ch = info.channels > 0 ? info.channels : 1;
+    if (info.sample_rate < 4000 || info.sample_rate > 384000 ||
+        info.channels <= 0 || info.channels > 32) {
+        stb_vorbis_close(v);
+        return 0;
+    }
+    int sr = (int)info.sample_rate;
+    int ch = info.channels;
     uint32_t total_samples = stb_vorbis_stream_length_in_samples(v);
     int max_frames = (int)(VGA_MAX_ANALYSIS_SECONDS * (double)sr);
+    if (max_frames <= 0) { stb_vorbis_close(v); return 0; }
 
-    size_t cap = (total_samples > 0 && total_samples < (uint32_t)max_frames) ? (size_t)total_samples + 1024 : (size_t)max_frames;
+    size_t target = (total_samples > 0 && total_samples < (uint32_t)max_frames) ? ((size_t)total_samples + 1024U) : (size_t)max_frames;
+    size_t cap = (target < 65536U) ? target : 65536U;
+    if (cap < 4096U) cap = 4096U;
     float *mono = (float *)malloc(cap * sizeof(float));
     if (!mono) { stb_vorbis_close(v); return 0; }
 
@@ -460,18 +655,29 @@ static int vga_try_decode_ogg(
         int n_ch = 0;
         int n_s = stb_vorbis_get_frame_float(v, &n_ch, &outputs);
         if (n_s <= 0 || n_ch <= 0 || !outputs) break;
-        if ((size_t)(n_frames + n_s) > cap) {
-            size_t new_cap = cap * 2;
-            while (new_cap < (size_t)(n_frames + n_s)) new_cap *= 2;
+        int use_s = n_s;
+        if (n_frames + use_s > max_frames) use_s = max_frames - n_frames;
+        if (use_s <= 0) break;
+        if ((size_t)(n_frames + use_s) > cap) {
+            size_t new_cap = cap * 2U;
+            while (new_cap < (size_t)(n_frames + use_s)) new_cap *= 2U;
+            if (new_cap > (size_t)max_frames + 4096U) new_cap = (size_t)max_frames + 4096U;
             float *nb = (float *)realloc(mono, new_cap * sizeof(float));
             if (!nb) break;
             mono = nb;
             cap = new_cap;
         }
-        for (int i = 0; i < n_s && n_frames < max_frames; ++i) {
+        for (int i = 0; i < use_s; ++i) {
             double acc = 0.0;
-            for (int c = 0; c < n_ch; ++c) acc += (double)outputs[c][i];
-            mono[n_frames++] = (float)(acc / (double)n_ch);
+            for (int c = 0; c < n_ch; ++c) {
+                double s = (double)outputs[c][i];
+                if (isfinite(s)) acc += s;
+            }
+            double val = acc / (double)n_ch;
+            if (!isfinite(val) || fabs(val) < 1e-30) val = 0.0;
+            if (val > 1.0) val = 1.0;
+            if (val < -1.0) val = -1.0;
+            mono[n_frames++] = (float)val;
         }
         if (n_frames >= max_frames) break;
     }
@@ -483,12 +689,15 @@ static int vga_try_decode_ogg(
         return 0;
     }
 
-    double total_dur = (total_samples > 0) ? ((double)total_samples / (double)sr) : ((double)n_frames / (double)sr);
+    double total_dur = (total_samples > 0 && total_samples != 0xFFFFFFFFU)
+        ? ((double)total_samples / (double)sr)
+        : ((double)n_frames / (double)sr);
+    if (total_dur < (double)n_frames / (double)sr) total_dur = (double)n_frames / (double)sr;
     *out_mono = mono;
     *out_n = n_frames;
     *out_sr = sr;
     *out_ch = ch;
-    *out_bitrate = (total_dur > 0.1) ? (int)((double)len * 8.0 / total_dur) : 0;
+    *out_bitrate = (total_dur > 0.1) ? (int)(((double)len * 8.0 / total_dur) < 2e9 ? ((double)len * 8.0 / total_dur) : 2e9) : 0;
     *out_total_dur = total_dur;
     snprintf(out_codec, (size_t)codec_cap, "vorbis");
     stb_vorbis_close(v);
@@ -523,13 +732,16 @@ static void vga_butterworth_hp70_f32(float *buf, int n, int sr) {
     double b2 = ((1.0 + c) * 0.5) / a0;
     double a1 = (-2.0 * c) / a0;
     double a2 = (1.0 - alpha) / a0;
-    double z1 = 0.0, z2 = 0.0;
+    double x0 = isfinite(buf[0]) ? (double)buf[0] : 0.0;
+    double z1 = -b0 * x0, z2 = b2 * x0;
     for (int i = 0; i < n; ++i) {
-        double x = (double)buf[i];
+        double x = isfinite(buf[i]) ? (double)buf[i] : 0.0;
         double y = b0 * x + z1;
         z1 = b1 * x - a1 * y + z2;
         z2 = b2 * x - a2 * y;
-        buf[i] = (float)y;
+        if (!isfinite(z1) || fabs(z1) < 1e-30) z1 = 0.0;
+        if (!isfinite(z2) || fabs(z2) < 1e-30) z2 = 0.0;
+        buf[i] = (isfinite(y) && fabs(y) >= 1e-20) ? (float)y : 0.0f;
     }
 }
 
@@ -542,8 +754,8 @@ static int vga_prepare_audio_from_pcm(
     memset(out, 0, sizeof(*out));
     int already_dn = (codec_name && strcmp(codec_name, "pcm_live_dn") == 0);
     if (already_dn) codec_name = "pcm_s16";
-    if (!mono || n_mono <= 0 || orig_sr <= 0) {
-        if (err_buf && err_cap > 0) snprintf(err_buf, (size_t)err_cap, "Audio decode failed or produced no samples.");
+    if (!mono || n_mono <= 0 || orig_sr < 4000 || orig_sr > 384000) {
+        if (err_buf && err_cap > 0) snprintf(err_buf, (size_t)err_cap, "Audio decode failed or unsupported sample rate.");
         return 0;
     }
 
@@ -596,9 +808,16 @@ static int vga_prepare_audio_from_pcm(
     }
 
     out->x44 = vga_resample_sinc(clean_mono, use_n, orig_sr, 44100, &out->n44);
-    out->x16 = vga_resample_sinc(clean_mono, use_n, orig_sr, 16000, &out->n16);
-    out->x12 = vga_resample_sinc(clean_mono, use_n, orig_sr, 12000, &out->n12);
-    out->x10 = vga_resample_sinc(clean_mono, use_n, orig_sr, 10000, &out->n10);
+    if (orig_sr > 48000 && out->x44 && out->n44 > 0) {
+        /* Cascade from anti-aliased 44.1 kHz signal for cleaner high-SR stopband & speed */
+        out->x16 = vga_resample_sinc_f64(out->x44, NULL, out->n44, 44100, 16000, &out->n16);
+        out->x12 = vga_resample_sinc_f64(out->x44, NULL, out->n44, 44100, 12000, &out->n12);
+        out->x10 = vga_resample_sinc_f64(out->x44, NULL, out->n44, 44100, 10000, &out->n10);
+    } else {
+        out->x16 = vga_resample_sinc(clean_mono, use_n, orig_sr, 16000, &out->n16);
+        out->x12 = vga_resample_sinc(clean_mono, use_n, orig_sr, 12000, &out->n12);
+        out->x10 = vga_resample_sinc(clean_mono, use_n, orig_sr, 10000, &out->n10);
+    }
     free(clean_mono);
     if (!out->x44 || !out->x16 || !out->x12 || !out->x10 || out->n16 < 4000) {
         vga_free_audio_data(out);
@@ -649,20 +868,24 @@ static int vga_prepare_audio_from_pcm(
         double av = fabs(out->x16[i]);
         if (av > peak_scale_ref) peak_scale_ref = av;
     }
-    /* Impulse-resilient 99.5th-percentile magnitude normalization */
-    int hist[256] = {0};
-    for (int i = 0; i < out->n16; ++i) {
-        double av = fabs(out->x16[i]);
-        int b = (int)((av / peak_scale_ref) * 255.0);
-        if (b < 0) b = 0;
-        if (b > 255) b = 255;
-        hist[b]++;
-    }
-    int target_cnt = (int)(0.995 * (double)out->n16);
-    int cum = 0, p_bin = 255;
-    for (int b = 0; b < 256; ++b) {
-        cum += hist[b];
-        if (cum >= target_cnt) { p_bin = b; break; }
+    /* Impulse-resilient 99.5th-percentile magnitude normalization (heap hist avoids stack bloat) */
+    int *hist = (int *)calloc(256, sizeof(int));
+    int p_bin = 255;
+    if (hist) {
+        for (int i = 0; i < out->n16; ++i) {
+            double av = fabs(out->x16[i]);
+            int b = (int)((av / peak_scale_ref) * 255.0);
+            if (b < 0) b = 0;
+            if (b > 255) b = 255;
+            hist[b]++;
+        }
+        int target_cnt = (int)(0.995 * (double)out->n16);
+        int cum = 0;
+        for (int b = 0; b < 256; ++b) {
+            cum += hist[b];
+            if (cum >= target_cnt) { p_bin = b; break; }
+        }
+        free(hist);
     }
     double p995_abs = peak_scale_ref * ((double)(p_bin + 1) / 256.0);
     double norm_ref = fmax(p995_abs, 0.30 * peak_scale_ref);
@@ -703,7 +926,9 @@ static int vga_decode_memory_file(
     } else if (vga_try_decode_mp3(buf, len, filename, &mono, &n_mono, &sr, &ch, &bitrate, &total_dur, codec, sizeof(codec))) {
         snprintf(fmt, sizeof(fmt), "mp3");
     } else {
-        snprintf(err_buf, (size_t)err_cap, "Unsupported audio format (built-in native decoders support WAV, MP3, FLAC, OGG).");
+        if (err_buf && err_cap > 0) {
+            snprintf(err_buf, (size_t)err_cap, "Unsupported audio format (built-in native decoders support WAV, MP3, FLAC, OGG).");
+        }
         return 0;
     }
 

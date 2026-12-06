@@ -1,4 +1,4 @@
-# Voice Gender & Acoustic Analyzer — Linux Source (`v1.2.2`)
+# Voice Gender & Acoustic Analyzer — Linux Source (`v1.3.0`)
 
 > **Platform Branches:** `main` holds the **Linux** edition, [`windows`](../../tree/windows) holds the **Windows** edition, and [`android`](../../tree/android) holds the **Android** edition. Prebuilt binaries are distributed via GitHub Releases rather than tracked in source branches.
 

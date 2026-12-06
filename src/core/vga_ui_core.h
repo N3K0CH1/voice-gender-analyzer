@@ -171,6 +171,20 @@ enum {
     DS_PLAY_FROM_FMT,
     DS_PAUSE_BTN,
     DS_PLAY_BTN,
+    DS_GOAL_SHORT,
+    DS_GOAL_TOAST_FMT,
+    DS_CURSOR_HZ_FMT,
+    DS_HIST_FRAMES_FMT,
+    DS_OPEN_F1_FMT,
+    DS_VOWEL_F1_FMT,
+    DS_VOWEL_F2_FMT,
+    DS_NORM_FM_FMT,
+    DS_OBS_DIVERGE_FMT,
+    DS_OBS_OCTAVE_FMT,
+    DS_ENG_NATIVE_FMT,
+    DS_FDLG_HOME,
+    DS_FDLG_AUDIO_ONLY,
+    DS_FDLG_ALL_FILES,
     DS_COUNT
 };
 
@@ -357,6 +371,93 @@ static const char *const VGA_DESK_STRS[DS_COUNT][VGA_NUM_LANGS] = {
     },
     [DS_PLAY_BTN] = {
         "Play", "Abspielen", "Reproducir", "Lire", "Riproduci", "Ouvir", "Afspelen", "Odtwórz", "Воспр.", "再生"
+    },
+    [DS_GOAL_SHORT] = {
+        "Goal", "Ziel", "Meta", "Objectif", "Obiettivo", "Meta", "Doel", "Cel", "Цель", "目標"
+    },
+    [DS_GOAL_TOAST_FMT] = {
+        "Voice Goal: %s", "Stimmziel: %s", "Objetivo vocal: %s", "Objectif vocal : %s", "Obiettivo vocale: %s",
+        "Objetivo vocal: %s", "Stemdoel: %s", "Cel głosowy: %s", "Цель голоса: %s", "音声目標: %s"
+    },
+    [DS_CURSOR_HZ_FMT] = {
+        "t = %.2fs  ·  Cursor %.0f Hz (%s)", "t = %.2fs  ·  Cursor %.0f Hz (%s)", "t = %.2fs  ·  Cursor %.0f Hz (%s)",
+        "t = %.2fs  ·  Curseur %.0f Hz (%s)", "t = %.2fs  ·  Cursore %.0f Hz (%s)", "t = %.2fs  ·  Cursor %.0f Hz (%s)",
+        "t = %.2fs  ·  Cursor %.0f Hz (%s)", "t = %.2fs  ·  Kursor %.0f Hz (%s)", "t = %.2fс  ·  Курсор %.0f Гц (%s)",
+        "t = %.2f秒  ·  カーソル %.0f Hz (%s)"
+    },
+    [DS_HIST_FRAMES_FMT] = {
+        "Frames: %d (%.1f%%)", "Abschnitte: %d (%.1f%%)", "Tramas: %d (%.1f%%)", "Trames : %d (%.1f%%)",
+        "Frame: %d (%.1f%%)", "Quadros: %d (%.1f%%)", "Frames: %d (%.1f%%)", "Ramki: %d (%.1f%%)",
+        "Кадры: %d (%.1f%%)", "フレーム数: %d (%.1f%%)"
+    },
+    [DS_OPEN_F1_FMT] = {
+        "Open F1: %.0f Hz", "Offenes F1: %.0f Hz", "F1 abierta: %.0f Hz", "F1 ouverte : %.0f Hz",
+        "F1 aperta: %.0f Hz", "F1 aberta: %.0f Hz", "Open F1: %.0f Hz", "Otwarte F1: %.0f Hz",
+        "Откр. F1: %.0f Гц", "開母音 F1: %.0f Hz"
+    },
+    [DS_VOWEL_F1_FMT] = {
+        "F1 (Openness): %.0f Hz", "F1 (Öffnung): %.0f Hz", "F1 (Apertura): %.0f Hz", "F1 (Ouverture) : %.0f Hz",
+        "F1 (Apertura): %.0f Hz", "F1 (Abertura): %.0f Hz", "F1 (Opening): %.0f Hz", "F1 (Otwarcie): %.0f Hz",
+        "F1 (Открытость): %.0f Гц", "F1 (口の開き): %.0f Hz"
+    },
+    [DS_VOWEL_F2_FMT] = {
+        "F2 (Brightness): %.0f Hz", "F2 (Brillanz): %.0f Hz", "F2 (Brillo): %.0f Hz", "F2 (Brillance) : %.0f Hz",
+        "F2 (Brillantezza): %.0f Hz", "F2 (Brilho): %.0f Hz", "F2 (Helderheid): %.0f Hz", "F2 (Jasność): %.0f Hz",
+        "F2 (Яркость): %.0f Гц", "F2 (母音の明るさ): %.0f Hz"
+    },
+    [DS_NORM_FM_FMT] = {
+        "Female ~%.0f Hz  ·  Male ~%.0f Hz", "Weiblich ~%.0f Hz  ·  Männlich ~%.0f Hz",
+        "Femenino ~%.0f Hz  ·  Masculino ~%.0f Hz", "Féminin ~%.0f Hz  ·  Masculin ~%.0f Hz",
+        "Femminile ~%.0f Hz  ·  Maschile ~%.0f Hz", "Feminino ~%.0f Hz  ·  Masculino ~%.0f Hz",
+        "Vrouwelijk ~%.0f Hz  ·  Mannelijk ~%.0f Hz", "Kobieta ~%.0f Hz  ·  Mężczyzna ~%.0f Hz",
+        "Жен. ~%.0f Гц  ·  Муж. ~%.0f Гц", "女性目安 ~%.0f Hz  ·  男性目安 ~%.0f Hz"
+    },
+    [DS_OBS_DIVERGE_FMT] = {
+        "Pitch (%.0f%% F) vs. Resonance (%.0f%% F) diverge.",
+        "Abweichung: Tonhöhe %.0f%% W vs. Resonanz %.0f%% W.",
+        "Divergencia entre tono (%.0f%% F) y resonancia (%.0f%% F).",
+        "Écart entre hauteur (%.0f%% F) et résonance (%.0f%% F).",
+        "Divergenza tra tono (%.0f%% F) e risonanza (%.0f%% F).",
+        "Divergência entre tom (%.0f%% F) e ressonância (%.0f%% F).",
+        "Verschil tussen toonhoogte (%.0f%% V) en resonantie (%.0f%% V).",
+        "Rozbieżność: ton (%.0f%% K) vs. rezonans (%.0f%% K).",
+        "Расхождение: тон (%.0f%% Ж) и резонанс (%.0f%% Ж).",
+        "音高 (%.0f%% 女) と共鳴 (%.0f%% 女) に乖離があります。"
+    },
+    [DS_OBS_OCTAVE_FMT] = {
+        "Octave-doubling guard corrected %d frame(s).",
+        "Oktav-Schutz: %d Abschnitt(e) korrigiert.",
+        "Protección de octava corrigió %d trama(s).",
+        "Protection d'octave : %d trame(s) corrigée(s).",
+        "Protezione ottava: %d frame corretti.",
+        "Proteção de oitava corrigiu %d quadro(s).",
+        "Octaafbeveiliging corrigeerde %d frame(s).",
+        "Ochrona oktawowa skorygowała %d ramek.",
+        "Защита от скачков октавы исправила кадров: %d.",
+        "オクターブ誤検出ガードが %d フレームを補正しました。"
+    },
+    [DS_ENG_NATIVE_FMT] = {
+        "Native Compiled C (Standalone)  (%.1f ms)",
+        "Nativer C-Kern (Standalone)  (%.1f ms)",
+        "Motor C nativo (Autónomo)  (%.1f ms)",
+        "Moteur C natif (Autonome)  (%.1f ms)",
+        "Motore C nativo (Standalone)  (%.1f ms)",
+        "Motor C nativo (Autônomo)  (%.1f ms)",
+        "Native C-engine (Standalone)  (%.1f ms)",
+        "Natywny silnik C (Standalone)  (%.1f ms)",
+        "Нативный движок C (Автономный)  (%.1f мс)",
+        "ネイティブ C エンジン (スタンドアロン)  (%.1f ms)"
+    },
+    [DS_FDLG_HOME] = {
+        "Home", "Persönlich", "Inicio", "Dossier", "Home", "Início", "Persoonlijk", "Domowy", "Домой", "ホーム"
+    },
+    [DS_FDLG_AUDIO_ONLY] = {
+        "Audio Only", "Nur Audio", "Solo audio", "Audio seul", "Solo audio",
+        "Só áudio", "Alleen audio", "Tylko audio", "Только аудио", "音声のみ"
+    },
+    [DS_FDLG_ALL_FILES] = {
+        "All Files", "Alle Dateien", "Todos", "Tous", "Tutti i file",
+        "Todos", "Alle bestanden", "Wszystkie", "Все файлы", "すべて"
     }
 };
 
@@ -958,12 +1059,15 @@ static void gdi_circle(VgaCtx hdc, int cx, int cy, int r, uint32_t fill, uint32_
 }
 
 static void gdi_fill_polygon_aa(const double *pts_x, const double *pts_y, int n_pts, uint32_t fill, double alpha) {
-    if (!g_px || n_pts < 3 || alpha <= 0.002) return;
+    if (!g_px || n_pts < 3 || n_pts > 32 || alpha <= 0.002) return;
     ensure_px_ready();
     double s = vga_sc();
-    double minx = pts_x[0] * s, maxx = minx, miny = pts_y[0] * s, maxy = miny;
+    double vx[32], vy[32];
+    vx[0] = pts_x[0] * s; vy[0] = pts_y[0] * s;
+    double minx = vx[0], maxx = vx[0], miny = vy[0], maxy = vy[0];
     for (int i = 1; i < n_pts; ++i) {
         double px = pts_x[i] * s, py = pts_y[i] * s;
+        vx[i] = px; vy[i] = py;
         if (px < minx) minx = px;
         if (px > maxx) maxx = px;
         if (py < miny) miny = py;
@@ -975,29 +1079,65 @@ static void gdi_fill_polygon_aa(const double *pts_x, const double *pts_y, int n_
     int iy1 = (int)ceil(maxy) + 1;  if (iy1 > g_clip_y1) iy1 = g_clip_y1;
     if (ix0 >= ix1 || iy0 >= iy1) return;
 
+    int span_w = ix1 - ix0;
+    uint8_t *cov_row = (uint8_t *)malloc((size_t)span_w);
+    if (!cov_row) return;
+
     uint32_t sr = fill & 0xFFU, sg = (fill >> 8) & 0xFFU, sb = (fill >> 16) & 0xFFU;
+    double x_int[32];
     for (int py = iy0; py < iy1; ++py) {
-        for (int px = ix0; px < ix1; ++px) {
-            int hits = 0;
-            for (int sy = 0; sy < 4; ++sy) {
-                double qy = (double)py + ((double)sy + 0.5) * 0.25;
-                for (int sx = 0; sx < 4; ++sx) {
-                    double qx = (double)px + ((double)sx + 0.5) * 0.25;
-                    int inside = 0;
-                    for (int i = 0, j = n_pts - 1; i < n_pts; j = i++) {
-                        double xi = pts_x[i] * s, yi = pts_y[i] * s;
-                        double xj = pts_x[j] * s, yj = pts_y[j] * s;
-                        if (((yi > qy) != (yj > qy)) &&
-                            (qx < (xj - xi) * (qy - yi) / (yj - yi + 1e-12) + xi)) {
-                            inside = !inside;
-                        }
-                    }
-                    if (inside) hits++;
+        memset(cov_row, 0, (size_t)span_w);
+        for (int sy = 0; sy < 4; ++sy) {
+            double qy = (double)py + ((double)sy + 0.5) * 0.25;
+            int ni = 0;
+            for (int i = 0, j = n_pts - 1; i < n_pts; j = i++) {
+                double yi = vy[i], yj = vy[j];
+                if ((yi > qy) != (yj > qy)) {
+                    x_int[ni++] = vx[i] + (vx[j] - vx[i]) * (qy - yi) / (yj - yi);
                 }
             }
-            if (hits > 0) blend_px_raw(px, py, sr, sg, sb, ((double)hits / 16.0) * alpha);
+            for (int a = 1; a < ni; ++a) {
+                double key = x_int[a];
+                int b = a - 1;
+                while (b >= 0 && x_int[b] > key) { x_int[b + 1] = x_int[b]; b--; }
+                x_int[b + 1] = key;
+            }
+            for (int k = 0; k + 1 < ni; k += 2) {
+                double x0_f = x_int[k], x1_f = x_int[k + 1];
+                if (x1_f <= (double)ix0 || x0_f >= (double)ix1) continue;
+                int pxl = (int)floor(x0_f);
+                int pxr = (int)floor(x1_f);
+                if (pxl < ix0) pxl = ix0;
+                if (pxr >= ix1) pxr = ix1 - 1;
+                if (pxl == pxr) {
+                    int h = 0;
+                    for (int sx = 0; sx < 4; ++sx) {
+                        double qx = (double)pxl + ((double)sx + 0.5) * 0.25;
+                        if (qx >= x0_f && qx < x1_f) h++;
+                    }
+                    cov_row[pxl - ix0] = (uint8_t)(cov_row[pxl - ix0] + h);
+                } else {
+                    int hl = 0, hr = 0;
+                    for (int sx = 0; sx < 4; ++sx) {
+                        double qxl = (double)pxl + ((double)sx + 0.5) * 0.25;
+                        if (qxl >= x0_f && qxl < x1_f) hl++;
+                        double qxr = (double)pxr + ((double)sx + 0.5) * 0.25;
+                        if (qxr >= x0_f && qxr < x1_f) hr++;
+                    }
+                    cov_row[pxl - ix0] = (uint8_t)(cov_row[pxl - ix0] + hl);
+                    for (int px = pxl + 1; px < pxr; ++px) {
+                        cov_row[px - ix0] = (uint8_t)(cov_row[px - ix0] + 4);
+                    }
+                    cov_row[pxr - ix0] = (uint8_t)(cov_row[pxr - ix0] + hr);
+                }
+            }
+        }
+        for (int px = ix0; px < ix1; ++px) {
+            uint8_t hits = cov_row[px - ix0];
+            if (hits > 0) blend_px_raw(px, py, sr, sg, sb, ((double)hits * 0.0625) * alpha);
         }
     }
+    free(cov_row);
 }
 
 /* Draws smooth per-pixel horizontal gradient bar (Female Pink -> Overlap -> Male Blue) with AA rounded corners */
@@ -1434,7 +1574,8 @@ enum {
     ACT_CLOSE_ONB_LANG_MENU,
     ACT_SEEK_PITCH_PLOT,
     ACT_SEEK_TRANSPORT,
-    ACT_SEEK_SEGMENT    /* param = segment index 0..n_segments-1 */
+    ACT_SEEK_SEGMENT,   /* param = segment index 0..n_segments-1 */
+    ACT_CYCLE_GOAL
 };
 
 typedef struct {
@@ -1452,7 +1593,7 @@ static int g_down_idx = -1;
 static int g_mouse_x = -1, g_mouse_y = -1;
 static int g_client_w = 1220, g_client_h = 880;
 static int g_export_btn_x = 860, g_export_btn_w = 104;
-static int g_prompt_btn_y = 60;
+static int g_prompt_btn_x = 60, g_prompt_btn_w = 240, g_prompt_btn_y = 60;
 #ifndef VGA_ONB_LANG_MENU_DECLARED
 static int g_show_onb_lang_menu = 0;
 #endif
@@ -1461,6 +1602,8 @@ static int g_pitch_plot_x = 0, g_pitch_plot_w = 1;
 static double g_pitch_plot_tmax = 1.0;
 static int g_seekbar_x = 0, g_seekbar_w = 1;
 static int g_scrub_act = 0;
+static int g_scrub_start_mx = -1;
+static int g_scrub_dragged = 0;
 static double g_last_seek_cmd_ms = 0.0;
 #ifndef VGA_PLAY_SEEK_STATE_DECLARED
 static volatile double g_play_pos_s = 0.0;
@@ -1520,6 +1663,16 @@ static int find_hit_at(int mx, int my) {
         if (mx >= r->x && mx < r->x + r->w && my >= r->y && my < r->y + r->h) return i;
     }
     return -1;
+}
+
+/* Keep frameless Minimize / Maximize / Close circles reachable above modal backdrops */
+static void rebind_window_control_hits(int W) {
+    int rx = W - 12;
+    add_hit(rx - 28, 12, 28, 28, ACT_WIN_CLOSE, 0, 1);
+    rx -= 34;
+    add_hit(rx - 28, 12, 28, 28, ACT_WIN_MAX, 0, 1);
+    rx -= 34;
+    add_hit(rx - 28, 12, 28, 28, ACT_WIN_MIN, 0, 1);
 }
 
 static void draw_btn(
@@ -1602,7 +1755,6 @@ static void draw_pitch_timeline(VgaCtx hdc, int x, int y, int w, int h, const Vg
         int y1 = py0 + (int)(ph * (1.0 - (bands[b].hi - f_lo) / (f_hi - f_lo)));
         int y2 = py0 + (int)(ph * (1.0 - (bands[b].lo - f_lo) / (f_hi - f_lo)));
         gdi_fill_rect_alpha(hdc, px0, y1, pw, y2 - y1, bands[b].col, bands[b].al);
-        gdi_text_w(hdc, px0 + 8, y1 + 4, vga_ui(li, bands[b].k), g_fnt_small, bands[b].fg);
     }
 
     /* Subtle P25-P75 interquartile comfort zone band */
@@ -1683,6 +1835,20 @@ static void draw_pitch_timeline(VgaCtx hdc, int x, int y, int w, int h, const Vg
         }
     }
 
+    /* Clean band micro-badges (Neutral Overlap right-aligned; subtle translucent backing prevents contour clash) */
+    for (int b = 0; b < 3; ++b) {
+        int y1 = py0 + (int)(ph * (1.0 - (bands[b].hi - f_lo) / (f_hi - f_lo)));
+        int y2 = py0 + (int)(ph * (1.0 - (bands[b].lo - f_lo) / (f_hi - f_lo)));
+        const char *blbl = vga_ui(li, bands[b].k);
+        int bw_l = gdi_measure_text_w(hdc, blbl, g_fnt_small) + 12;
+        if (bw_l > pw - 16) bw_l = pw - 16;
+        int bx_l = (b == 1) ? (px0 + pw - bw_l - 6) : (px0 + 6);
+        int by_l = (b == 1) ? (y1 + ((y2 - y1) - 16) / 2) : (y1 + 3);
+        gdi_fill_rect_alpha(hdc, bx_l, by_l, bw_l, 16, pal->chart_bg, dark_pt ? 0.72 : 0.78);
+        gdi_draw_rect_w(hdc, bx_l + 5, by_l, bw_l - 10, 16, blbl, g_fnt_small, bands[b].fg,
+                        ((b == 1) ? DT_RIGHT : DT_LEFT) | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    }
+
     /* Dashed median reference line + crisp translucent label pill */
     if (r->f0_median >= f_lo && r->f0_median <= f_hi) {
         int ym = py0 + (int)(ph * (1.0 - (r->f0_median - f_lo) / (f_hi - f_lo)));
@@ -1714,8 +1880,9 @@ static void draw_pitch_timeline(VgaCtx hdc, int x, int y, int w, int h, const Vg
 
         /* Highlight voiced F0 dot at current playhead position */
         double cur_f0 = -1.0;
-        double best_dt = 0.035;
+        double best_dt = 0.065;
         for (int i = 0; i < r->n_pitch_curve; ++i) {
+            if (r->pitch_curve[i].f0 < f_lo || r->pitch_curve[i].f0 > f_hi) continue;
             double dt = fabs(r->pitch_curve[i].t - play_s);
             if (dt < best_dt) {
                 best_dt = dt;
@@ -1731,41 +1898,53 @@ static void draw_pitch_timeline(VgaCtx hdc, int x, int y, int w, int h, const Vg
 
         char ph_lbl[48];
         if (cur_f0 >= f_lo && cur_f0 <= f_hi) {
-            snprintf(ph_lbl, sizeof(ph_lbl), "%s %.2fs · %.0f Hz", g_playing ? "▶" : "⏸", play_s, cur_f0);
+            snprintf(ph_lbl, sizeof(ph_lbl), "%.2fs · %.0f Hz", play_s, cur_f0);
         } else {
-            snprintf(ph_lbl, sizeof(ph_lbl), "%s %.2fs", g_playing ? "▶" : "⏸", play_s);
+            snprintf(ph_lbl, sizeof(ph_lbl), "%.2fs", play_s);
         }
-        int plw = gdi_measure_text_w(hdc, ph_lbl, g_fnt_small) + 18;
-        if (plw < 68) plw = 68;
+        int plw = gdi_measure_text_w(hdc, ph_lbl, g_fnt_small) + 32;
+        if (plw < 74) plw = 74;
         int plx = (int)pxf - plw / 2;
         if (plx < px0) plx = px0;
         if (plx + plw > px0 + pw) plx = px0 + pw - plw;
         gdi_round_rect(hdc, plx, py0 + 3, plw, 20, 16, pal->card_bg, pal->mint, 1);
-        gdi_draw_rect_w(hdc, plx, py0 + 3, plw, 20, ph_lbl, g_fnt_small, pal->mint, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        if (g_playing) {
+            draw_adw_icon(hdc, 6, plx + 12, py0 + 13, pal->mint, pal->card_bg);
+        } else {
+            gdi_round_rect(hdc, plx + 9,  py0 + 9, 2, 8, 1, pal->mint, pal->mint, 0);
+            gdi_round_rect(hdc, plx + 14, py0 + 9, 2, 8, 1, pal->mint, pal->mint, 0);
+        }
+        gdi_draw_rect_w(hdc, plx + 21, py0 + 3, plw - 27, 20, ph_lbl, g_fnt_small, pal->mint, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
 
-    /* Full-width Interactive Hover Scrub Guide & Tooltip */
+    /* Full-width Interactive Hover Scrub Guide & Tooltip (shows time & Hz whether playing or paused!) */
     if (hv_in) {
         double hv_t = vga_clamp((double)(g_mouse_x - px0) / (double)pw, 0.0, 1.0) * t_max;
         int hx = g_mouse_x;
         gdi_dashed_line(hdc, hx, py0, hx, py0 + ph, pal->primary_bg);
         int near_i = -1;
-        double best_dt = 0.04;
+        double best_dt = 0.065;
         for (int i = 0; i < r->n_pitch_curve; ++i) {
+            if (r->pitch_curve[i].f0 < f_lo || r->pitch_curve[i].f0 > f_hi) continue;
             double dt = fabs(r->pitch_curve[i].t - hv_t);
             if (dt < best_dt) { best_dt = dt; near_i = i; }
         }
-        char l1[80], l2[80];
+        char l1[96], l2[80], note[16];
         int tip_y = g_mouse_y;
-        if (near_i >= 0 && r->pitch_curve[near_i].f0 >= f_lo && r->pitch_curve[near_i].f0 <= f_hi) {
+        if (near_i >= 0) {
             double f0 = r->pitch_curve[near_i].f0;
             tip_y = py0 + (int)(ph * (1.0 - (f0 - f_lo) / (f_hi - f_lo)));
+            gdi_line_aa((double)px0, (double)tip_y, (double)hx, (double)tip_y, pal->mint, 1.0, 0.36);
+            gdi_circle_f((double)hx, (double)tip_y, 8.0, pal->mint, pal->mint, 0.0, 0.24);
             gdi_circle(hdc, hx, tip_y, 5, pal->needle, pal->primary_bg, 2);
-            char note[16];
             vga_hz_to_note(f0, note, sizeof(note));
             snprintf(l1, sizeof(l1), "t = %.2fs  |  %.1f Hz (%s)", hv_t, f0, note);
         } else {
-            snprintf(l1, sizeof(l1), "t = %.2fs", hv_t);
+            double cur_hz = vga_clamp(f_hi - ((double)(g_mouse_y - py0) / (double)ph) * (f_hi - f_lo), f_lo, f_hi);
+            gdi_line_aa((double)px0, (double)g_mouse_y, (double)(px0 + pw), (double)g_mouse_y, pal->primary_bg, 1.0, 0.28);
+            gdi_circle_f((double)hx, (double)g_mouse_y, 3.6, pal->primary_bg, pal->needle, 1.2, 0.90);
+            vga_hz_to_note(cur_hz, note, sizeof(note));
+            snprintf(l1, sizeof(l1), vga_desk_str(li, DS_CURSOR_HZ_FMT), hv_t, cur_hz, note);
         }
         snprintf(l2, sizeof(l2), vga_desk_str(li, DS_PLAY_FROM_FMT), hv_t);
         draw_tooltip_card(hdc, hx, tip_y, x + w, y + h, l1, l2, pal);
@@ -1802,7 +1981,7 @@ static void draw_pitch_histogram(VgaCtx hdc, int x, int y, int w, int h, const V
     }
 
     int hv_bin = -1;
-    int hv_in = !any_modal_open() && (g_mouse_x >= px0 && g_mouse_x <= px0 + pw && g_mouse_y >= py0 && g_mouse_y <= py0 + ph);
+    int hv_in = !g_painting_export && !any_modal_open() && (g_mouse_x >= px0 && g_mouse_x <= px0 + pw && g_mouse_y >= py0 && g_mouse_y <= py0 + ph);
     if (hv_in) {
         double f_hv = f_min + ((double)(g_mouse_x - px0) / (double)pw) * (f_max - f_min);
         hv_bin = (int)((f_hv - f_min) / bw_hz);
@@ -1859,15 +2038,19 @@ static void draw_pitch_histogram(VgaCtx hdc, int x, int y, int w, int h, const V
 
     char p10_s[64];
     snprintf(p10_s, sizeof(p10_s), "P10–P90: %.0f–%.0f Hz", r->f0_p10, r->f0_p90);
-    gdi_draw_rect_w(hdc, px0 + pw - 200, py0 + 4, 194, 16, p10_s, g_fnt_small, pal->text, DT_RIGHT | DT_SINGLELINE);
-    gdi_text_w(hdc, px0, y + 8, vga_ui(li, U_CHART_HIST), g_fnt_title, pal->text);
+    int ht_w = gdi_measure_text_w(hdc, vga_ui(li, U_CHART_HIST), g_fnt_title) + 12;
+    if (ht_w > pw - 120) ht_w = pw - 120;
+    gdi_draw_rect_w(hdc, px0, y + 8, ht_w, 18, vga_ui(li, U_CHART_HIST), g_fnt_title, pal->text, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+    if (pw - ht_w >= 110) {
+        gdi_draw_rect_w(hdc, px0 + ht_w, y + 9, pw - ht_w, 16, p10_s, g_fnt_small, pal->muted, DT_RIGHT | DT_SINGLELINE | DT_END_ELLIPSIS);
+    }
 
-    if (hv_bin >= 0) {
+    if (hv_bin >= 0 && !g_painting_export) {
         double b_lo = f_min + hv_bin * bw_hz;
-        char note[16], l1[64], l2[64];
+        char note[16], l1[64], l2[80];
         vga_hz_to_note(b_lo + 0.5 * bw_hz, note, sizeof(note));
         snprintf(l1, sizeof(l1), "%.0f–%.0f Hz (%s)", b_lo, b_lo + bw_hz, note);
-        snprintf(l2, sizeof(l2), "Frames: %d (%.1f%%)", counts[hv_bin], 100.0 * counts[hv_bin] / tot_c);
+        snprintf(l2, sizeof(l2), vga_desk_str(li, DS_HIST_FRAMES_FMT), counts[hv_bin], 100.0 * counts[hv_bin] / tot_c);
         draw_tooltip_card(hdc, g_mouse_x, g_mouse_y, x + w, y + h, l1, l2, pal);
     }
 }
@@ -1914,13 +2097,7 @@ static void draw_vowel_space(VgaCtx hdc, int x, int y, int w, int h, const VgaRe
             gdi_line_aa(txp[e], typ[e], txp[ne], typ[ne], col, 1.8, 0.92);
         }
     }
-    gdi_text_w(hdc, px0 + 10, py0 + ph - 38, vga_ui(li, U_TYP_MALE), g_fnt_small, pal->male);
-    gdi_text_w(hdc, px0 + 10, py0 + ph - 22, vga_ui(li, U_TYP_FEMALE), g_fnt_small, pal->female);
-    gdi_text_w(hdc, V_X(2460), py0 + 8, "/i/", g_fnt_small, pal->muted);
-    gdi_text_w(hdc, V_X(1420), V_Y(790), "/a/", g_fnt_small, pal->muted);
-    gdi_text_w(hdc, V_X(980),  V_Y(330), "/u/", g_fnt_small, pal->muted);
-
-    int hv_in = !any_modal_open() && (g_mouse_x >= px0 && g_mouse_x <= px0 + pw && g_mouse_y >= py0 && g_mouse_y <= py0 + ph);
+    int hv_in = !g_painting_export && !any_modal_open() && (g_mouse_x >= px0 && g_mouse_x <= px0 + pw && g_mouse_y >= py0 && g_mouse_y <= py0 + ph);
     int best_i = -1, best_d = 999999;
     for (int i = 0; i < r->n_vowel_points; ++i) {
         int vx = V_X(r->vowel_points[i].f2), vy = V_Y(r->vowel_points[i].f1);
@@ -1929,6 +2106,23 @@ static void draw_vowel_space(VgaCtx hdc, int x, int y, int w, int h, const VgaRe
             int d = (vx - g_mouse_x) * (vx - g_mouse_x) + (vy - g_mouse_y) * (vy - g_mouse_y);
             if (d < best_d) { best_d = d; best_i = i; }
         }
+    }
+
+    /* Corner vowel markers rendered above scatter dots in crisp micro-pills */
+    const struct { double f2, f1; const char *s; } vcorners[3] = {
+        {2540.0, 250.0, "/i/"},
+        {1340.0, 845.0, "/a/"},
+        {860.0,  310.0, "/u/"}
+    };
+    for (int vc_i = 0; vc_i < 3; ++vc_i) {
+        int vcx = V_X(vcorners[vc_i].f2) - 13;
+        int vcy = V_Y(vcorners[vc_i].f1) - 8;
+        if (vcx < px0 + 4) vcx = px0 + 4;
+        if (vcx + 26 > px0 + pw - 4) vcx = px0 + pw - 30;
+        if (vcy < py0 + 4) vcy = py0 + 4;
+        if (vcy + 17 > py0 + ph - 4) vcy = py0 + ph - 21;
+        gdi_round_rect(hdc, vcx, vcy, 26, 17, 8, pal->card_bg, pal->card_border, 1);
+        gdi_draw_rect_w(hdc, vcx, vcy, 26, 17, vcorners[vc_i].s, g_fnt_small, pal->muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
     if (r->n_vowel_points == 0) {
         const char *es = vga_ui(li, U_NOT_MEASURED);
@@ -1941,21 +2135,67 @@ static void draw_vowel_space(VgaCtx hdc, int x, int y, int w, int h, const VgaRe
 
     if (r->f1_open_median > 0.0 && r->f2_median > 0.0) {
         int mx = V_X(r->f2_median), my = V_Y(r->f1_open_median);
-        gdi_circle(hdc, mx, my, 6, pal->needle, pal->mint, 2);
-        char olbl[32]; snprintf(olbl, sizeof(olbl), "Open F1=%.0f", r->f1_open_median);
-        gdi_draw_rect_w(hdc, mx - 50, my - 20, 100, 16, olbl, g_fnt_small, pal->text, DT_CENTER | DT_SINGLELINE);
+        gdi_circle_f((double)mx, (double)my, 9.5, pal->mint, pal->mint, 0.0, 0.28);
+        gdi_circle(hdc, mx, my, 5, pal->needle, pal->mint, 2);
+        char olbl[48];
+        snprintf(olbl, sizeof(olbl), vga_desk_str(li, DS_OPEN_F1_FMT), r->f1_open_median);
+        int ow = gdi_measure_text_w(hdc, olbl, g_fnt_small) + 16;
+        if (ow < 86) ow = 86;
+        if (ow > pw - 12) ow = pw - 12;
+        int ox = mx - ow / 2;
+        if (ox < px0 + 4) ox = px0 + 4;
+        if (ox + ow > px0 + pw - 4) ox = px0 + pw - 4 - ow;
+        int oy = (my - 26 >= py0 + 4) ? (my - 26) : (my + 9);
+        gdi_round_rect(hdc, ox, oy, ow, 19, 12, pal->card_bg, pal->mint, 1);
+        gdi_draw_rect_w(hdc, ox + 5, oy, ow - 10, 19, olbl, g_fnt_small, pal->text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
 
-    gdi_text_w(hdc, px0, y + 8, vga_ui(li, U_CHART_VOWEL), g_fnt_title, pal->text);
-    gdi_draw_rect_w(hdc, px0, y + h - 20, pw, 16, vga_ui(li, U_F2_AXIS), g_fnt_small, pal->muted, DT_CENTER | DT_SINGLELINE);
+    /* Header title + clean top-right Male / Female triangle legend */
+    const char *vt_s = vga_ui(li, U_CHART_VOWEL);
+    const char *tm_s = vga_ui(li, U_TYP_MALE);
+    const char *tf_s = vga_ui(li, U_TYP_FEMALE);
+    int vt_w = gdi_measure_text_w(hdc, vt_s, g_fnt_title) + 10;
+    int tm_w = gdi_measure_text_w(hdc, tm_s, g_fnt_small) + 16;
+    int tf_w = gdi_measure_text_w(hdc, tf_s, g_fnt_small) + 16;
+    if (pw - vt_w >= tm_w + tf_w + 14) {
+        gdi_text_w(hdc, px0, y + 8, vt_s, g_fnt_title, pal->text);
+        int lx_f = px0 + pw - tf_w;
+        int lx_m = lx_f - tm_w - 8;
+        gdi_circle_f((double)(lx_m + 5), (double)(y + 16), 3.6, pal->male, pal->male, 0.0, 1.0);
+        gdi_text_w(hdc, lx_m + 12, y + 9, tm_s, g_fnt_small, pal->male);
+        gdi_circle_f((double)(lx_f + 5), (double)(y + 16), 3.6, pal->female, pal->female, 0.0, 1.0);
+        gdi_text_w(hdc, lx_f + 12, y + 9, tf_s, g_fnt_small, pal->female);
+    } else {
+        gdi_draw_rect_w(hdc, px0, y + 8, pw, 18, vt_s, g_fnt_title, pal->text, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        int ly_leg = py0 + ph - 44;
+        int leg_w = (tm_w > tf_w ? tm_w : tf_w) + 12;
+        gdi_round_rect(hdc, px0 + 6, ly_leg - 3, leg_w, 36, 8, pal->card_bg, pal->card_border, 1);
+        gdi_text_w(hdc, px0 + 12, ly_leg, tm_s, g_fnt_small, pal->male);
+        gdi_text_w(hdc, px0 + 12, ly_leg + 16, tf_s, g_fnt_small, pal->female);
+    }
+    gdi_draw_rect_w(hdc, px0, y + h - 20, pw, 16, vga_ui(li, U_F2_AXIS), g_fnt_small, pal->muted, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
-    if (hv_in && best_i >= 0 && best_d < 1600) {
-        int vx = V_X(r->vowel_points[best_i].f2), vy = V_Y(r->vowel_points[best_i].f1);
-        gdi_circle(hdc, vx, vy, 6, pal->mint, pal->needle, 2);
-        char l1[48], l2[64];
-        snprintf(l1, sizeof(l1), "F1 (Openness): %.0f Hz", r->vowel_points[best_i].f1);
-        snprintf(l2, sizeof(l2), "F2 (Brightness): %.0f Hz", r->vowel_points[best_i].f2);
-        draw_tooltip_card(hdc, vx, vy, x + w, y + h, l1, l2, pal);
+    if (hv_in) {
+        char l1[72], l2[72];
+        if (best_i >= 0 && best_d <= 1936) {
+            int vx = V_X(r->vowel_points[best_i].f2), vy = V_Y(r->vowel_points[best_i].f1);
+            gdi_line_aa((double)px0, (double)vy, (double)vx, (double)vy, pal->mint, 1.0, 0.34);
+            gdi_line_aa((double)vx, (double)vy, (double)vx, (double)(py0 + ph), pal->mint, 1.0, 0.34);
+            gdi_circle_f((double)vx, (double)vy, 8.5, pal->mint, pal->mint, 0.0, 0.26);
+            gdi_circle(hdc, vx, vy, 5, pal->mint, pal->needle, 2);
+            snprintf(l1, sizeof(l1), vga_desk_str(li, DS_VOWEL_F1_FMT), r->vowel_points[best_i].f1);
+            snprintf(l2, sizeof(l2), vga_desk_str(li, DS_VOWEL_F2_FMT), r->vowel_points[best_i].f2);
+            draw_tooltip_card(hdc, vx, vy, x + w, y + h, l1, l2, pal);
+        } else {
+            double cur_f2 = f2_max - ((double)(g_mouse_x - px0) / (double)pw) * (f2_max - f2_min);
+            double cur_f1 = f1_min + ((double)(g_mouse_y - py0) / (double)ph) * (f1_max - f1_min);
+            gdi_line_aa((double)px0, (double)g_mouse_y, (double)(px0 + pw), (double)g_mouse_y, pal->primary_bg, 1.0, 0.26);
+            gdi_line_aa((double)g_mouse_x, (double)py0, (double)g_mouse_x, (double)(py0 + ph), pal->primary_bg, 1.0, 0.26);
+            gdi_circle_f((double)g_mouse_x, (double)g_mouse_y, 3.6, pal->primary_bg, pal->needle, 1.2, 0.90);
+            snprintf(l1, sizeof(l1), vga_desk_str(li, DS_VOWEL_F1_FMT), cur_f1);
+            snprintf(l2, sizeof(l2), vga_desk_str(li, DS_VOWEL_F2_FMT), cur_f2);
+            draw_tooltip_card(hdc, g_mouse_x, g_mouse_y, x + w, y + h, l1, l2, pal);
+        }
     }
     #undef V_X
     #undef V_Y
@@ -2028,16 +2268,22 @@ static void draw_vtl_ladder(VgaCtx hdc, int x, int y, int w, int h, const VgaRes
     if (r->vtl_cm > 0.0) {
         int xv = VX_CM(r->vtl_cm);
         gdi_round_rect(hdc, xv - 3, vy - 3, 6, 20, 2, pal->needle, pal->mint, 1);
-        char vb[24]; snprintf(vb, sizeof(vb), "%.2f cm", r->vtl_cm);
-        gdi_draw_rect_w(hdc, xv - 40, vy + 34, 80, 16, vb, g_fnt_small, pal->mint, DT_CENTER | DT_SINGLELINE);
+        char vb[28]; snprintf(vb, sizeof(vb), "%.2f cm", r->vtl_cm);
+        int vbw = gdi_measure_text_w(hdc, vb, g_fnt_small) + 18;
+        if (vbw < 68) vbw = 68;
+        int vbx = xv - vbw / 2;
+        if (vbx < px0) vbx = px0;
+        if (vbx + vbw > px0 + pw) vbx = px0 + pw - vbw;
+        gdi_round_rect(hdc, vbx, vy + 33, vbw, 19, 12, pal->card_bg, pal->mint, 1);
+        gdi_draw_rect_w(hdc, vbx, vy + 33, vbw, 19, vb, g_fnt_small, pal->mint, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
     #undef VX_CM
 
-    if (hv_row >= 0) {
-        char l1[48], l2[64];
+    if (hv_row >= 0 && !g_painting_export) {
+        char l1[48], l2[80];
         if (rows[hv_row].spk > 0.0) snprintf(l1, sizeof(l1), "%s: %.0f Hz", rows[hv_row].id, rows[hv_row].spk);
-        else snprintf(l1, sizeof(l1), "%s: N/A", rows[hv_row].id);
-        snprintf(l2, sizeof(l2), "Female Norm: ~%.0f Hz | Male Norm: ~%.0f Hz", rows[hv_row].fn, rows[hv_row].mn);
+        else snprintf(l1, sizeof(l1), "%s: %s", rows[hv_row].id, vga_ui(li, U_NA));
+        snprintf(l2, sizeof(l2), vga_desk_str(li, DS_NORM_FM_FMT), rows[hv_row].fn, rows[hv_row].mn);
         draw_tooltip_card(hdc, g_mouse_x, g_mouse_y, x + w, y + h, l1, l2, pal);
     }
 }
@@ -2052,33 +2298,60 @@ static void paint_header(VgaCtx hdc, int W, const ThemePal *pal, int li) {
     gdi_radial_glow(W * 88 / 100, 0, 220, pal->male_glow,   dark_hdr ? 0.065 : 0.085);
     gdi_line(hdc, 0, g_header_h - 1, W, g_header_h - 1, pal->header_line, 1);
 
+    /* Responsive Row-1 Cluster Measurement (prevents overlap at 150%-175% scale & narrow widths) */
+    int compact_r1 = (W < 860);
+    const char *open_s = vga_ui(li, U_OPEN_AUDIO);
+    const char *live_s = vga_ui(li, U_LIVE_RECORD);
+    int open_w = gdi_measure_text_w(hdc, open_s, g_fnt_bold) + 24;
+    if (open_w < 92) open_w = 92;
+    if (open_w > 148) open_w = 148;
+    int live_w = gdi_measure_text_w(hdc, live_s, g_fnt_bold) + 24;
+    if (live_w < 92) live_w = 92;
+    if (live_w > 148) live_w = 148;
+
+    char exp_lbl[48];
+    snprintf(exp_lbl, sizeof(exp_lbl), "%s  ▾", vga_ui(li, U_EXPORT_BTN));
+    int exp_w = gdi_measure_text_w(hdc, exp_lbl, g_fnt_bold) + 34;
+    if (exp_w < 94) exp_w = 94;
+    if (exp_w > 140) exp_w = 140;
+
+    int gap_btn = compact_r1 ? 4 : 6;
+    int step_ic = compact_r1 ? 35 : 38;
+    int fixed_r1 = (10 + 34) + gap_btn + gap_btn + 34 + 12 + (12 + 34 + 34 + (compact_r1 ? 34 : 40)) + 3 * step_ic;
+    int max_text_btns = W - fixed_r1;
+    if (max_text_btns < 192) max_text_btns = 192;
+    int cur_text_btns = open_w + live_w + exp_w;
+    if (cur_text_btns > max_text_btns) {
+        double sc_b = (double)max_text_btns / (double)cur_text_btns;
+        open_w = (int)((double)open_w * sc_b);
+        live_w = (int)((double)live_w * sc_b);
+        exp_w  = max_text_btns - open_w - live_w;
+        if (open_w < 64) open_w = 64;
+        if (live_w < 64) live_w = 64;
+        if (exp_w < 64)  exp_w  = 64;
+    }
+
     /* Left Action Cluster: App Icon + Open Audio + Live Record + Play */
     int lx = 10;
     add_hit(lx, 11, 30, 30, ACT_OPEN_HELP, 0, 1);
     draw_app_icon_badge(hdc, lx, 11, 30, pal);
-    lx += 36;
-    const char *open_s = vga_ui(li, U_OPEN_AUDIO);
-    const char *live_s = vga_ui(li, U_LIVE_RECORD);
-    int open_w = gdi_measure_text_w(hdc, open_s, g_fnt_bold) + 26;
-    if (open_w < 96) open_w = 96;
-    if (open_w > 148) open_w = 148;
-    int live_w = gdi_measure_text_w(hdc, live_s, g_fnt_bold) + 26;
-    if (live_w < 96) live_w = 96;
-    if (live_w > 148) live_w = 148;
+    lx += compact_r1 ? 34 : 36;
 
+    int can_open_or_live = !g_analyzing;
     draw_btn(hdc, lx, 10, open_w, 32, 7, open_s, 0,
-             pal->primary_bg, pal->primary_hov, pal->primary_bg, 0, rgb(255, 255, 255),
-             g_fnt_bold, ACT_OPEN_FILE, 0, 1, 1);
-    lx += open_w + 6;
+             can_open_or_live ? pal->primary_bg : pal->sec_bg, pal->primary_hov, pal->primary_bg, 0,
+             can_open_or_live ? rgb(255, 255, 255) : pal->muted,
+             g_fnt_bold, ACT_OPEN_FILE, 0, 1, can_open_or_live);
+    lx += open_w + gap_btn;
     draw_btn(hdc, lx, 10, live_w, 32, 7, live_s, 0,
              g_live_active ? pal->coral : pal->sec_bg, g_live_active ? pal->coral : pal->sec_hov,
-             pal->sec_bg, 0, g_live_active ? rgb(255, 255, 255) : pal->text,
-             g_fnt_bold, ACT_GO_LIVE, 0, 1, 1);
+             pal->sec_bg, 0, g_live_active ? rgb(255, 255, 255) : (can_open_or_live ? pal->text : pal->muted),
+             g_fnt_bold, ACT_GO_LIVE, 0, 1, can_open_or_live);
     if (g_live_active) {
         gdi_circle_f((double)(lx + 11), 26.0, 3.6, rgb(255, 255, 255), rgb(255, 255, 255), 0.0, 0.95);
     }
-    lx += live_w + 6;
-    int can_play = (g_has_result && g_play_n > 0);
+    lx += live_w + gap_btn;
+    int can_play = (g_has_result && g_play_n > 0 && !g_analyzing && !g_live_active);
     draw_btn(hdc, lx, 10, 34, 32, 7, "", g_playing ? 7 : 6,
              g_playing ? pal->coral : (can_play ? pal->sec_bg : pal->header_bg),
              can_play ? (g_playing ? pal->coral : pal->sec_hov) : pal->header_bg,
@@ -2114,23 +2387,18 @@ static void paint_header(VgaCtx hdc, int W, const ThemePal *pal, int li) {
     gdi_circle_f(wcx, wcy, 13.0, n_hov ? pal->sec_hov : pal->sec_bg, pal->sec_bg, 0.0, 1.0);
     gdi_line_aa(wcx - 4.5, wcy - 2.0, wcx,       wcy + 2.5, pal->text, 1.7, 1.0);
     gdi_line_aa(wcx,       wcy + 2.5, wcx + 4.5, wcy - 2.0, pal->text, 1.7, 1.0);
-    rx -= 40;
+    rx -= compact_r1 ? 34 : 40;
 
     /* Settings Gear + Quick Theme Toggle (Sun/Moon) + Help (?) + Single Modern Export ▾ Menu */
     draw_btn(hdc, rx - 32, 10, 32, 32, 7, "", 8, pal->sec_bg, pal->sec_hov, pal->sec_bg, 0, pal->text, g_fnt_bold, ACT_OPEN_SETTINGS, 0, 1, 1);
-    rx -= 38;
+    rx -= step_ic;
     draw_btn(hdc, rx - 32, 10, 32, 32, 7, "", dark_hdr ? 17 : 18, pal->sec_bg, pal->sec_hov, pal->sec_bg, 0,
              dark_hdr ? pal->overlap : pal->primary_bg, g_fnt_bold, ACT_SET_THEME, dark_hdr ? 1 : 0, 1, 1);
-    rx -= 38;
+    rx -= step_ic;
     draw_btn(hdc, rx - 32, 10, 32, 32, 7, "", 11, pal->sec_bg, pal->sec_hov, pal->sec_bg, 0, pal->text, g_fnt_bold, ACT_OPEN_HELP, 0, 1, 1);
-    rx -= 38;
+    rx -= step_ic;
 
-    int can_export = (g_has_result || g_play_n > 0 || g_live_len >= 4410);
-    char exp_lbl[48];
-    snprintf(exp_lbl, sizeof(exp_lbl), "%s  ▾", vga_ui(li, U_EXPORT_BTN));
-    int exp_w = gdi_measure_text_w(hdc, exp_lbl, g_fnt_bold) + 36;
-    if (exp_w < 96) exp_w = 96;
-    if (exp_w > 140) exp_w = 140;
+    int can_export = (!g_analyzing && !g_live_active && (g_has_result || g_play_n > 0 || g_live_len >= 4410));
     g_export_btn_x = rx - exp_w;
     g_export_btn_w = exp_w;
 
@@ -2377,6 +2645,8 @@ static void paint_live_mode(VgaCtx hdc, int W, int H, const ThemePal *pal, int l
                         vga_ui(li, U_PROMPT_MODE),
                         g_fnt_small, pal->muted, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
     }
+    g_prompt_btn_x = dd_x;
+    g_prompt_btn_w = dd_w;
     g_prompt_btn_y = y + 46;
     draw_btn(hdc, dd_x, y + 10, dd_w, 32, 14, dd_lbl, 0,
              pal->sec_bg, pal->sec_hov, g_show_prompt_menu ? pal->primary_bg : pal->card_border, 1,
@@ -2436,8 +2706,8 @@ static void paint_live_mode(VgaCtx hdc, int W, int H, const ThemePal *pal, int l
     }
     gdi_draw_rect_w(hdc, cx, y + 54, cw, 18, st, g_fnt_small, pal->muted, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
-    /* Live Pitch + Live Resonance quick-feedback pills */
-    char lp_s[64], lv_s[64], lp_nt[16];
+    /* Live Pitch + Live Resonance + 1-Click Active Voice Goal pills */
+    char lp_s[64], lv_s[64], lg_s[80], lp_nt[16];
     double f0_show = (g_live_snap.cur_f0 > 0.0) ? g_live_snap.cur_f0 : g_live_snap.f0_median;
     if (f0_show > 0.0) {
         vga_hz_to_note(f0_show, lp_nt, sizeof(lp_nt));
@@ -2450,13 +2720,35 @@ static void paint_live_mode(VgaCtx hdc, int W, int H, const ThemePal *pal, int l
     } else {
         snprintf(lv_s, sizeof(lv_s), "%s: --", vga_desk_str(li, DS_LIVE_RES));
     }
-    int pw1 = gdi_measure_text_w(hdc, lp_s, g_fnt_small) + 22; if (pw1 < 120) pw1 = 120;
-    int pw2 = gdi_measure_text_w(hdc, lv_s, g_fnt_small) + 22; if (pw2 < 128) pw2 = 128;
-    int px_pills = mx + (mw - (pw1 + 10 + pw2)) / 2;
+    const char *lg_id = vga_ui(li, U_NA);
+    uint32_t lg_col = pal->muted, lg_bg = pal->win_bg;
+    if (strcmp(g_identity, "female") == 0) {
+        lg_id = vga_desk_str(li, DS_ONB_FEMALE); lg_col = pal->female; lg_bg = pal->female_bg;
+    } else if (strcmp(g_identity, "male") == 0) {
+        lg_id = vga_desk_str(li, DS_ONB_MALE); lg_col = pal->male; lg_bg = pal->male_bg;
+    } else if (strcmp(g_identity, "nonbinary") == 0) {
+        lg_id = vga_desk_str(li, DS_ONB_NB); lg_col = dark ? pal->purple_txt : rgb(124, 58, 237); lg_bg = pal->purple_bg;
+    }
+    snprintf(lg_s, sizeof(lg_s), "%s: %s  ⟳", vga_desk_str(li, DS_GOAL_SHORT), lg_id);
+
+    int pw1 = gdi_measure_text_w(hdc, lp_s, g_fnt_small) + 20; if (pw1 < 114) pw1 = 114;
+    int pw2 = gdi_measure_text_w(hdc, lv_s, g_fnt_small) + 20; if (pw2 < 120) pw2 = 120;
+    int pw3 = gdi_measure_text_w(hdc, lg_s, g_fnt_small) + 32; if (pw3 < 124) pw3 = 124;
+    int show_lg = (pw1 + pw2 + pw3 + 20 <= mw - 36);
+    int tot_pw = pw1 + 8 + pw2 + (show_lg ? (8 + pw3) : 0);
+    int px_pills = mx + (mw - tot_pw) / 2;
     gdi_round_rect(hdc, px_pills, y + 78, pw1, 24, 24, pal->win_bg, pal->card_border, 1);
-    gdi_draw_rect_w(hdc, px_pills, y + 78, pw1, 24, lp_s, g_fnt_small, (f0_show > 0.0) ? pal->mint : pal->muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    gdi_round_rect(hdc, px_pills + pw1 + 10, y + 78, pw2, 24, 24, pal->win_bg, pal->card_border, 1);
-    gdi_draw_rect_w(hdc, px_pills + pw1 + 10, y + 78, pw2, 24, lv_s, g_fnt_small, (g_live_snap.vtl_cm > 0.0) ? pal->mint : pal->muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    gdi_draw_rect_w(hdc, px_pills + 4, y + 78, pw1 - 8, 24, lp_s, g_fnt_small, (f0_show > 0.0) ? pal->mint : pal->muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    gdi_round_rect(hdc, px_pills + pw1 + 8, y + 78, pw2, 24, 24, pal->win_bg, pal->card_border, 1);
+    gdi_draw_rect_w(hdc, px_pills + pw1 + 12, y + 78, pw2 - 8, 24, lv_s, g_fnt_small, (g_live_snap.vtl_cm > 0.0) ? pal->mint : pal->muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    if (show_lg) {
+        int gx_l = px_pills + pw1 + 8 + pw2 + 8;
+        int g_idx = add_hit(gx_l, y + 78, pw3, 24, ACT_CYCLE_GOAL, 0, 0);
+        int g_hov = (g_idx >= 0 && g_hover_idx == g_idx);
+        gdi_round_rect(hdc, gx_l, y + 78, pw3, 24, 24, g_hov ? pal->sec_hov : lg_bg, lg_col, 1);
+        gdi_circle_f((double)(gx_l + 12), (double)(y + 90), 3.6, lg_col, lg_col, 0.0, 1.0);
+        gdi_draw_rect_w(hdc, gx_l + 20, y + 78, pw3 - 26, 24, lg_s, g_fnt_small, pal->text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    }
 
     int by = y + 114;
     const char *bs1 = vga_ui(li, U_START_REC);
@@ -2614,9 +2906,10 @@ static void paint_live_mode(VgaCtx hdc, int W, int H, const ThemePal *pal, int l
 static __attribute__((noinline)) void paint_prompt_popover(VgaCtx hdc, int W, int H, const ThemePal *pal, int li) {
     (void)li;
     int mw = (W - 44 > 1160) ? 1160 : (W - 44);
-    int mx = (W - mw) / 2;
     int pw = (mw - 28 < 380) ? (mw - 28) : 380;
-    int px = mx + mw - pw - 14;
+    if (pw < 200) pw = W - 24;
+    int px = g_prompt_btn_x + g_prompt_btn_w - pw;
+    if (px + pw > W - 12) px = W - pw - 12;
     if (px < 12) px = 12;
     int ph = 18 + 4 * 38;
     int py = g_prompt_btn_y;
@@ -2625,6 +2918,7 @@ static __attribute__((noinline)) void paint_prompt_popover(VgaCtx hdc, int W, in
     int dark = (strcmp(g_theme, "dark") == 0);
 
     add_hit(0, 0, W, H, ACT_CLOSE_PROMPT_MENU, 0, 0);
+    rebind_window_control_hits(W);
     gdi_card_shadow(hdc, px, py, pw, ph, 14, dark);
     gdi_round_rect(hdc, px, py, pw, ph, 14, pal->card_bg, pal->card_border, 1);
     add_hit(px, py, pw, ph, ACT_NONE, 0, 0);
@@ -2686,7 +2980,7 @@ static void fmt_detail_row(int card_id, int row_idx, int li, char *k, int kcap, 
             snprintf(v, (size_t)vcap, "%.1f dBFS / %.1f dBFS  (Gain %+.1f dB, Clip %.3f%%)",
                      g_res.orig_peak_dbfs, g_res.orig_rms_dbfs, g_res.gain_applied_db, g_res.clipped_pct);
         } else if (row_idx == 4) {
-            snprintf(v, (size_t)vcap, "Native Compiled C (Standalone)  (%.1f ms)", g_last_proc_ms);
+            snprintf(v, (size_t)vcap, vga_desk_str(li, DS_ENG_NATIVE_FMT), g_last_proc_ms);
         } else {
             snprintf(v, (size_t)vcap, "%s", VGA_DIAG_NOISE_REDUCED[li]);
         }
@@ -2805,7 +3099,7 @@ static __attribute__((noinline)) int paint_details_tab(VgaCtx hdc, int mx, int m
 
         int tw = mw - 28;
         int tx = mx + 14;
-        int c0w = (tw * 14) / 100, c1w = (tw * 10) / 100, c2w = (tw * 15) / 100;
+        int c0w = (tw * 16) / 100, c1w = (tw * 10) / 100, c2w = (tw * 15) / 100;
         int c3w = (tw * 14) / 100, c5w = (tw * 16) / 100;
         int c4w = tw - (c0w + c1w + c2w + c3w + c5w);
         int cx0 = tx, cx1 = cx0 + c0w, cx2 = cx1 + c1w, cx3 = cx2 + c2w, cx4 = cx3 + c3w, cx5 = cx4 + c4w;
@@ -2813,12 +3107,12 @@ static __attribute__((noinline)) int paint_details_tab(VgaCtx hdc, int mx, int m
         int hy = y + 44;
         uint32_t hdr_bg = blend_rgb(pal->card_bg, pal->primary_bg, 0.14);
         gdi_round_rect(hdc, tx, hy, tw, 30, 8, hdr_bg, pal->card_border, 1);
-        gdi_draw_rect_w(hdc, cx0 + 10, hy, c0w - 10, 30, vga_ui(li, U_COL_WIN), g_fnt_small, pal->text, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        gdi_draw_rect_w(hdc, cx1, hy, c1w, 30, "RMS", g_fnt_small, pal->text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        gdi_draw_rect_w(hdc, cx2, hy, c2w, 30, vga_ui(li, U_COL_F0), g_fnt_small, pal->text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        gdi_draw_rect_w(hdc, cx3, hy, c3w, 30, vga_ui(li, U_COL_HNR), g_fnt_small, pal->text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        gdi_draw_rect_w(hdc, cx4, hy, c4w, 30, vga_ui(li, U_COL_FMT), g_fnt_small, pal->text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        gdi_draw_rect_w(hdc, cx5, hy, c5w, 30, vga_ui(li, U_COL_LOCF), g_fnt_small, pal->text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        gdi_draw_rect_w(hdc, cx0 + 10, hy, c0w - 10, 30, vga_ui(li, U_COL_WIN), g_fnt_small, pal->text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        gdi_draw_rect_w(hdc, cx1, hy, c1w, 30, "RMS", g_fnt_small, pal->text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        gdi_draw_rect_w(hdc, cx2, hy, c2w, 30, vga_ui(li, U_COL_F0), g_fnt_small, pal->text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        gdi_draw_rect_w(hdc, cx3, hy, c3w, 30, vga_ui(li, U_COL_HNR), g_fnt_small, pal->text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        gdi_draw_rect_w(hdc, cx4, hy, c4w, 30, vga_ui(li, U_COL_FMT), g_fnt_small, pal->text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        gdi_draw_rect_w(hdc, cx5, hy, c5w, 30, vga_ui(li, U_COL_LOCF), g_fnt_small, pal->text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
         if (n_seg <= 0) {
             gdi_draw_rect_w(hdc, tx + 12, hy + 38, tw - 24, 24,
@@ -2856,11 +3150,11 @@ static __attribute__((noinline)) int paint_details_tab(VgaCtx hdc, int mx, int m
                     if (s->f4 > 0.0) snprintf(fs4, sizeof(fs4), "%.0f", s->f4); else snprintf(fs4, sizeof(fs4), "--");
                     snprintf(b_fmt, sizeof(b_fmt), "%s / %s / %s / %s", fs1, fs2, fs3, fs4);
 
-                    gdi_draw_rect_w(hdc, cx0 + 10, ry, c0w - 10, 27, b_win, g_fnt_bold, (s_act || s_hov) ? pal->mint : pal->text, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-                    gdi_draw_rect_w(hdc, cx1, ry, c1w, 27, b_rms, g_fnt_body, pal->muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-                    gdi_draw_rect_w(hdc, cx2, ry, c2w, 27, b_f0, g_fnt_bold, (s->f0_median > 0.0) ? pal->text : pal->muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-                    gdi_draw_rect_w(hdc, cx3, ry, c3w, 27, b_hnr, g_fnt_body, (s->hnr_median > -90.0) ? pal->text : pal->muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-                    gdi_draw_rect_w(hdc, cx4, ry, c4w, 27, b_fmt, g_fnt_body, pal->text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                    gdi_draw_rect_w(hdc, cx0 + 10, ry, c0w - 12, 27, b_win, g_fnt_bold, (s_act || s_hov) ? pal->mint : pal->text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                    gdi_draw_rect_w(hdc, cx1, ry, c1w, 27, b_rms, g_fnt_body, pal->muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                    gdi_draw_rect_w(hdc, cx2, ry, c2w, 27, b_f0, g_fnt_bold, (s->f0_median > 0.0) ? pal->text : pal->muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                    gdi_draw_rect_w(hdc, cx3, ry, c3w, 27, b_hnr, g_fnt_body, (s->hnr_median > -90.0) ? pal->text : pal->muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                    gdi_draw_rect_w(hdc, cx4, ry, c4w, 27, b_fmt, g_fnt_body, pal->text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
                     uint32_t bg = pal->sec_bg, bdr = pal->card_border, fg = pal->muted;
                     if (s->local_female_pct >= 0.0) {
@@ -2981,6 +3275,19 @@ static __attribute__((noinline)) void draw_overview_radar(
     }
 
     static const int ax_keys[5] = {U_AX_PITCH, U_AX_VTL, U_AX_VOWEL, U_AX_SOFT, U_AX_SIB};
+    static const int radar_tabs[5] = {TAB_PITCH, TAB_FORMANTS, TAB_FORMANTS, TAB_DETAILS, TAB_DETAILS};
+    int hv_k = -1;
+    if (!g_painting_export && !any_modal_open() && g_mouse_x >= x && g_mouse_x <= x + w && g_mouse_y >= y && g_mouse_y <= y + h) {
+        int dx = g_mouse_x - cx, dy = g_mouse_y - cy;
+        if (dx * dx + dy * dy <= (rad + 30) * (rad + 30)) {
+            double ang_m = atan2((double)dy, (double)dx) + M_PI * 0.5;
+            while (ang_m < 0.0) ang_m += 2.0 * M_PI;
+            while (ang_m >= 2.0 * M_PI) ang_m -= 2.0 * M_PI;
+            hv_k = ((int)floor((ang_m + M_PI / 5.0) / (2.0 * M_PI / 5.0))) % 5;
+            add_hit(x + 8, y + 36, w - 16, h - 44, ACT_TAB_SELECT, radar_tabs[hv_k], 0);
+        }
+    }
+
     for (int k = 0; k < 5; ++k) {
         double ang = -M_PI * 0.5 + k * (2.0 * M_PI / 5.0);
         int lr = rad + 16;
@@ -2989,39 +3296,37 @@ static __attribute__((noinline)) void draw_overview_radar(
         char lbl[52], pct_s[16];
         if (valid[k]) snprintf(pct_s, sizeof(pct_s), "%.0f%%", vals[k] * 100.0);
         else snprintf(pct_s, sizeof(pct_s), "--");
+        uint32_t lcol = (k == hv_k) ? pal->mint : pal->text;
+        VgaFont lfnt = (k == hv_k) ? g_fnt_bold : g_fnt_small;
         if (k == 0) {
             snprintf(lbl, sizeof(lbl), "%s %s", vga_ui(li, ax_keys[k]), pct_s);
-            gdi_draw_rect_w(hdc, cx - 90, ly - 12, 180, 16, lbl, g_fnt_small, pal->text, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            gdi_draw_rect_w(hdc, cx - 90, ly - 12, 180, 16, lbl, lfnt, lcol, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         } else if (cos(ang) > 0.25) {
             snprintf(lbl, sizeof(lbl), "%s\n%s", vga_ui(li, ax_keys[k]), pct_s);
             int rw_l = (x + w - 6) - (lx - 4);
             if (rw_l < 60) rw_l = 60;
-            gdi_draw_rect_w(hdc, lx - 4, ly - 15, rw_l, 32, lbl, g_fnt_small, pal->text, DT_LEFT | DT_WORDBREAK);
+            gdi_draw_rect_w(hdc, lx - 4, ly - 15, rw_l, 32, lbl, lfnt, lcol, DT_LEFT | DT_WORDBREAK);
         } else {
             snprintf(lbl, sizeof(lbl), "%s\n%s", vga_ui(li, ax_keys[k]), pct_s);
             int lw_l = (lx + 4) - (x + 6);
             if (lw_l < 60) lw_l = 60;
-            gdi_draw_rect_w(hdc, x + 6, ly - 15, lw_l, 32, lbl, g_fnt_small, pal->text, DT_RIGHT | DT_WORDBREAK);
+            gdi_draw_rect_w(hdc, x + 6, ly - 15, lw_l, 32, lbl, lfnt, lcol, DT_RIGHT | DT_WORDBREAK);
         }
     }
 
-    if (!any_modal_open() && g_mouse_x >= x && g_mouse_x <= x + w && g_mouse_y >= y && g_mouse_y <= y + h) {
-        int dx = g_mouse_x - cx, dy = g_mouse_y - cy;
-        if (dx * dx + dy * dy <= (rad + 22) * (rad + 22)) {
-            char l1[112], l2[112], p_s[5][12];
-            for (int k = 0; k < 5; ++k) {
-                if (valid[k]) snprintf(p_s[k], sizeof(p_s[k]), "%.0f%%", vals[k] * 100.0);
-                else snprintf(p_s[k], sizeof(p_s[k]), "--");
-            }
-            snprintf(l1, sizeof(l1), "%s %s · %s %s · %s %s",
-                     vga_ui(li, ax_keys[0]), p_s[0],
-                     vga_ui(li, ax_keys[1]), p_s[1],
-                     vga_ui(li, ax_keys[2]), p_s[2]);
-            snprintf(l2, sizeof(l2), "%s %s · %s %s",
-                     vga_ui(li, ax_keys[3]), p_s[3],
-                     vga_ui(li, ax_keys[4]), p_s[4]);
-            draw_tooltip_card(hdc, g_mouse_x, g_mouse_y, x + w, y + h, l1, l2, pal);
-        }
+    if (hv_k >= 0) {
+        gdi_circle_f(rx_pts[hv_k], ry_pts[hv_k], 9.0, pal->mint, pal->mint, 0.0, 0.30);
+        gdi_circle(hdc, (int)(rx_pts[hv_k] + 0.5), (int)(ry_pts[hv_k] + 0.5), 5, pal->needle, pal->mint, 2);
+        ensure_scratch();
+        vga_build_pillar_text(&g_res, hv_k, g_lang, g_expl,
+                              g_sc->name, sizeof(g_sc->name), g_sc->short_n, sizeof(g_sc->short_n),
+                              g_sc->status, sizeof(g_sc->status), g_sc->meas, sizeof(g_sc->meas),
+                              g_sc->norms, sizeof(g_sc->norms), g_sc->interp, sizeof(g_sc->interp));
+        char l1[112], l2[112];
+        if (valid[hv_k]) snprintf(l1, sizeof(l1), "%s: %.0f%%  ·  %s", vga_ui(li, ax_keys[hv_k]), vals[hv_k] * 100.0, g_sc->status);
+        else snprintf(l1, sizeof(l1), "%s: %s", vga_ui(li, ax_keys[hv_k]), vga_ui(li, U_NOT_MEASURED));
+        snprintf(l2, sizeof(l2), "%.104s", g_sc->meas);
+        draw_tooltip_card(hdc, g_mouse_x, g_mouse_y, x + w, y + h, l1, l2, pal);
     }
 }
 
@@ -3034,7 +3339,6 @@ static void append_bullet(char *dst, int cap, const char *line) {
 
 static void build_observations_text(int li, char *out, int cap) {
     out[0] = '\0';
-    int de = (li == 1);
     char tmp[192];
     if (g_res.clipped_pct > 0.5) {
         snprintf(tmp, sizeof(tmp), "%s (%.2f%%)", vga_desk_str(li, DS_WARN_CLIP), g_res.clipped_pct);
@@ -3058,16 +3362,12 @@ static void build_observations_text(int li, char *out, int cap) {
         append_bullet(out, cap, tmp);
     }
     if (g_res.scores.has_prob[0] && g_res.scores.has_prob[1] && fabs(g_res.scores.probs[0] - g_res.scores.probs[1]) >= 0.30) {
-        snprintf(tmp, sizeof(tmp),
-                 de ? "Abweichung: Tonhöhe %.0f%% W vs. Stimmtrakt %.0f%% W."
-                    : "Pitch (%.0f%% F) vs. Resonance (%.0f%% F) diverge.",
+        snprintf(tmp, sizeof(tmp), vga_desk_str(li, DS_OBS_DIVERGE_FMT),
                  g_res.scores.probs[0] * 100.0, g_res.scores.probs[1] * 100.0);
         append_bullet(out, cap, tmp);
     }
     if (g_res.octave_corrections_count > 0) {
-        snprintf(tmp, sizeof(tmp),
-                 de ? "Oktav-Schutz: %d Abschnitt(e) korrigiert." : "Octave-doubling guard corrected %d frame(s).",
-                 g_res.octave_corrections_count);
+        snprintf(tmp, sizeof(tmp), vga_desk_str(li, DS_OBS_OCTAVE_FMT), g_res.octave_corrections_count);
         append_bullet(out, cap, tmp);
     }
     if (!out[0]) {
@@ -3078,7 +3378,8 @@ static void build_observations_text(int li, char *out, int cap) {
 static int measure_pillar_card_h(
     VgaCtx hdc, int i, int cw, const ThemePal *pal, int li, int beg_only
 ) {
-    (void)pal; (void)li;
+    (void)pal;
+    ensure_scratch();
     vga_build_pillar_text(&g_res, i, g_lang, g_expl,
                           g_sc->name, sizeof(g_sc->name), g_sc->short_n, sizeof(g_sc->short_n),
                           g_sc->status, sizeof(g_sc->status), g_sc->meas, sizeof(g_sc->meas),
@@ -3096,16 +3397,14 @@ static int measure_pillar_card_h(
     if (pw < 88) pw = 88;
     if (pw > 158) pw = 158;
     int meas_w = cw - pw - 44; if (meas_w < 120) meas_w = 120;
-    char meas_full[560];
-    snprintf(meas_full, sizeof(meas_full), "%s: %s", vga_ui(li, U_MEASURED), g_sc->meas);
-    int mh = gdi_measure_wrapped_h(hdc, meas_full, meas_w, g_fnt_small);
+    snprintf(g_sc->meas_full, sizeof(g_sc->meas_full), "%s: %s", vga_ui(li, U_MEASURED), g_sc->meas);
+    int mh = gdi_measure_wrapped_h(hdc, g_sc->meas_full, meas_w, g_fnt_small);
     if (mh < 20) mh = 20;
     int ih = gdi_measure_wrapped_h(hdc, g_sc->interp, cw - 36, g_fnt_body);
     int nh = 0;
     if (!beg_only) {
-        char norm_full[560];
-        snprintf(norm_full, sizeof(norm_full), "%s: %s", vga_ui(li, U_TYP_RANGE), g_sc->norms);
-        nh = gdi_measure_wrapped_h(hdc, norm_full, cw - 36, g_fnt_small) + 6;
+        snprintf(g_sc->norm_full, sizeof(g_sc->norm_full), "%s: %s", vga_ui(li, U_TYP_RANGE), g_sc->norms);
+        nh = gdi_measure_wrapped_h(hdc, g_sc->norm_full, cw - 36, g_fnt_small) + 6;
     }
     return 14 + hdr_h + 18 + mh + 6 + ih + nh + 14;
 }
@@ -3114,6 +3413,7 @@ static void draw_pillar_card(
     VgaCtx hdc, int i, int x, int y, int cw, int ch, const ThemePal *pal, int li, int prof, int beg_only
 ) {
     static const int target_tabs[5] = {TAB_PITCH, TAB_FORMANTS, TAB_FORMANTS, TAB_DETAILS, TAB_DETAILS};
+    ensure_scratch();
     vga_build_pillar_text(&g_res, i, g_lang, g_expl,
                           g_sc->name, sizeof(g_sc->name), g_sc->short_n, sizeof(g_sc->short_n),
                           g_sc->status, sizeof(g_sc->status), g_sc->meas, sizeof(g_sc->meas),
@@ -3126,8 +3426,8 @@ static void draw_pillar_card(
     uint32_t tcol = !has_p ? pal->muted : (fp >= 62.0 ? pal->female : (fp <= 38.0 ? pal->male : pal->purple_txt));
     uint32_t tbg  = !has_p ? pal->sec_bg : (fp >= 62.0 ? pal->female_bg : (fp <= 38.0 ? pal->male_bg : pal->purple_bg));
 
-    uint32_t c_bg = hov ? blend_rgb(pal->card_bg, pal->sec_hov, 0.45) : pal->card_bg;
-    gdi_elevated_card(hdc, x, y, cw, ch, 14, c_bg, hov ? pal->primary_bg : pal->card_border, 1);
+    uint32_t c_bg = hov ? blend_rgb(pal->card_bg, pal->sec_hov, 0.48) : pal->card_bg;
+    gdi_elevated_card(hdc, x, y, cw, ch, 14, c_bg, hov ? pal->mint : pal->card_border, 1);
     gdi_round_rect(hdc, x + 6, y + 14, 4, ch - 28, 4, has_p ? tcol : pal->grid, has_p ? tcol : pal->grid, 0);
 
     int title_w = cw - 206; if (title_w < 140) title_w = 140;
@@ -3155,12 +3455,13 @@ static void draw_pillar_card(
         snprintf(sstr, sizeof(sstr), "%.1f%% %s  ›", fp, vga_ui(li, U_FEMALE_W));
         snprintf(wstr, sizeof(wstr), "%s: %.0f%%", vga_ui(li, U_WEIGHT), g_res.scores.norm_weights[i] * 100.0);
     }
-    gdi_draw_rect_w(hdc, x + cw - 178, y + 11, 160, 18, sstr, g_fnt_bold, has_p ? tcol : pal->muted, DT_RIGHT | DT_SINGLELINE);
-    gdi_draw_rect_w(hdc, x + cw - 178, y + 28, 160, 16, wstr, g_fnt_small, pal->muted, DT_RIGHT | DT_SINGLELINE);
+    gdi_draw_rect_w(hdc, x + cw - 178, y + 11, 160, 18, sstr, g_fnt_bold, hov ? pal->mint : (has_p ? tcol : pal->muted), DT_RIGHT | DT_SINGLELINE | DT_END_ELLIPSIS);
+    gdi_draw_rect_w(hdc, x + cw - 178, y + 28, 160, 16, wstr, g_fnt_small, pal->muted, DT_RIGHT | DT_SINGLELINE | DT_END_ELLIPSIS);
 
     int pbx = x + 18, pbw = cw - 36, pby = y + 14 + hdr_h;
     if (has_p) {
         gdi_draw_f2m_gradient_bar(hdc, pbx, pby, pbw, 10, 5, pal);
+        gdi_line(hdc, pbx + pbw / 2, pby - 1, pbx + pbw / 2, pby + 11, pal->muted, 1);
         double af = 50.0 + (fp - 50.0) * g_anim_result_t;
         int tx = pbx + (int)(vga_clamp((100.0 - af) / 100.0, 0.01, 0.99) * pbw);
         gdi_round_rect(hdc, tx - 3, pby - 2, 6, 14, 3, pal->needle, pal->needle, 0);
@@ -3174,23 +3475,21 @@ static void draw_pillar_card(
     if (pw > 158) pw = 158;
     int px_pill = x + cw - 18 - pw;
     gdi_round_rect(hdc, px_pill, my_m - 2, pw, 20, 18, tbg, tcol, 1);
-    gdi_draw_rect_w(hdc, px_pill, my_m - 2, pw, 20, tlbl, g_fnt_small, tcol, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    gdi_draw_rect_w(hdc, px_pill + 4, my_m - 2, pw - 8, 20, tlbl, g_fnt_small, tcol, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
-    char meas_full[560];
-    snprintf(meas_full, sizeof(meas_full), "%s: %s", vga_ui(li, U_MEASURED), g_sc->meas);
+    snprintf(g_sc->meas_full, sizeof(g_sc->meas_full), "%s: %s", vga_ui(li, U_MEASURED), g_sc->meas);
     int meas_w = cw - pw - 44; if (meas_w < 120) meas_w = 120;
-    int mh = gdi_measure_wrapped_h(hdc, meas_full, meas_w, g_fnt_small);
+    int mh = gdi_measure_wrapped_h(hdc, g_sc->meas_full, meas_w, g_fnt_small);
     if (mh < 20) mh = 20;
-    gdi_draw_rect_w(hdc, x + 18, my_m, meas_w, mh + 2, meas_full, g_fnt_small, pal->text, DT_LEFT | DT_WORDBREAK);
+    gdi_draw_rect_w(hdc, x + 18, my_m, meas_w, mh + 2, g_sc->meas_full, g_fnt_small, pal->text, DT_LEFT | DT_WORDBREAK);
 
     int iy = my_m + mh + 6;
     int ih = gdi_measure_wrapped_h(hdc, g_sc->interp, cw - 36, g_fnt_body);
     gdi_draw_rect_w(hdc, x + 18, iy, cw - 36, ih + 4, g_sc->interp, g_fnt_body, pal->muted, DT_LEFT | DT_WORDBREAK);
     if (!beg_only) {
-        char norm_full[560];
-        snprintf(norm_full, sizeof(norm_full), "%s: %s", vga_ui(li, U_TYP_RANGE), g_sc->norms);
+        snprintf(g_sc->norm_full, sizeof(g_sc->norm_full), "%s: %s", vga_ui(li, U_TYP_RANGE), g_sc->norms);
         gdi_draw_rect_w(hdc, x + 18, iy + ih + 6, cw - 36, ch - (iy + ih + 6 - y) - 6,
-                        norm_full, g_fnt_small, pal->muted, DT_LEFT | DT_WORDBREAK);
+                        g_sc->norm_full, g_fnt_small, pal->muted, DT_LEFT | DT_WORDBREAK);
     }
 }
 
@@ -3214,10 +3513,53 @@ static void paint_kpi_strip(
     }
 }
 
+/* UTF-8 safe middle-ellipsis filename formatter so extension & SNR metadata never clip */
+static void fmt_filename_compact(const char *fn, char *out, size_t cap) {
+    if (!fn || !fn[0] || cap < 8) {
+        if (cap > 0) out[0] = '\0';
+        return;
+    }
+    size_t len = strlen(fn);
+    if (len <= 25) {
+        snprintf(out, cap, "%s", fn);
+        return;
+    }
+    const char *dot = strrchr(fn, '.');
+    size_t tail_len = (dot && strlen(dot) <= 6) ? (strlen(dot) + 4) : 7;
+    if (tail_len >= len - 6) tail_len = 6;
+    size_t head_len = 13;
+    while (head_len > 1 && ((unsigned char)fn[head_len] & 0xC0) == 0x80) head_len--;
+    size_t tail_pos = len - tail_len;
+    while (tail_pos < len && ((unsigned char)fn[tail_pos] & 0xC0) == 0x80) tail_pos++;
+    snprintf(out, cap, "%.*s…%s", (int)head_len, fn, fn + tail_pos);
+}
+
+/* Insert active Voice Goal before trailing UTF-8 arrow ('→') in U_OPEN_COACHING */
+static void fmt_coaching_cta_btn(int li, char *out, size_t cap) {
+    const char *base = vga_ui(li, U_OPEN_COACHING);
+    const char *goal = NULL;
+    if (strcmp(g_identity, "female") == 0) goal = vga_desk_str(li, DS_ONB_FEMALE);
+    else if (strcmp(g_identity, "male") == 0) goal = vga_desk_str(li, DS_ONB_MALE);
+    else if (strcmp(g_identity, "nonbinary") == 0) goal = vga_desk_str(li, DS_ONB_NB);
+    if (!goal || !goal[0]) {
+        snprintf(out, cap, "%s", base);
+        return;
+    }
+    const char *arr = strstr(base, "\xE2\x86\x92");
+    if (arr) {
+        size_t pfx = (size_t)(arr - base);
+        while (pfx > 0 && base[pfx - 1] == ' ') pfx--;
+        snprintf(out, cap, "%.*s (%s) \xE2\x86\x92", (int)pfx, base, goal);
+    } else {
+        snprintf(out, cap, "%s (%s)", base, goal);
+    }
+}
+
 static void paint_studio_transport_strip(VgaCtx hdc, int x, int y, int w, const ThemePal *pal, int li) {
-    int can_play = (g_play_n > 0);
+    int can_play = (g_play_n > 0 && !g_analyzing);
+    int dark_st = (strcmp(g_theme, "dark") == 0);
     double tot_s = vga_play_total_dur_s();
-    double pos_s = can_play ? vga_get_play_pos_s() : 0.0;
+    double pos_s = (g_play_n > 0) ? vga_get_play_pos_s() : 0.0;
     double frac = (tot_s > 0.01) ? vga_clamp(pos_s / tot_s, 0.0, 1.0) : 0.0;
 
     gdi_round_rect(hdc, x, y, w, 32, 10, pal->chart_bg, pal->card_border, 1);
@@ -3245,23 +3587,82 @@ static void paint_studio_transport_strip(VgaCtx hdc, int x, int y, int w, const 
              g_auto_boost ? pal->green : pal->card_border, 1,
              g_auto_boost ? pal->green : pal->muted, g_fnt_small, ACT_SET_BOOST, 0, 0, 1);
 
-    /* Time Readout */
+    /* Prominent 1-Click Voice Goal Switcher right in the Studio Header Flow */
+    static const int g_keys[3] = {DS_ONB_FEMALE, DS_ONB_MALE, DS_ONB_NB};
+    static const char *const g_codes[3] = {"female", "male", "nonbinary"};
+    uint32_t nb_fill = dark_st ? rgb(139, 92, 246) : rgb(124, 58, 237);
+    uint32_t nb_hov  = dark_st ? rgb(124, 58, 237) : rgb(109, 40, 217);
+    int seg_w[3], seg_tot = 6;
+    for (int gi = 0; gi < 3; ++gi) {
+        seg_w[gi] = gdi_measure_text_w(hdc, vga_desk_str(li, g_keys[gi]), g_fnt_small) + 22;
+        if (seg_w[gi] < 60) seg_w[gi] = 60;
+        if (seg_w[gi] > 124) seg_w[gi] = 124;
+        seg_tot += seg_w[gi] + ((gi < 2) ? 2 : 0);
+    }
+    char glbl_s[48];
+    snprintf(glbl_s, sizeof(glbl_s), "%s:", vga_desk_str(li, DS_GOAL_SHORT));
+    int glbl_w = gdi_measure_text_w(hdc, glbl_s, g_fnt_small) + 10;
+
     char t_cur[24], t_tot[24], t_lbl[56];
     fmt_mm_ss_tenths(pos_s, t_cur, sizeof(t_cur));
     fmt_mm_ss_tenths(tot_s, t_tot, sizeof(t_tot));
     snprintf(t_lbl, sizeof(t_lbl), "%s / %s", t_cur, t_tot);
-    int tw = gdi_measure_text_w(hdc, t_lbl, g_fnt_small) + 14;
-    if (tw < 92) tw = 92;
-    int tx = bst_x - tw - 6;
+    int tw = gdi_measure_text_w(hdc, t_lbl, g_fnt_small) + 12;
+    if (tw < 88) tw = 88;
+
+    int goal_left = bst_x;
+    int free_for_goal_and_sb = bst_x - (x + pb_w + 14) - tw - 14;
+    if (free_for_goal_and_sb >= glbl_w + seg_tot + 148) {
+        /* Full 3-segment 1-click capsule: Goal: [ Female | Male | Nonbinary ] */
+        int cap_x = bst_x - seg_tot - 6;
+        gdi_round_rect(hdc, cap_x, y + 3, seg_tot, 26, 14, pal->win_bg, pal->card_border, 1);
+        int gx_i = cap_x + 3;
+        for (int gi = 0; gi < 3; ++gi) {
+            int sel = (strcmp(g_identity, g_codes[gi]) == 0);
+            uint32_t abg  = (gi == 0) ? pal->female : ((gi == 1) ? pal->primary_bg : nb_fill);
+            uint32_t ahov = (gi == 0) ? blend_rgb(pal->female, rgb(255, 255, 255), 0.14) : ((gi == 1) ? pal->primary_hov : nb_hov);
+            draw_btn(hdc, gx_i, y + 5, seg_w[gi], 22, 11, vga_desk_str(li, g_keys[gi]), 0,
+                     sel ? abg : pal->win_bg, sel ? ahov : pal->sec_hov,
+                     sel ? abg : pal->win_bg, 0,
+                     sel ? rgb(255, 255, 255) : pal->muted,
+                     g_fnt_small, ACT_ID_SELECT, gi + 1, 0, 1);
+            gx_i += seg_w[gi] + 2;
+        }
+        goal_left = cap_x - glbl_w - 2;
+        gdi_draw_rect_w(hdc, goal_left, y, glbl_w, 32, glbl_s, g_fnt_small, pal->muted, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+    } else if (free_for_goal_and_sb >= 196) {
+        /* Compact 1-click cycle pill on narrower widths / 150%-175% scale */
+        const char *id_nm = vga_ui(li, U_NA);
+        uint32_t id_c = pal->muted, id_b = pal->sec_bg;
+        if (strcmp(g_identity, "female") == 0) { id_nm = vga_desk_str(li, DS_ONB_FEMALE); id_c = pal->female; id_b = pal->female_bg; }
+        else if (strcmp(g_identity, "male") == 0) { id_nm = vga_desk_str(li, DS_ONB_MALE); id_c = pal->male; id_b = pal->male_bg; }
+        else if (strcmp(g_identity, "nonbinary") == 0) { id_nm = vga_desk_str(li, DS_ONB_NB); id_c = nb_fill; id_b = pal->purple_bg; }
+        char cp_s[64];
+        snprintf(cp_s, sizeof(cp_s), "%s  ⟳", id_nm);
+        int cp_w = gdi_measure_text_w(hdc, cp_s, g_fnt_small) + 28;
+        if (cp_w < 92) cp_w = 92;
+        if (cp_w > 136) cp_w = 136;
+        int cp_x = bst_x - cp_w - 6;
+        int c_id = add_hit(cp_x, y + 4, cp_w, 24, ACT_CYCLE_GOAL, 0, 0);
+        int c_hv = (c_id >= 0 && g_hover_idx == c_id);
+        gdi_round_rect(hdc, cp_x, y + 4, cp_w, 24, 16, c_hv ? pal->sec_hov : id_b, id_c, 1);
+        gdi_circle_f((double)(cp_x + 11), (double)(y + 16), 3.5, id_c, id_c, 0.0, 1.0);
+        gdi_draw_rect_w(hdc, cp_x + 18, y + 4, cp_w - 23, 24, cp_s, g_fnt_small, pal->text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        goal_left = cp_x;
+    }
+
+    /* Time Readout */
+    int tx = goal_left - tw - 6;
     gdi_draw_rect_w(hdc, tx, y, tw, 32, t_lbl, g_fnt_small, g_playing ? pal->mint : pal->muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-    /* Interactive Mini Waveform Scrubber */
-    int sb_x = x + pb_w + 14;
-    int sb_w = tx - sb_x - 8;
+    /* Interactive Mini Waveform Scrubber + Hover Time/Hz Preview */
+    int sb_x = x + pb_w + 12;
+    int sb_w = tx - sb_x - 6;
     if (sb_w >= 60) {
         g_seekbar_x = sb_x;
         g_seekbar_w = sb_w;
-        if (can_play) add_hit(sb_x, y + 2, sb_w, 28, ACT_SEEK_TRANSPORT, 0, 0);
+        int sb_idx = can_play ? add_hit(sb_x, y + 2, sb_w, 28, ACT_SEEK_TRANSPORT, 0, 0) : -1;
+        int sb_hov = (!g_painting_export && !any_modal_open() && sb_idx >= 0 && g_mouse_x >= sb_x && g_mouse_x <= sb_x + sb_w && g_mouse_y >= y && g_mouse_y <= y + 32);
 
         int n_bars = sb_w / 5;
         if (n_bars < 16) n_bars = 16;
@@ -3304,6 +3705,27 @@ static void paint_studio_transport_strip(VgaCtx hdc, int x, int y, int w, const 
         if (can_play && (g_playing || pos_s > 0.015)) {
             int sx = sb_x + (int)(frac * (double)sb_w);
             gdi_round_rect(hdc, sx - 2, y + 4, 4, 24, 2, pal->needle, pal->mint, 1);
+        }
+        if (sb_hov && tot_s > 0.05) {
+            double hv_u = vga_clamp((double)(g_mouse_x - sb_x) / (double)sb_w, 0.0, 1.0);
+            double hv_s = hv_u * tot_s;
+            gdi_line_aa((double)g_mouse_x, (double)(y + 3), (double)g_mouse_x, (double)(y + 29), pal->primary_bg, 1.5, 0.85);
+            double hv_f0 = -1.0, best_dt = 0.08;
+            for (int i = 0; i < g_res.n_pitch_curve; ++i) {
+                if (g_res.pitch_curve[i].f0 < 60.0 || g_res.pitch_curve[i].f0 > 340.0) continue;
+                double dt = fabs(g_res.pitch_curve[i].t - hv_s);
+                if (dt < best_dt) { best_dt = dt; hv_f0 = g_res.pitch_curve[i].f0; }
+            }
+            char st_tip[48];
+            if (hv_f0 > 0.0) snprintf(st_tip, sizeof(st_tip), "%.2fs · %.0f Hz", hv_s, hv_f0);
+            else snprintf(st_tip, sizeof(st_tip), "%.2fs", hv_s);
+            int st_w = gdi_measure_text_w(hdc, st_tip, g_fnt_small) + 14;
+            if (st_w < 54) st_w = 54;
+            int st_x = g_mouse_x - st_w / 2;
+            if (st_x < x + 4) st_x = x + 4;
+            if (st_x + st_w > x + w - 4) st_x = x + w - 4 - st_w;
+            gdi_round_rect(hdc, st_x, y - 21, st_w, 19, 10, pal->card_bg, pal->mint, 1);
+            gdi_draw_rect_w(hdc, st_x + 4, y - 21, st_w - 8, 19, st_tip, g_fnt_small, pal->mint, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
     }
 }
@@ -3353,19 +3775,28 @@ static void paint_result_views(VgaCtx hdc, int W, int H, const ThemePal *pal, in
         gdi_draw_rect_w(hdc, pill_x + pill_w + 10, vy + 21, conf_rem, 20, clbl, g_fnt_body, pal->muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
 
-    char note[16], vtl_part[32], meta[256];
+    char note[16], vtl_part[32], fn_short[48], meta[256];
     vga_hz_to_note(g_res.f0_median, note, sizeof(note));
+    fmt_filename_compact(g_res.filename, fn_short, sizeof(fn_short));
     if (g_res.vtl_cm > 0.0) snprintf(vtl_part, sizeof(vtl_part), "VTL %.1f cm  ·  ", g_res.vtl_cm);
     else vtl_part[0] = '\0';
-    snprintf(meta, sizeof(meta), "%.32s  ·  F0 %.0f Hz (%s)  ·  %s%s %.1fs  ·  SNR %.0f dB",
-             g_res.filename, g_res.f0_median, note, vtl_part,
+    snprintf(meta, sizeof(meta), "%s  ·  F0 %.0f Hz (%s)  ·  %s%s %.1fs  ·  SNR %.0f dB",
+             fn_short, g_res.f0_median, note, vtl_part,
              vga_ui(li, U_VOICED_WORD), g_res.voiced_duration_s, g_res.snr_db);
     gdi_draw_rect_w(hdc, c_x0, vy + 51, (c_avail > 140) ? c_avail : (mw - 44), 20, meta, g_fnt_small, pal->muted, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
-    /* Horizontal Spectrum Slider Bar + Active Goal Zone Highlight */
+    /* Horizontal Spectrum Slider Bar + Active Goal Target Marker */
     int bar_x = mx + 24, bar_w = mw - 48, bar_y = vy + 84, bar_h = 15;
     gdi_draw_f2m_gradient_bar(hdc, bar_x, bar_y, bar_w, bar_h, 8, pal);
     gdi_line(hdc, bar_x + bar_w / 2, bar_y - 2, bar_x + bar_w / 2, bar_y + bar_h + 2, pal->muted, 1);
+    if (strcmp(g_identity, "female") == 0 || strcmp(g_identity, "male") == 0 || strcmp(g_identity, "nonbinary") == 0) {
+        double g_u = (strcmp(g_identity, "female") == 0) ? 0.14 : ((strcmp(g_identity, "male") == 0) ? 0.86 : 0.50);
+        uint32_t g_tc = (strcmp(g_identity, "female") == 0) ? pal->female : ((strcmp(g_identity, "male") == 0) ? pal->male : pal->iris_glow);
+        double gtx = (double)bar_x + g_u * (double)bar_w;
+        double tri_x[3] = {gtx - 4.5, gtx + 4.5, gtx};
+        double tri_y[3] = {(double)(bar_y - 6), (double)(bar_y - 6), (double)(bar_y - 1)};
+        gdi_fill_polygon_aa(tri_x, tri_y, 3, g_tc, 0.92);
+    }
 
     double anim_f = 50.0 + (g_res.female_pct - 50.0) * g_anim_result_t;
     int nx = bar_x + (int)(vga_clamp((100.0 - anim_f) / 100.0, 0.005, 0.995) * bar_w);
@@ -3411,8 +3842,6 @@ static void paint_result_views(VgaCtx hdc, int W, int H, const ThemePal *pal, in
         int rw = stacked ? mw : ((mw >= 780) ? 336 : 310);
         int lw = stacked ? mw : (mw - rw - 12);
 
-        if (!stacked) draw_overview_radar(hdc, mx + mw - rw, top_y, rw, 238, pal, li);
-
         const char *mode_raw = (strcmp(g_expl, "combined") == 0)
             ? vga_ui(li, U_EXPL_COMB)
             : ((strcmp(g_expl, "expert") == 0) ? vga_ui(li, U_EXPL_EXP) : vga_ui(li, U_EXPL_BEG));
@@ -3422,13 +3851,48 @@ static void paint_result_views(VgaCtx hdc, int W, int H, const ThemePal *pal, in
         if (mode_w < 96) mode_w = 96;
         if (mode_w > 164) mode_w = 164;
 
-        int ly = top_y;
         int is_exp = (strcmp(g_expl, "expert") == 0);
+        int sh = 0, sum_h = 0;
         if (!is_exp) {
             vga_build_beginner_summary(&g_res, g_lang, g_sc->summary, sizeof(g_sc->summary));
-            int sh = gdi_measure_wrapped_h(hdc, g_sc->summary, lw - 36, g_fnt_body);
-            int sum_h = sh + 52;
+            sh = gdi_measure_wrapped_h(hdc, g_sc->summary, lw - 36, g_fnt_body);
+            sum_h = sh + 52;
             if (sum_h < 156) sum_h = 156;
+        }
+
+        /* Pre-measure Coaching Callout Banner height so Left Column & Radar sync cleanly */
+        const char *cb_txt = vga_ui(li, U_COACH_CALLOUT);
+        char cb_btn_buf[112];
+        fmt_coaching_cta_btn(li, cb_btn_buf, sizeof(cb_btn_buf));
+        const char *cb_btn = cb_btn_buf;
+        int cb_bw = gdi_measure_text_w(hdc, cb_btn, g_fnt_bold) + 32;
+        if (cb_bw < 174) cb_bw = 174;
+        if (cb_bw > 340) cb_bw = 340;
+        if (cb_bw > lw - 36) cb_bw = lw - 36;
+        int extra_mw = is_exp ? (mode_w + 10) : 0;
+        int avail_cb_tw = lw - cb_bw - extra_mw - 42;
+        int cb_th = 0, cb_h = 0;
+        if (avail_cb_tw < 200) {
+            cb_th = gdi_measure_wrapped_h(hdc, cb_txt, lw - 36, g_fnt_bold);
+            cb_h = 14 + cb_th + 10 + 36 + 14;
+        } else {
+            cb_th = gdi_measure_wrapped_h(hdc, cb_txt, avail_cb_tw, g_fnt_bold);
+            cb_h = (cb_th + 24 > 62) ? (cb_th + 24) : 62;
+        }
+
+        int radar_h = 238;
+        if (!stacked) {
+            int left_tot = (!is_exp ? (sum_h + 10) : 0) + cb_h;
+            if (!is_exp && left_tot < radar_h) {
+                sum_h += (radar_h - left_tot);
+            } else if (left_tot > radar_h) {
+                radar_h = left_tot;
+            }
+            draw_overview_radar(hdc, mx + mw - rw, top_y, rw, radar_h, pal, li);
+        }
+
+        int ly = top_y;
+        if (!is_exp) {
             gdi_elevated_card(hdc, mx, ly, lw, sum_h, 14, pal->sum_bg, pal->sum_border, 1);
             static const int exp_keys[3] = {U_EXPL_BEG, U_EXPL_COMB, U_EXPL_EXP};
             static const char *const exp_ids[3] = {"beginner", "combined", "expert"};
@@ -3439,7 +3903,8 @@ static void paint_result_views(VgaCtx hdc, int W, int H, const ThemePal *pal, in
                 if (seg_w[m] < 66) seg_w[m] = 66;
                 seg_tot += seg_w[m] + ((m < 2) ? 4 : 0);
             }
-            if (lw - seg_tot >= 180) {
+            int sum_title_w = gdi_measure_text_w(hdc, vga_ui(li, U_SUMMARY_TITLE), g_fnt_title);
+            if (lw - seg_tot - 42 >= sum_title_w) {
                 gdi_draw_rect_w(hdc, mx + 18, ly + 13, lw - seg_tot - 36, 22, vga_ui(li, U_SUMMARY_TITLE), g_fnt_title, pal->text, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
                 int sx = mx + lw - seg_tot - 14;
                 for (int m = 0; m < 3; ++m) {
@@ -3460,21 +3925,7 @@ static void paint_result_views(VgaCtx hdc, int W, int H, const ThemePal *pal, in
         }
 
         /* Coaching Callout Banner on left column */
-        const char *cb_txt = vga_ui(li, U_COACH_CALLOUT);
-        char cb_btn_buf[96];
-        if (strcmp(g_identity, "female") == 0) snprintf(cb_btn_buf, sizeof(cb_btn_buf), "%s (%s)", vga_ui(li, U_OPEN_COACHING), vga_desk_str(li, DS_ONB_FEMALE));
-        else if (strcmp(g_identity, "male") == 0) snprintf(cb_btn_buf, sizeof(cb_btn_buf), "%s (%s)", vga_ui(li, U_OPEN_COACHING), vga_desk_str(li, DS_ONB_MALE));
-        else if (strcmp(g_identity, "nonbinary") == 0) snprintf(cb_btn_buf, sizeof(cb_btn_buf), "%s (%s)", vga_ui(li, U_OPEN_COACHING), vga_desk_str(li, DS_ONB_NB));
-        else snprintf(cb_btn_buf, sizeof(cb_btn_buf), "%s", vga_ui(li, U_OPEN_COACHING));
-        const char *cb_btn = cb_btn_buf;
-        int cb_bw = gdi_measure_text_w(hdc, cb_btn, g_fnt_bold) + 30;
-        if (cb_bw < 174) cb_bw = 174;
-        if (cb_bw > 290) cb_bw = 290;
-        int extra_mw = is_exp ? (mode_w + 10) : 0;
-        int avail_cb_tw = lw - cb_bw - extra_mw - 42;
         if (avail_cb_tw < 200) {
-            int cb_th = gdi_measure_wrapped_h(hdc, cb_txt, lw - 36, g_fnt_bold);
-            int cb_h = 14 + cb_th + 10 + 36 + 14;
             gdi_elevated_card(hdc, mx, ly, lw, cb_h, 14, pal->sum_bg, pal->card_border, 1);
             gdi_draw_rect_w(hdc, mx + 18, ly + 12, lw - 36, cb_th + 4, cb_txt, g_fnt_bold, pal->text, DT_LEFT | DT_WORDBREAK);
             int row_by = ly + 12 + cb_th + 10;
@@ -3488,8 +3939,6 @@ static void paint_result_views(VgaCtx hdc, int W, int H, const ThemePal *pal, in
                      g_fnt_bold, ACT_TAB_SELECT, TAB_COACHING, 0, 1);
             ly += cb_h;
         } else {
-            int cb_th = gdi_measure_wrapped_h(hdc, cb_txt, avail_cb_tw, g_fnt_bold);
-            int cb_h = (cb_th + 24 > 62) ? (cb_th + 24) : 62;
             gdi_elevated_card(hdc, mx, ly, lw, cb_h, 14, pal->sum_bg, pal->card_border, 1);
             gdi_draw_rect_w(hdc, mx + 18, ly + 10, avail_cb_tw, cb_h - 20, cb_txt, g_fnt_bold, pal->text, DT_LEFT | DT_VCENTER | DT_WORDBREAK);
             if (is_exp) {
@@ -3508,14 +3957,13 @@ static void paint_result_views(VgaCtx hdc, int W, int H, const ThemePal *pal, in
             draw_overview_radar(hdc, mx, ly, mw, 244, pal, li);
             y = ly + 256;
         } else {
-            y = (ly > top_y + 238) ? (ly + 12) : (top_y + 238 + 12);
+            y = (ly > top_y + radar_h) ? (ly + 12) : (top_y + radar_h + 12);
         }
 
         /* 5 Clickable Acoustic Pillar Cards + Observations (2-col on wide desktop, 1-col on narrow) */
         int prof = get_effective_profile_mode();
         int beg_only = (strcmp(g_expl, "beginner") == 0);
-        char obs_txt[768];
-        build_observations_text(li, obs_txt, sizeof(obs_txt));
+        build_observations_text(li, g_sc->obs_txt, sizeof(g_sc->obs_txt));
 
         if (mw >= 920) {
             int col_gap = 12;
@@ -3525,7 +3973,7 @@ static void paint_result_views(VgaCtx hdc, int W, int H, const ThemePal *pal, in
                 int h0 = measure_pillar_card_h(hdc, i0, cw, pal, li, beg_only);
                 int h1 = (i0 + 1 < 5)
                     ? measure_pillar_card_h(hdc, i0 + 1, cw, pal, li, beg_only)
-                    : (48 + gdi_measure_wrapped_h(hdc, obs_txt, cw - 36, g_fnt_body) + 12);
+                    : (48 + gdi_measure_wrapped_h(hdc, g_sc->obs_txt, cw - 36, g_fnt_body) + 12);
                 int row_h = (h0 > h1) ? h0 : h1;
                 if (row_h < 126) row_h = 126;
 
@@ -3536,7 +3984,7 @@ static void paint_result_views(VgaCtx hdc, int W, int H, const ThemePal *pal, in
                     int ox = mx + cw + col_gap;
                     gdi_elevated_card(hdc, ox, y, cw, row_h, 14, pal->card_bg, pal->card_border, 1);
                     gdi_text_w(hdc, ox + 18, y + 14, vga_ui(li, U_OBS_TITLE), g_fnt_title, pal->text);
-                    gdi_draw_rect_w(hdc, ox + 18, y + 42, cw - 36, row_h - 52, obs_txt, g_fnt_body, pal->muted, DT_LEFT | DT_WORDBREAK);
+                    gdi_draw_rect_w(hdc, ox + 18, y + 42, cw - 36, row_h - 52, g_sc->obs_txt, g_fnt_body, pal->muted, DT_LEFT | DT_WORDBREAK);
                 }
                 y += row_h + 12;
             }
@@ -3546,11 +3994,11 @@ static void paint_result_views(VgaCtx hdc, int W, int H, const ThemePal *pal, in
                 draw_pillar_card(hdc, i, mx, y, mw, ch, pal, li, prof, beg_only);
                 y += ch + 10;
             }
-            int oh = gdi_measure_wrapped_h(hdc, obs_txt, mw - 36, g_fnt_body);
+            int oh = gdi_measure_wrapped_h(hdc, g_sc->obs_txt, mw - 36, g_fnt_body);
             int och = 46 + oh + 14; if (och < 74) och = 74;
             gdi_elevated_card(hdc, mx, y, mw, och, 14, pal->card_bg, pal->card_border, 1);
             gdi_text_w(hdc, mx + 18, y + 14, vga_ui(li, U_OBS_TITLE), g_fnt_title, pal->text);
-            gdi_draw_rect_w(hdc, mx + 18, y + 40, mw - 36, och - 48, obs_txt, g_fnt_body, pal->muted, DT_LEFT | DT_WORDBREAK);
+            gdi_draw_rect_w(hdc, mx + 18, y + 40, mw - 36, och - 48, g_sc->obs_txt, g_fnt_body, pal->muted, DT_LEFT | DT_WORDBREAK);
             y += och + 14;
         }
     } else if (g_tab == TAB_COACHING) {
@@ -3645,13 +4093,20 @@ static void paint_result_views(VgaCtx hdc, int W, int H, const ThemePal *pal, in
                 gdi_draw_rect_w(hdc, mx + 30 + pb_w, y + 15, mw - 48 - pb_w, 22, it->title, g_fnt_title, pal->text, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
 
                 const char *arrow = strstr(it->current_vs_target, "  ->  ");
+                int arrow_len = 6;
+                if (!arrow) { arrow = strstr(it->current_vs_target, " -> "); arrow_len = 4; }
+                if (!arrow) { arrow = strstr(it->current_vs_target, "  \xE2\x86\x92  "); arrow_len = 7; }
+                if (!arrow) { arrow = strstr(it->current_vs_target, " \xE2\x86\x92 "); arrow_len = 5; }
                 if (arrow) {
                     char cur_b[160], tgt_b[160];
                     size_t clen = (size_t)(arrow - it->current_vs_target);
+                    while (clen > 0 && it->current_vs_target[clen - 1] == ' ') clen--;
                     if (clen >= sizeof(cur_b)) clen = sizeof(cur_b) - 1;
                     memcpy(cur_b, it->current_vs_target, clen);
                     cur_b[clen] = '\0';
-                    snprintf(tgt_b, sizeof(tgt_b), "%s", arrow + 6);
+                    const char *tp = arrow + arrow_len;
+                    while (*tp == ' ') tp++;
+                    snprintf(tgt_b, sizeof(tgt_b), "%s", tp);
                     int cw_p = gdi_measure_text_w(hdc, cur_b, g_fnt_small) + 20;
                     int tw_p = gdi_measure_text_w(hdc, tgt_b, g_fnt_small) + 20;
                     int max_pw = (mw - 70) / 2;
@@ -3769,14 +4224,16 @@ static void draw_modal_scrollbar(VgaCtx hdc, int mx, int mw, int body_top, int b
 /* Preferences Modal (Adw.PreferencesDialog + 10-Language Grid + Interface Scale + Self-Explanatory Room Noise Filter) */
 static void paint_settings_modal(VgaCtx hdc, int W, int H, const ThemePal *pal, int li) {
     int mw = (W - 40 < 640) ? (W - 40) : 640;
-    int mh = (H - 36 < 768) ? (H - 36) : 768;
-    if (mh < 300) mh = H - 16;
-    int mx = (W - mw) / 2, my = (H - mh) / 2;
-    if (my < 18) my = 18;
+    int max_mh = (H - 60 > 180) ? (H - 60) : (H - 16);
+    int mh = (max_mh < 768) ? max_mh : 768;
+    int mx = (W - mw) / 2;
+    int my = 48 + ((H - 60 > mh) ? ((H - 60 - mh) / 2) : 0);
+    if (my < 48 && H >= 240) my = 48;
     int dark = (strcmp(g_theme, "dark") == 0);
 
     gdi_dim_backdrop(0, W, H, dark);
     add_hit(0, 0, W, H, ACT_CLOSE_SETTINGS, 0, 0);
+    rebind_window_control_hits(W);
     gdi_card_shadow(hdc, mx, my, mw, mh, 16, dark);
     gdi_round_rect(hdc, mx, my, mw, mh, 16, pal->win_bg, pal->card_border, 2);
     add_hit(mx, my, mw, mh, ACT_NONE, 0, 0);
@@ -3907,13 +4364,16 @@ static void paint_settings_modal(VgaCtx hdc, int W, int H, const ThemePal *pal, 
 
     /* Row 1: Auto-stop timer */
     static const int stops[5] = {0, 10, 15, 30, 60};
-    int ax = gx + gw - 12 - (64 + 4 + 4 * 52);
+    int man_w = gdi_measure_text_w(hdc, vga_ui(li, U_MANUAL), g_fnt_small) + 18;
+    if (man_w < 64) man_w = 64;
+    if (man_w > 104) man_w = 104;
+    int ax = gx + gw - 12 - (man_w + 4 + 4 * 52);
     gdi_draw_rect_w(hdc, gx + 14, cy + 6, ax - (gx + 22), 28, vga_ui(li, U_SET_AUTO), g_fnt_bold, pal->text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     for (int i = 0; i < 5; ++i) {
         char sl[24];
         if (stops[i] == 0) snprintf(sl, sizeof(sl), "%s", vga_ui(li, U_MANUAL));
         else snprintf(sl, sizeof(sl), "%ds", stops[i]);
-        int bw = (i == 0) ? 64 : 48;
+        int bw = (i == 0) ? man_w : 48;
         int sel = (g_auto_stop_s == stops[i]);
         draw_btn(hdc, ax, cy + 6, bw, 28, 7, sl, 0, sel ? pal->primary_bg : pal->sec_bg, sel ? pal->primary_hov : pal->sec_hov, pal->card_border, 0, sel ? rgb(255, 255, 255) : pal->text, g_fnt_small, ACT_SET_AUTOSTOP, stops[i], 0, 1);
         ax += bw + 4;
@@ -3947,14 +4407,16 @@ static void paint_settings_modal(VgaCtx hdc, int W, int H, const ThemePal *pal, 
 
 static __attribute__((noinline)) void paint_help_modal(VgaCtx hdc, int W, int H, const ThemePal *pal, int li) {
     int mw = (W - 40 < 580) ? (W - 40) : 580;
-    int mh = (H - 36 < 606) ? (H - 36) : 606;
-    if (mh < 280) mh = H - 16;
-    int mx = (W - mw) / 2, my = (H - mh) / 2;
-    if (my < 18) my = 18;
+    int max_mh = (H - 60 > 180) ? (H - 60) : (H - 16);
+    int mh = (max_mh < 606) ? max_mh : 606;
+    int mx = (W - mw) / 2;
+    int my = 48 + ((H - 60 > mh) ? ((H - 60 - mh) / 2) : 0);
+    if (my < 48 && H >= 240) my = 48;
     int dark = (strcmp(g_theme, "dark") == 0);
 
     gdi_dim_backdrop(0, W, H, dark);
     add_hit(0, 0, W, H, ACT_CLOSE_HELP, 0, 0);
+    rebind_window_control_hits(W);
     gdi_radiance_card(hdc, mx, my, mw, mh, 16, pal->win_bg, pal->card_border, 2, pal, 0.90);
     add_hit(mx, my, mw, mh, ACT_NONE, 0, 0);
 
@@ -4075,13 +4537,15 @@ static __attribute__((noinline)) void paint_onboarding_modal(VgaCtx hdc, int W, 
     }
     int total_h = 44 + 8 + th + 6 + sh + 16 + cards_tot + 8;
     int mh = 46 + total_h + 12;
-    if (mh > H - 24) mh = H - 24;
-    if (mh < 240) mh = H - 16;
-    int mx = (W - mw) / 2, my = (H - mh) / 2;
-    if (my < 12) my = 12;
+    int max_mh = (H - 60 > 180) ? (H - 60) : (H - 16);
+    if (mh > max_mh) mh = max_mh;
+    int mx = (W - mw) / 2;
+    int my = 48 + ((H - 60 > mh) ? ((H - 60 - mh) / 2) : 0);
+    if (my < 48 && H >= 240) my = 48;
 
     gdi_dim_backdrop(0, W, H, dark);
     add_hit(0, 0, W, H, g_identity_confirmed ? ACT_CLOSE_ONBOARDING : ACT_NONE, 0, 0);
+    rebind_window_control_hits(W);
     gdi_radiance_card(hdc, mx, my, mw, mh, 18, pal->win_bg, pal->card_border, 2, pal, 1.05);
     add_hit(mx, my, mw, mh, ACT_NONE, 0, 0);
 
@@ -4181,19 +4645,23 @@ static __attribute__((noinline)) void paint_onb_lang_popover(VgaCtx hdc, int W, 
    Unified Export Popover Menu, Toast Notifications & 1400x1540 PNG Report Card
    ------------------------------------------------------------------------- */
 static __attribute__((noinline)) void paint_export_popover(VgaCtx hdc, int W, int H, const ThemePal *pal, int li) {
-    int pw = 368, ph = 286;
+    int pw = (W - 24 < 368) ? (W - 24) : 368;
+    int ph = 286;
     int px = g_export_btn_x + g_export_btn_w - pw;
     if (px + pw > W - 12) px = W - pw - 12;
     if (px < 12) px = 12;
-    int py = 54;
+    int py = 46;
+    if (py + ph > H - 8) py = H - ph - 8;
+    if (py < 8) py = 8;
     int dark = (strcmp(g_theme, "dark") == 0);
 
     add_hit(0, 0, W, H, ACT_CLOSE_EXPORT_MENU, 0, 0);
+    rebind_window_control_hits(W);
     gdi_card_shadow(hdc, px, py, pw, ph, 14, dark);
     gdi_round_rect(hdc, px, py, pw, ph, 14, pal->card_bg, pal->card_border, 1);
     add_hit(px, py, pw, ph, ACT_NONE, 0, 0);
 
-    /* Context strip: active clip name + WAV Boost indicator */
+    /* Context strip: active clip name + clickable WAV Boost toggle pill */
     int sy = py + 10;
     const char *boost_s = vga_desk_str(li, g_auto_boost ? DS_BOOST_ON : DS_BOOST_OFF);
     int bw_pill = gdi_measure_text_w(hdc, boost_s, g_fnt_small) + 18;
@@ -4203,8 +4671,11 @@ static __attribute__((noinline)) void paint_export_popover(VgaCtx hdc, int W, in
     int live_exp = ((g_mode == MODE_LIVE && g_live_len >= 4410) || (g_play_n <= 0 && g_live_len >= 4410));
     const char *clip_lbl = live_exp ? vga_ui(li, U_LIVE_RECORD) : ((g_has_result && g_res.filename[0]) ? g_res.filename : vga_ui(li, U_LIVE_RECORD));
     gdi_draw_rect_w(hdc, px + 18, sy, pw - bw_pill - 36, 32, clip_lbl, g_fnt_small, pal->text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    int b_idx = add_hit(px + pw - bw_pill - 14, sy + 5, bw_pill, 22, ACT_SET_BOOST, 0, 0);
+    int b_hov = (b_idx >= 0 && g_hover_idx == b_idx);
     gdi_round_rect(hdc, px + pw - bw_pill - 14, sy + 5, bw_pill, 22, 18,
-                   g_auto_boost ? pal->green_bg : pal->sec_bg, g_auto_boost ? pal->green : pal->card_border, 1);
+                   b_hov ? pal->sec_hov : (g_auto_boost ? pal->green_bg : pal->sec_bg),
+                   g_auto_boost ? pal->green : pal->card_border, 1);
     gdi_draw_rect_w(hdc, px + pw - bw_pill - 14, sy + 5, bw_pill, 22, boost_s, g_fnt_small,
                    g_auto_boost ? pal->green : pal->muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
@@ -4413,7 +4884,10 @@ static __attribute__((noinline)) void paint_report_image(
     gdi_draw_f2m_gradient_bar(hdc, bar_x, bar_y, bar_w, bar_h, 8, pal);
     gdi_line(hdc, bar_x + bar_w / 2, bar_y - 2, bar_x + bar_w / 2, bar_y + bar_h + 2, pal->muted, 1);
     int nx = bar_x + (int)(vga_clamp((100.0 - g_res.female_pct) / 100.0, 0.005, 0.995) * bar_w);
-    gdi_round_rect(hdc, nx - 4, bar_y - 4, 8, bar_h + 8, 3, pal->needle, pal->needle, 0);
+    uint32_t rep_acc = (g_res.female_pct >= 58.0) ? pal->female : ((g_res.female_pct <= 42.0) ? pal->male : pal->iris_glow);
+    gdi_radial_glow(nx, bar_y + bar_h / 2, 22, rep_acc, 0.28);
+    gdi_round_rect(hdc, nx - 6, bar_y - 5, 12, bar_h + 10, 6, pal->card_bg, rep_acc, 2);
+    gdi_round_rect(hdc, nx - 2, bar_y - 1, 4, bar_h + 2, 2, pal->needle, pal->needle, 0);
     gdi_draw_rect_w(hdc, bar_x, bar_y + 22, bar_w / 3, 16, vga_ui(li, U_GAUGE_L), g_fnt_small, pal->female, DT_LEFT | DT_SINGLELINE);
     gdi_draw_rect_w(hdc, bar_x + bar_w / 3, bar_y + 22, bar_w / 3, 16, vga_ui(li, U_GAUGE_M), g_fnt_small, pal->muted, DT_CENTER | DT_SINGLELINE);
     gdi_draw_rect_w(hdc, bar_x + (2 * bar_w) / 3, bar_y + 22, bar_w / 3, 16, vga_ui(li, U_GAUGE_R), g_fnt_small, pal->male, DT_RIGHT | DT_SINGLELINE);
@@ -4488,6 +4962,364 @@ static __attribute__((noinline)) void paint_report_image(
     gdi_draw_rect_w(hdc, mx + 6, y, mw / 2, 22, vga_ui(li, U_RPT_FOOTER), g_fnt_small, pal->muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     gdi_draw_rect_w(hdc, mx + mw / 2, y, mw / 2 - 6, 22, dbadge, g_fnt_small, pal->muted, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
     g_painting_export = 0;
+}
+
+/* -------------------------------------------------------------------------
+   Zero-Stall High-Throughput PNG & WAV Encoders (Lookup-Table CRC32,
+   Adaptive Sub/Up Filtering, 64-bit Bitstream Fixed-Huffman LZ77, Heap Scratch)
+   ------------------------------------------------------------------------- */
+static const uint8_t VGA_REV8[256] = {
+    0x00,0x80,0x40,0xC0,0x20,0xA0,0x60,0xE0,0x10,0x90,0x50,0xD0,0x30,0xB0,0x70,0xF0,
+    0x08,0x88,0x48,0xC8,0x28,0xA8,0x68,0xE8,0x18,0x98,0x58,0xD8,0x38,0xB8,0x78,0xF8,
+    0x04,0x84,0x44,0xC4,0x24,0xA4,0x64,0xE4,0x14,0x94,0x54,0xD4,0x34,0xB4,0x74,0xF4,
+    0x0C,0x8C,0x4C,0xCC,0x2C,0xAC,0x6C,0xEC,0x1C,0x9C,0x5C,0xDC,0x3C,0xBC,0x7C,0xFC,
+    0x02,0x82,0x42,0xC2,0x22,0xA2,0x62,0xE2,0x12,0x92,0x52,0xD2,0x32,0xB2,0x72,0xF2,
+    0x0A,0x8A,0x4A,0xCA,0x2A,0xAA,0x6A,0xEA,0x1A,0x9A,0x5A,0xDA,0x3A,0xBA,0x7A,0xFA,
+    0x06,0x86,0x46,0xC6,0x26,0xA6,0x66,0xE6,0x16,0x96,0x56,0xD6,0x36,0xB6,0x76,0xF6,
+    0x0E,0x8E,0x4E,0xCE,0x2E,0xAE,0x6E,0xEE,0x1E,0x9E,0x5E,0xDE,0x3E,0xBE,0x7E,0xFE,
+    0x01,0x81,0x41,0xC1,0x21,0xA1,0x61,0xE1,0x11,0x91,0x51,0xD1,0x31,0xB1,0x71,0xF1,
+    0x09,0x89,0x49,0xC9,0x29,0xA9,0x69,0xE9,0x19,0x99,0x59,0xD9,0x39,0xB9,0x79,0xF9,
+    0x05,0x85,0x45,0xC5,0x25,0xA5,0x65,0xE5,0x15,0x95,0x55,0xD5,0x35,0xB5,0x75,0xF5,
+    0x0D,0x8D,0x4D,0xCD,0x2D,0xAD,0x6D,0xED,0x1D,0x9D,0x5D,0xDD,0x3D,0xBD,0x7D,0xFD,
+    0x03,0x83,0x43,0xC3,0x23,0xA3,0x63,0xE3,0x13,0x93,0x53,0xD3,0x33,0xB3,0x73,0xF3,
+    0x0B,0x8B,0x4B,0xCB,0x2B,0xAB,0x6B,0xEB,0x1B,0x9B,0x5B,0xDB,0x3B,0xBB,0x7B,0xFB,
+    0x07,0x87,0x47,0xC7,0x27,0xA7,0x67,0xE7,0x17,0x97,0x57,0xD7,0x37,0xB7,0x77,0xF7,
+    0x0F,0x8F,0x4F,0xCF,0x2F,0xAF,0x6F,0xEF,0x1F,0x9F,0x5F,0xDF,0x3F,0xBF,0x7F,0xFF
+};
+
+static const uint32_t VGA_PNG_CRC32[256] = {
+    0x00000000U,0x77073096U,0xEE0E612CU,0x990951BAU,0x076DC419U,0x706AF48FU,0xE963A535U,0x9E6495A3U,
+    0x0EDB8832U,0x79DCB8A4U,0xE0D5E91EU,0x97D2D988U,0x09B64C2BU,0x7EB17CBDU,0xE7B82D07U,0x90BF1D91U,
+    0x1DB71064U,0x6AB020F2U,0xF3B97148U,0x84BE41DEU,0x1ADAD47DU,0x6DDDE4EBU,0xF4D4B551U,0x83D385C7U,
+    0x136C9856U,0x646BA8C0U,0xFD62F97AU,0x8A65C9ECU,0x14015C4FU,0x63066CD9U,0xFA0F3D63U,0x8D080DF5U,
+    0x3B6E20C8U,0x4C69105EU,0xD56041E4U,0xA2677172U,0x3C03E4D1U,0x4B04D447U,0xD20D85FDU,0xA50AB56BU,
+    0x35B5A8FAU,0x42B2986CU,0xDBBBC9D6U,0xACBCF940U,0x32D86CE3U,0x45DF5C75U,0xDCD60DCFU,0xABD13D59U,
+    0x26D930ACU,0x51DE003AU,0xC8D75180U,0xBFD06116U,0x21B4F4B5U,0x56B3C423U,0xCFBA9599U,0xB8BDA50FU,
+    0x2802B89EU,0x5F058808U,0xC60CD9B2U,0xB10BE924U,0x2F6F7C87U,0x58684C11U,0xC1611DABU,0xB6662D3DU,
+    0x76DC4190U,0x01DB7106U,0x98D220BCU,0xEFD5102AU,0x71B18589U,0x06B6B51FU,0x9FBFE4A5U,0xE8B8D433U,
+    0x7807C9A2U,0x0F00F934U,0x9609A88EU,0xE10E9818U,0x7F6A0DBBU,0x086D3D2DU,0x91646C97U,0xE6635C01U,
+    0x6B6B51F4U,0x1C6C6162U,0x856530D8U,0xF262004EU,0x6C0695EDU,0x1B01A57BU,0x8208F4C1U,0xF50FC457U,
+    0x65B0D9C6U,0x12B7E950U,0x8BBEB8EAU,0xFCB9887CU,0x62DD1DDFU,0x15DA2D49U,0x8CD37CF3U,0xFBD44C65U,
+    0x4DB26158U,0x3AB551CEU,0xA3BC0074U,0xD4BB30E2U,0x4ADFA541U,0x3DD895D7U,0xA4D1C46DU,0xD3D6F4FBU,
+    0x4369E96AU,0x346ED9FCU,0xAD678846U,0xDA60B8D0U,0x44042D73U,0x33031DE5U,0xAA0A4C5FU,0xDD0D7CC9U,
+    0x5005713CU,0x270241AAU,0xBE0B1010U,0xC90C2086U,0x5768B525U,0x206F85B3U,0xB966D409U,0xCE61E49FU,
+    0x5EDEF90EU,0x29D9C998U,0xB0D09822U,0xC7D7A8B4U,0x59B33D17U,0x2EB40D81U,0xB7BD5C3BU,0xC0BA6CADU,
+    0xEDB88320U,0x9ABFB3B6U,0x03B6E20CU,0x74B1D29AU,0xEAD54739U,0x9DD277AFU,0x04DB2615U,0x73DC1683U,
+    0xE3630B12U,0x94643B84U,0x0D6D6A3EU,0x7A6A5AA8U,0xE40ECF0BU,0x9309FF9DU,0x0A00AE27U,0x7D079EB1U,
+    0xF00F9344U,0x8708A3D2U,0x1E01F268U,0x6906C2FEU,0xF762575DU,0x806567CBU,0x196C3671U,0x6E6B06E7U,
+    0xFED41B76U,0x89D32BE0U,0x10DA7A5AU,0x67DD4ACCU,0xF9B9DF6FU,0x8EBEEFF9U,0x17B7BE43U,0x60B08ED5U,
+    0xD6D6A3E8U,0xA1D1937EU,0x38D8C2C4U,0x4FDFF252U,0xD1BB67F1U,0xA6BC5767U,0x3FB506DDU,0x48B2364BU,
+    0xD80D2BDAU,0xAF0A1B4CU,0x36034AF6U,0x41047A60U,0xDF60EFC3U,0xA867DF55U,0x316E8EEFU,0x4669BE79U,
+    0xCB61B38CU,0xBC66831AU,0x256FD2A0U,0x5268E236U,0xCC0C7795U,0xBB0B4703U,0x220216B9U,0x5505262FU,
+    0xC5BA3BBEU,0xB2BD0B28U,0x2BB45A92U,0x5CB36A04U,0xC2D7FFA7U,0xB5D0CF31U,0x2CD99E8BU,0x5BDEAE1DU,
+    0x9B64C2B0U,0xEC63F226U,0x756AA39CU,0x026D930AU,0x9C0906A9U,0xEB0E363FU,0x72076785U,0x05005713U,
+    0x95BF4A82U,0xE2B87A14U,0x7BB12BAEU,0x0CB61B38U,0x92D28E9BU,0xE5D5BE0DU,0x7CDCEFB7U,0x0BDBDF21U,
+    0x86D3D2D4U,0xF1D4E242U,0x68DDB3F8U,0x1FDA836EU,0x81BE16CDU,0xF6B9265BU,0x6FB077E1U,0x18B74777U,
+    0x88085AE6U,0xFF0F6A70U,0x66063BCAU,0x11010B5CU,
+    0x8F659EFFU,0xF862AE69U,0x616BFFD3U,0x166CCF45U,
+    0xA00AE278U,0xD70DD2EEU,0x4E048354U,0x3903B3C2U,0xA7672661U,0xD06016F7U,0x4969474DU,0x3E6E77DBU,
+    0xAED16A4AU,0xD9D65ADCU,0x40DF0B66U,0x37D83BF0U,0xA9BCAE53U,0xDEBB9EC5U,0x47B2CF7FU,0x30B5FFE9U,
+    0xBDBDF21CU,0xCABAC28AU,0x53B39330U,0x24B4A3A6U,0xBAD03605U,0xCDD70693U,0x54DE5729U,0x23D967BFU,
+    0xB3667A2EU,0xC4614AB8U,0x5D681B02U,0x2A6F2B94U,0xB40BBE37U,0xC30C8EA1U,0x5A05DF1BU,0x2D02EF8DU
+};
+
+static inline uint32_t vga_fast_crc32(const uint8_t *data, size_t len) {
+    uint32_t c = 0xFFFFFFFFU;
+    for (size_t i = 0; i < len; ++i) {
+        c = VGA_PNG_CRC32[(c ^ data[i]) & 0xFFU] ^ (c >> 8);
+    }
+    return c ^ 0xFFFFFFFFU;
+}
+
+static inline uint32_t vga_fast_adler32(const uint8_t *data, size_t len) {
+    uint32_t a = 1U, b = 0U;
+    size_t i = 0;
+    while (i < len) {
+        size_t chunk = len - i;
+        if (chunk > 5552U) chunk = 5552U;
+        for (size_t k = 0; k < chunk; ++k) {
+            a += data[i + k];
+            b += a;
+        }
+        a %= 65521U;
+        b %= 65521U;
+        i += chunk;
+    }
+    return (b << 16) | a;
+}
+
+static inline uint32_t vga_rev_huff(uint32_t code, int nbits) {
+    uint32_t r16 = ((uint32_t)VGA_REV8[code & 0xFFU] << 8) | (uint32_t)VGA_REV8[(code >> 8) & 0xFFU];
+    return r16 >> (16 - nbits);
+}
+
+static inline void vga_put_be32(uint8_t *dst, uint32_t v) {
+    dst[0] = (uint8_t)((v >> 24) & 0xFFU);
+    dst[1] = (uint8_t)((v >> 16) & 0xFFU);
+    dst[2] = (uint8_t)((v >> 8) & 0xFFU);
+    dst[3] = (uint8_t)(v & 0xFFU);
+}
+
+static uint8_t *vga_fast_encode_png_bgra_mem(const uint32_t *bgra, int w, int h, size_t *out_len) {
+    *out_len = 0;
+    if (!bgra || w <= 0 || h <= 0) return NULL;
+
+    size_t row_bytes = (size_t)w * 3U;
+    size_t raw_len = (row_bytes + 1U) * (size_t)h;
+    uint8_t *raw = (uint8_t *)malloc(raw_len + 16U);
+    uint8_t *work = (uint8_t *)calloc(row_bytes * 3U, 1U);
+    int32_t *head = (int32_t *)malloc(32768U * sizeof(int32_t));
+    int32_t *chain = (int32_t *)malloc(32768U * sizeof(int32_t));
+    size_t out_cap = raw_len / 2U + 65536U;
+    uint8_t *out = (uint8_t *)malloc(out_cap);
+    if (!raw || !work || !head || !chain || !out) {
+        free(raw); free(work); free(head); free(chain); free(out);
+        return NULL;
+    }
+
+    /* 1. Adaptive Sub/Up row filtering (zero-initialized prev_row in work[0..row_bytes-1]) */
+    uint8_t *prev = work;
+    uint8_t *cur  = work + row_bytes;
+    uint8_t *sub  = work + row_bytes * 2U;
+    for (int y = 0; y < h; ++y) {
+        const uint32_t *src = bgra + (size_t)y * (size_t)w;
+        for (int x = 0; x < w; ++x) {
+            uint32_t p = src[x];
+            size_t o = (size_t)x * 3U;
+            cur[o + 0] = (uint8_t)((p >> 16) & 0xFFU);
+            cur[o + 1] = (uint8_t)((p >> 8) & 0xFFU);
+            cur[o + 2] = (uint8_t)(p & 0xFFU);
+        }
+        uint32_t sum_sub = 0U, sum_up = 0U;
+        for (size_t i = 0; i < row_bytes; ++i) {
+            uint8_t left = (i >= 3U) ? cur[i - 3U] : 0U;
+            uint8_t ds = (uint8_t)(cur[i] - left);
+            uint8_t du = (uint8_t)(cur[i] - prev[i]);
+            sub[i] = ds;
+            sum_sub += (ds < 128U) ? ds : (uint32_t)(256U - ds);
+            sum_up  += (du < 128U) ? du : (uint32_t)(256U - du);
+        }
+        uint8_t *dst = raw + (size_t)y * (row_bytes + 1U);
+        if (sum_up <= sum_sub) {
+            dst[0] = 2U; /* Up */
+            for (size_t i = 0; i < row_bytes; ++i) dst[1U + i] = (uint8_t)(cur[i] - prev[i]);
+        } else {
+            dst[0] = 1U; /* Sub */
+            memcpy(dst + 1U, sub, row_bytes);
+        }
+        memcpy(prev, cur, row_bytes);
+    }
+    memset(raw + raw_len, 0, 16U);
+
+    /* 2. PNG Signature + IHDR + IDAT Header */
+    static const uint8_t png_sig[8] = {137, 80, 78, 71, 13, 10, 26, 10};
+    memcpy(out, png_sig, 8);
+    size_t pos = 8U;
+
+    vga_put_be32(out + pos, 13U);
+    memcpy(out + pos + 4U, "IHDR", 4U);
+    vga_put_be32(out + pos + 8U, (uint32_t)w);
+    vga_put_be32(out + pos + 12U, (uint32_t)h);
+    out[pos + 16U] = 8U; out[pos + 17U] = 2U; /* 8-bit RGB truecolor */
+    out[pos + 18U] = 0U; out[pos + 19U] = 0U; out[pos + 20U] = 0U;
+    vga_put_be32(out + pos + 21U, vga_fast_crc32(out + pos + 4U, 17U));
+    pos += 25U;
+
+    size_t idat_len_off = pos;
+    pos += 4U;
+    memcpy(out + pos, "IDAT", 4U);
+    pos += 4U;
+    size_t z_start = pos;
+    out[pos++] = 0x78U;
+    out[pos++] = 0x5EU; /* zlib CMF/FLG fast compression */
+
+    /* 3. Fast 64-bit Bitstream Fixed-Huffman LZ77 Deflate */
+    static const uint16_t lbase[29] = {
+        3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258
+    };
+    static const uint8_t lext[29] = {
+        0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0
+    };
+    static const uint16_t dbase[30] = {
+        1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,
+        1025,1537,2049,3073,4097,6145,8193,12289,16385,24577
+    };
+    static const uint8_t dext[30] = {
+        0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13
+    };
+
+    for (int i = 0; i < 32768; ++i) head[i] = -1;
+    uint64_t bitbuf = 3ULL; /* BFINAL=1 (bit 0), BTYPE=01 fixed Huffman (bits 1..2) */
+    int bitcnt = 3;
+
+    #define VGA_FLUSH_BITS() do { \
+        if (pos + 64U > out_cap) { \
+            size_t nc = out_cap * 2U; \
+            uint8_t *nb = (uint8_t *)realloc(out, nc); \
+            if (!nb) { free(raw); free(work); free(head); free(chain); free(out); return NULL; } \
+            out = nb; out_cap = nc; \
+        } \
+        while (bitcnt >= 8) { \
+            out[pos++] = (uint8_t)(bitbuf & 0xFFU); \
+            bitbuf >>= 8; \
+            bitcnt -= 8; \
+        } \
+    } while (0)
+
+    size_t ip = 0;
+    while (ip < raw_len) {
+        int best_len = 0, best_dist = 0;
+        if (ip + 3U <= raw_len) {
+            uint32_t h3 = ((((uint32_t)raw[ip] << 16) | ((uint32_t)raw[ip + 1U] << 8) | raw[ip + 2U]) * 2654435761U) >> 17;
+            int32_t cand = head[h3];
+            head[h3] = (int32_t)ip;
+            chain[ip & 32767U] = cand;
+
+            int max_l = (raw_len - ip < 258U) ? (int)(raw_len - ip) : 258;
+            int steps = 0;
+            while (cand >= 0 && (ip - (size_t)cand) <= 32768U && best_len < max_l && steps < 12) {
+                if (raw[(size_t)cand + (size_t)best_len] == raw[ip + (size_t)best_len] &&
+                    raw[(size_t)cand] == raw[ip] && raw[(size_t)cand + 1U] == raw[ip + 1U] && raw[(size_t)cand + 2U] == raw[ip + 2U]) {
+                    int ml = 3;
+                    while (ml + 8 <= max_l) {
+                        uint64_t a8, b8;
+                        memcpy(&a8, raw + (size_t)cand + (size_t)ml, 8U);
+                        memcpy(&b8, raw + ip + (size_t)ml, 8U);
+                        if (a8 != b8) break;
+                        ml += 8;
+                    }
+                    while (ml < max_l && raw[(size_t)cand + (size_t)ml] == raw[ip + (size_t)ml]) ml++;
+                    if (ml > best_len) {
+                        best_len = ml;
+                        best_dist = (int)(ip - (size_t)cand);
+                        if (ml >= 64 || ml >= max_l) break;
+                    }
+                }
+                int32_t prev_c = chain[(size_t)cand & 32767U];
+                if (prev_c >= cand) break;
+                cand = prev_c;
+                steps++;
+            }
+        }
+
+        if (best_len >= 4) {
+            int li_c = 28;
+            for (int k = 0; k < 28; ++k) {
+                if (best_len >= lbase[k] && best_len < lbase[k + 1]) { li_c = k; break; }
+            }
+            int sym = 257 + li_c;
+            uint32_t hc = (sym <= 279) ? vga_rev_huff((uint32_t)(sym - 256), 7) : vga_rev_huff((uint32_t)(0xC0 + (sym - 280)), 8);
+            int hb = (sym <= 279) ? 7 : 8;
+            bitbuf |= ((uint64_t)hc << bitcnt); bitcnt += hb;
+            int leb = lext[li_c];
+            if (leb > 0) {
+                bitbuf |= ((uint64_t)(uint32_t)(best_len - lbase[li_c]) << bitcnt);
+                bitcnt += leb;
+            }
+
+            int di_c = 29;
+            for (int k = 0; k < 29; ++k) {
+                if (best_dist >= dbase[k] && best_dist < dbase[k + 1]) { di_c = k; break; }
+            }
+            uint32_t dc = (uint32_t)(VGA_REV8[di_c] >> 3);
+            bitbuf |= ((uint64_t)dc << bitcnt); bitcnt += 5;
+            int deb = dext[di_c];
+            if (deb > 0) {
+                bitbuf |= ((uint64_t)(uint32_t)(best_dist - dbase[di_c]) << bitcnt);
+                bitcnt += deb;
+            }
+            VGA_FLUSH_BITS();
+
+            /* Insert a sparse anchor for matched span to keep compression high at near-zero cost */
+            if (best_len <= 16) {
+                for (int s = 1; s < best_len; ++s) {
+                    size_t p2 = ip + (size_t)s;
+                    if (p2 + 3U <= raw_len) {
+                        uint32_t h2 = ((((uint32_t)raw[p2] << 16) | ((uint32_t)raw[p2 + 1U] << 8) | raw[p2 + 2U]) * 2654435761U) >> 17;
+                        chain[p2 & 32767U] = head[h2];
+                        head[h2] = (int32_t)p2;
+                    }
+                }
+            } else {
+                size_t p2 = ip + (size_t)(best_len - 2);
+                if (p2 + 3U <= raw_len) {
+                    uint32_t h2 = ((((uint32_t)raw[p2] << 16) | ((uint32_t)raw[p2 + 1U] << 8) | raw[p2 + 2U]) * 2654435761U) >> 17;
+                    chain[p2 & 32767U] = head[h2];
+                    head[h2] = (int32_t)p2;
+                }
+            }
+            ip += (size_t)best_len;
+        } else {
+            uint8_t lit = raw[ip];
+            if (lit <= 143U) {
+                bitbuf |= ((uint64_t)VGA_REV8[0x30U + lit] << bitcnt);
+                bitcnt += 8;
+            } else {
+                uint32_t hc = vga_rev_huff(0x190U + (uint32_t)(lit - 144U), 9);
+                bitbuf |= ((uint64_t)hc << bitcnt);
+                bitcnt += 9;
+            }
+            if (bitcnt >= 32) VGA_FLUSH_BITS();
+            ip++;
+        }
+    }
+
+    /* End-of-block symbol 256 (7 zero bits) + byte-align + Adler32 + IDAT CRC + IEND */
+    bitcnt += 7;
+    if (bitcnt & 7) bitcnt += (8 - (bitcnt & 7));
+    VGA_FLUSH_BITS();
+    #undef VGA_FLUSH_BITS
+
+    if (pos + 32U > out_cap) {
+        uint8_t *nb = (uint8_t *)realloc(out, pos + 64U);
+        if (!nb) { free(raw); free(work); free(head); free(chain); free(out); return NULL; }
+        out = nb; out_cap = pos + 64U;
+    }
+    vga_put_be32(out + pos, vga_fast_adler32(raw, raw_len));
+    pos += 4U;
+
+    size_t idat_payload_len = pos - z_start;
+    vga_put_be32(out + idat_len_off, (uint32_t)idat_payload_len);
+    vga_put_be32(out + pos, vga_fast_crc32(out + idat_len_off + 4U, 4U + idat_payload_len));
+    pos += 4U;
+
+    vga_put_be32(out + pos, 0U);
+    memcpy(out + pos + 4U, "IEND", 4U);
+    vga_put_be32(out + pos + 8U, 0xAE426082U); /* Precomputed CRC32("IEND") */
+    pos += 12U;
+
+    free(raw); free(work); free(head); free(chain);
+    *out_len = pos;
+    return out;
+}
+
+static uint8_t *vga_fast_encode_wav_pcm16_mem(const int16_t *pcm, int n_samples, int sr, size_t *out_len) {
+    *out_len = 0;
+    if (!pcm || n_samples <= 0 || sr <= 0) return NULL;
+    uint32_t data_sz = (uint32_t)n_samples * 2U;
+    uint32_t riff_sz = 36U + data_sz;
+    uint8_t *buf = (uint8_t *)malloc(44U + (size_t)data_sz);
+    if (!buf) return NULL;
+
+    uint32_t sr_u = (uint32_t)sr;
+    uint32_t byte_rate = sr_u * 2U;
+    uint16_t one16 = 1U, two16 = 2U, sixteen16 = 16U;
+    uint32_t fmt_sz = 16U;
+    memcpy(buf + 0,  "RIFF", 4);
+    memcpy(buf + 4,  &riff_sz, 4);
+    memcpy(buf + 8,  "WAVEfmt ", 8);
+    memcpy(buf + 16, &fmt_sz, 4);
+    memcpy(buf + 20, &one16, 2);
+    memcpy(buf + 22, &one16, 2);
+    memcpy(buf + 24, &sr_u, 4);
+    memcpy(buf + 28, &byte_rate, 4);
+    memcpy(buf + 32, &two16, 2);
+    memcpy(buf + 34, &sixteen16, 2);
+    memcpy(buf + 36, "data", 4);
+    memcpy(buf + 40, &data_sz, 4);
+    memcpy(buf + 44, pcm, (size_t)data_sz);
+    *out_len = 44U + (size_t)data_sz;
+    return buf;
 }
 
 #endif
