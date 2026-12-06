@@ -1,44 +1,258 @@
-# Voice Gender & Acoustic Analyzer — Linux Source (`v1.3.0`)
+<div align="center">
 
-> **Platform Branches:** `main` holds the **Linux** edition, [`windows`](../../tree/windows) holds the **Windows** edition, and [`android`](../../tree/android) holds the **Android** edition. Prebuilt binaries are distributed via GitHub Releases rather than tracked in source branches.
+<img src="docs/screenshots/app-icon-256.png" alt="Voice Gender & Acoustic Analyzer Icon" width="96" height="96">
 
-Standalone C/X11 source workspace for the native Linux x86_64 desktop application. Drag this folder directly into **Visual Studio Code** (or another IDE/editor) to browse, edit, build, run, and debug.
+# Voice Gender & Acoustic Analyzer
 
-## Folder Structure
+**Studio-grade, 100% offline 5-pillar psychoacoustic voice resonance, pitch, vowel clarity & privacy-gated coaching suite — engineered in pure native C for Linux, Windows, and Android.**
+
+[![Release v1.3.0](https://img.shields.io/badge/Release-v1.3.0-7c5cff?style=flat-square)](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.3.0)
+![100% Offline · Zero Telemetry](https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_Zero_Telemetry-10b981?style=flat-square)
+![Linux · Windows · Android](https://img.shields.io/badge/Platforms-Linux_%C2%B7_Windows_%C2%B7_Android-3b82f6?style=flat-square)
+![10 Languages](https://img.shields.io/badge/Localization-10_Languages-f59e0b?style=flat-square)
+![Native C / Win32 / JNI](https://img.shields.io/badge/Engine-Native_C_%2F_Win32_%2F_JNI-ec4899?style=flat-square)
+
+[**Download Binaries**](#platform-branches-and-direct-downloads) · [**5-Pillar Engine**](#5-pillar-psychoacoustic-dsp-architecture) · [**Screenshots**](#visual-feature-tour) · [**CLI & Shortcuts**](#keyboard-shortcuts-and-cli-automation) · [**Build from Source**](#build-from-source)
+
+</div>
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-desktop-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero-desktop-light.png">
+  <img alt="Voice Gender & Acoustic Analyzer Studio" src="docs/screenshots/hero-desktop-dark.png" width="100%">
+</picture>
+
+> [!TIP]
+> **Adaptive Theme Preview:** The hero showcase above automatically switches between **Studio Dark** and **Studio Light** modes to match your GitHub appearance settings. Every computation happens **100% locally on your device** — zero cloud uploads, zero accounts, zero telemetry.
+
+---
+
+## Platform Branches and Direct Downloads
+
+Each target platform lives on its own self-contained, zero-bloat source branch sharing the exact same verified **5-Pillar Psychoacoustic C Engine (`v1.3.0`)**. Grab a standalone prebuilt binary below or switch branches to inspect platform-specific build toolchains:
+
+| Platform | Source Branch | Direct `v1.3.0` Binary Download | Size | Runtime & System Requirements |
+| :--- | :--- | :--- | :--- | :--- |
+| **Linux (`x86_64`)** | [**`main`** *(Current)*](https://github.com/N3K0CH1/voice-gender-analyzer/tree/main) | [**`VoiceGenderAnalyzer-linux-x86_64`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.3.0/VoiceGenderAnalyzer-linux-x86_64) | `828 KB` | Any `x86_64` distro (`<= GLIBC 2.14`); X11 or Wayland; PulseAudio, PipeWire, or ALSA loaded via `dlopen` |
+| **Windows (`x86_64`)** | [**`windows`**](https://github.com/N3K0CH1/voice-gender-analyzer/tree/windows) | [**`VoiceGenderAnalyzer-windows-x86_64.exe`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.3.0/VoiceGenderAnalyzer-windows-x86_64.exe) | `782 KB` | Windows 10 / 11 (`x64`); standalone ASLR PE32+ executable (`0` external runtime DLLs) |
+| **Android (`Universal`)** | [**`android`**](https://github.com/N3K0CH1/voice-gender-analyzer/tree/android) | [**`VoiceGenderAnalyzer-android-universal.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.3.0/VoiceGenderAnalyzer-android-universal.apk) | `2.21 MB` | Android 7.0 – 15+ (`API 24–35`); `arm64-v8a`, `armeabi-v7a`, `x86_64`; `16 KB` page-aligned; GrapheneOS-ready (`0` internet permissions) |
+
+**Quick Start on Linux (`x86_64`):**
+
+```bash
+curl -fLO https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.3.0/VoiceGenderAnalyzer-linux-x86_64
+chmod +x VoiceGenderAnalyzer-linux-x86_64
+./VoiceGenderAnalyzer-linux-x86_64
+```
+
+Full SHA-256 checksums and release notes are published on the [**GitHub Release `v1.3.0` Page**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.3.0) and in [`CHANGELOG.md`](CHANGELOG.md).
+
+---
+
+## Visual Feature Tour
+
+### Desktop Analytics, Coaching & Live Microphone Studio
+
+Explore five dedicated studio views: **Overview & 5-Corner Voice Profile Radar**, **Privacy-Gated Voice Coaching Roadmap**, **Interactive Pitch & Trend Timeline** (with paused playhead scrubbing and full-chart `t` / `Hz (Note)` hover inspection), **Resonance & Vowel Clarity Map** (`/i/ – /a/ – /u/` `F1`/`F2` scatter + `VTL`), and **Real-Time Live Microphone Studio** with guided reading passages.
+
+<p align="center">
+  <img src="docs/screenshots/desktop-analytics-grid.png" alt="Desktop Coaching, Pitch Timeline, Vowel Clarity Map, and Live Studio" width="100%">
+</p>
+
+<details>
+<summary><strong>Android Mobile Studio (Dark &amp; Light Material Views)</strong> — click to expand</summary>
+<br>
+
+Native Java + C99 JNI mobile studio featuring adaptive `2x2` metric grids, Dark & Light themes, touch-scrubbable Pitch & Resonance charts, SAF file analysis without storage permissions, and zero network access:
+
+<p align="center">
+  <img src="docs/screenshots/android-showcase.png" alt="Android Dark and Light Studio Showcase" width="100%">
+</p>
+
+See the [`android` branch](https://github.com/N3K0CH1/voice-gender-analyzer/tree/android) for full mobile documentation and APK build scripts.
+</details>
+
+<details>
+<summary><strong>1-Click High-Resolution Studio Report Card (<code>1400x1540</code> PNG Export)</strong> — click to expand</summary>
+<br>
+
+Export self-contained visual report cards (`1400x1540` PNG), normalized `44.1 kHz` WAV recordings, formatted Markdown tables (`.md`), or complete structured metrics (`.json`) in milliseconds on a background thread:
+
+<p align="center">
+  <img src="docs/screenshots/report-card-preview.png" alt="Exported 1400x1540 PNG Studio Report Card" width="72%">
+</p>
+</details>
+
+---
+
+## 5-Pillar Psychoacoustic DSP Architecture
+
+Unlike simplistic pitch-only meters that misclassify bright baritones or warm contraltos, **Voice Gender & Acoustic Analyzer** models human voice perception across **five orthogonal acoustic dimensions**, dynamically weighted by signal-to-noise ratio (`SNR`), modal voiced frame count, and effective audio bandwidth:
+
+```mermaid
+flowchart LR
+    A["Audio Input (WAV / MP3 / FLAC / OGG / Live Mic)"] --> B["Blackman-Sinc Resampler & 70 Hz HP Conditioning"]
+    B --> C["Adaptive Room Noise Gate (0.70x / 1.00x / 1.45x)"]
+    C --> P1["Pillar 1: Pitch F0 (38% Weight) - YIN + Subharmonic Guard"]
+    C --> P2["Pillar 2: Vocal Tract / VTL (24% Weight) - LPC Formants F3 & F4"]
+    C --> P3["Pillar 3: Vowel Brightness (14% Weight) - Open F1 & Front F2"]
+    C --> P4["Pillar 4: Vocal Softness (12% Weight) - Goertzel H1-H2 & HNR"]
+    C --> P5["Pillar 5: Sibilant Sharpness (12% Weight) - Spectral CoG"]
+    P1 --> F["SNR & Bandwidth-Calibrated Psychoacoustic Fusion"]
+    P2 --> F
+    P3 --> F
+    P4 --> F
+    P5 --> F
+    F --> O["5-Corner Radar + Privacy-Gated Coaching + PNG / WAV / MD / JSON"]
+```
+
+### Acoustic Pillars & Perceptual Weights
+
+| Pillar | Base Weight | Primary Acoustic Metrics | DSP Method & Perceptual Role |
+| :--- | :---: | :--- | :--- |
+| **1. Pitch (`F0`)** | **38%** | Median `F0` (`Hz` & note), `P10`–`P90` range, `F0` SD (`st`), Jitter, Shimmer | `CMNDF` YIN pitch tracker with `>156 Hz` strong-`H2` subharmonic doubling guard and octave despiker (`160 Hz` / `140 Hz` perceptual pivots). |
+| **2. Vocal Tract Resonance (`VTL`)** | **24%** | `F3` median, `F4` median, estimated `VTL` (`cm`) | Pre-emphasized Burg / LPC root-solving of upper vocal tract resonances (`2685 Hz` `F3` & `3750 Hz` `F4` pivots) governing perceived vocal size and timbre brightness. |
+| **3. Vowel Brightness (`F1` / `F2`)** | **14%** | Open-vowel `F1` median, `F2` `P75` advancement | Tracks jaw/pharyngeal openness (`F1`) and forward tongue carriage (`F2`) across `/i/`, `/a/`, and `/u/` vowel clusters. |
+| **4. Vocal Softness (`H1-H2` & `HNR`)** | **12%** | Glottal spectral tilt `H1-H2` (`dB`), `HNR` (`dB`), Vocal Fry `%` | Pre-windowed Goertzel harmonic amplitude differential (`H1` vs. `H2`) paired with Harmonics-to-Noise Ratio to distinguish light/soft vs. pressed/dense phonation. |
+| **5. Sibilant Sharpness (`CoG`)** | **12%** | Fricative spectral Center of Gravity (`Hz`) | High-frequency energy centroid across `/s/` and `/ʃ/` segments (auto-engaged when effective signal bandwidth `>= 9.2 kHz`, centered at `6500 Hz`). |
+
+### Adaptive Room Noise Gate, Privacy-Gated Coaching & 10 Languages
+
+- **Multi-Format & High-Sample-Rate Input**: Decodes WAV (`8/16/24/32-bit` PCM, `32/64-bit` float, A-law, mu-law, `WAVEFORMATEXTENSIBLE`), MP3, FLAC, and OGG Vorbis across `4 kHz – 384 kHz` (`1–32` channels).
+- **3 Room Noise-Gate Profiles**:
+  - `Quiet Room (0.70x)` — High sensitivity for studio booths and soft-spoken practice.
+  - `Normal Room (1.00x, Recommended)` — Filters light ambient hum while preserving natural phrase endings.
+  - `Noisy Room (1.45x)` — Suppresses PC fans, air conditioning, and room rumble.
+- **Privacy-Gated Coaching (`Female` · `Male` · `Nonbinary`)**: Directional exercises and target ranges remain hidden until you explicitly choose a Voice Goal during startup onboarding (and can be switched anytime in 1 click from the transport or live studio bar). Choose between **Beginner**, **Combined**, and **Expert** explanation depths.
+- **10 Built-In Languages**: Instant runtime switching across English (`en`), Deutsch (`de`), Español (`es`), Français (`fr`), Italiano (`it`), Português (`pt`), Nederlands (`nl`), Polski (`pl`), Русский (`ru`), and 日本語 (`ja`).
+
+---
+
+## Keyboard Shortcuts and CLI Automation
+
+### Desktop Keyboard Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Ctrl+O` | Open audio file (`WAV`, `MP3`, `FLAC`, `OGG`) — drag-and-drop onto the window is also supported |
+| `Ctrl+R` or `Ctrl+L` | Switch to **Live Microphone Studio** |
+| `Space` | Play / Pause loaded audio (in Results view) or Start / Stop recording (in Live Studio) |
+| `Left` / `Right` | Scrub playhead `-2s` / `+2s` (`Ctrl+Left` / `Ctrl+Right` for `-5s` / `+5s`), while playing or paused |
+| `1` – `5` | Jump directly between analysis tabs (**Overview**, **Coaching**, **Pitch**, **Resonance**, **Details**) |
+| `Ctrl+E` | Open the 1-click **Export** menu (`PNG` Report Card, `WAV` Audio, `Markdown`, `JSON`) |
+| `Ctrl+C` | Copy formatted Markdown analysis report directly to the system clipboard |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Step HiDPI interface scale (`100%`, `115%`, `125%`, `150%`, `175%`) or reset to `100%` |
+| `PageUp` / `PageDown` / `Home` / `End` | Scroll active studio view or open modal dialog |
+| `F1` or `?` / `Esc` | Open **Help & Quick Guide** / Close active modal, toast, or Live view |
+
+### Headless CLI & JSON Pipeline (`--cli` / `--json`)
+
+Run batch acoustic analysis in scripts, CI pipelines, or terminal workflows without opening a GUI window:
+
+```bash
+# Formatted Markdown report localized in German with Female coaching drills
+./VoiceGenderAnalyzer-linux-x86_64 --cli sample.wav --lang de --identity female --expl combined
+
+# Machine-readable JSON metrics with Noisy Room gate (1.45x) + frame arrays
+./VoiceGenderAnalyzer-linux-x86_64 --json sample.mp3 --noise-gate 1.45 --identity nonbinary --arrays > metrics.json
+```
+
+| CLI Option | Values / Description |
+| :--- | :--- |
+| `--cli <audio_file>` | Analyze audio headlessly and print a localized Markdown report to `stdout` |
+| `--json <audio_file>` | Analyze audio headlessly and print structured JSON metrics to `stdout` |
+| `--arrays` | Include per-frame contour arrays (`f0`, `rms`, vowel scatter coordinates) in `--json` output |
+| `--lang <code>` | `en`, `de`, `es`, `fr`, `it`, `pt`, `nl`, `pl`, `ru`, `ja` |
+| `--expl <mode>` | `beginner` *(default)*, `combined`, `expert` |
+| `--identity <goal>` | Opt-in coaching goal: `female`, `male`, or `nonbinary` (omitted = neutral acoustic report only) |
+| `--noise-gate <mult>` | `0.70` *(quiet room)*, `1.00` *(normal room)*, `1.45` *(noisy room)* |
+| `--scale <pct>` | Initial desktop UI scale: `100`, `115`, `125`, `150`, `175` |
+| `--wayland` | Prefer pure native Wayland (`wl_shm` + `xdg-shell`) backend over X11 |
+| `--version`, `--help` | Print version / CLI usage summary and exit |
+
+<details>
+<summary><strong>Sample <code>--json</code> Output Structure</strong> — click to expand</summary>
+
+```json
+{
+  "metadata": {
+    "filename": "studio_sample.mp3",
+    "format_name": "mp3",
+    "total_duration_s": 13.48,
+    "orig_sample_rate": 44100,
+    "snr_db": 55.3,
+    "effective_bandwidth_hz": 13000
+  },
+  "verdict_code": "v_likely_f",
+  "verdict": "LIKELY FEMALE",
+  "confidence_label": "Moderate Confidence",
+  "female_pct": 83.7,
+  "male_pct": 16.3,
+  "f0_median": 222.2,
+  "f0_note": "A3",
+  "f0_p10": 196.0,
+  "f0_p90": 262.0,
+  "jitter_local_pct": 1.20
+}
+```
+</details>
+
+---
+
+## Build from Source
+
+The `main` branch is a self-contained **Linux C/X11/Wayland** workspace with zero external `-dev` header dependencies. X11 (`libX11.so.6`), Wayland (`libwayland-client.so.0`), PulseAudio (`libpulse-simple.so.0`), and ALSA (`libasound.so.2`) are resolved dynamically at runtime via `dlopen`, while [`src/platform/linux_compat.h`](src/platform/linux_compat.h) pins math and startup symbol versions to `<= GLIBC_2.14` (`GLIBC_2.2.5` baseline).
+
+### Repository Layout (`main`)
 
 ```text
-source_linux/
-├── .vscode/                  # VS Code IntelliSense, build/clean tasks, and GDB launch config
+.
+├── .vscode/                      # VS Code IntelliSense, build/clean tasks & GDB launch config
+├── docs/screenshots/             # Adaptive Dark/Light studio screenshots & app icon
 ├── scripts/
-│   └── build.sh              # Portable GLIBC <= 2.17 native build & ELF symbol audit script
+│   └── build.sh                  # Portable GLIBC <= 2.14 native build & ELF symbol audit
 ├── src/
-│   ├── core/                 # Shared DSP, decoders wrapper, i18n, coaching, export, and UI engine
-│   ├── platform/             # Native X11/PulseAudio/ALSA entry point & GLIBC symver compat layer
-│   └── third_party/          # Vendored MP3 (minimp3), FLAC (dr_flac), OGG/Vorbis (stb_vorbis)
-├── Makefile                  # `make`, `make run`, `make clean`
+│   ├── core/                     # Shared 5-pillar C engine (vga_dsp.h, vga_decoders.h, vga_coaching.h, vga_i18n.h, vga_export.h, vga_ui_core.h)
+│   ├── platform/                 # Native X11 / Wayland / PulseAudio / ALSA entry point (linux_main.c & linux_compat.h)
+│   └── third_party/              # Vendored decoders: MP3 (minimp3), FLAC (dr_flac), OGG Vorbis (stb_vorbis)
+├── CHANGELOG.md                  # Release history (v1.2.0 – v1.3.0)
+├── Makefile                      # `make`, `make run`, `make clean`
 └── README.md
 ```
 
-## Requirements
+### Prerequisites & Compilation
 
-- **Compiler & binutils:** `gcc`, `binutils` (`readelf`), `file`, `bash`, `make` (optional)
-- **No dev header packages required:** X11 (`libX11.so.6`), PulseAudio (`libpulse-simple.so.0`), and ALSA (`libasound.so.2`) are loaded dynamically at runtime via `dlopen`.
+- **Tools required**: `gcc`, `binutils` (`readelf`), `file`, `bash`, and optional `make`.
+- **Header packages required**: **None** (standard C library headers only).
 
-## Building & Running
-
-### Command Line
 ```bash
-make            # builds build/VoiceGenderAnalyzer-linux-x86_64
-make run        # builds and launches the GUI app
-make clean      # removes build/
+git clone -b main https://github.com/N3K0CH1/voice-gender-analyzer.git
+cd voice-gender-analyzer
+
+make            # Compiles and ELF-audits build/VoiceGenderAnalyzer-linux-x86_64
+make run        # Builds and launches the desktop studio GUI
+make clean      # Removes build/
 ```
-Or invoke the build script directly:
+
+Or run [`scripts/build.sh`](scripts/build.sh) directly:
+
 ```bash
 bash scripts/build.sh
 ./build/VoiceGenderAnalyzer-linux-x86_64 --version
 ```
 
-### Visual Studio Code
-1. Open or drag `source_linux/` into VS Code.
-2. Accept the recommended C/C++ extension (`ms-vscode.cpptools`) if prompted.
-3. Press `Ctrl+Shift+B` to run **Build Linux Binary**, or `F5` to build and launch under GDB.
+### Visual Studio Code Workflow
+
+1. Open the repository folder in **Visual Studio Code**.
+2. Accept the recommended `ms-vscode.cpptools` extension if prompted.
+3. Press `Ctrl+Shift+B` to run **Build Linux Binary**, or press `F5` to build and debug under `gdb`.
+
+---
+
+## Credits & Copyright
+
+- **Author & DSP / UI Engineering**: **N3K0CH1**
+- **Vendored Single-File Audio Decoders**: `dr_flac` (David Reid), `minimp3` (lieff), and `stb_vorbis` (Sean Barrett).
+- **Copyright**: Copyright (C) 2026 N3K0CH1. All rights reserved.
