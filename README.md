@@ -7,6 +7,7 @@
 **Studio-grade, 100% offline 5-pillar psychoacoustic voice resonance, pitch, vowel clarity & privacy-gated coaching suite — engineered in pure native C for Linux, Windows, and Android.**
 
 [![Release v1.3.0](https://img.shields.io/badge/Release-v1.3.0-7c5cff?style=flat-square)](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.3.0)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 ![100% Offline · Zero Telemetry](https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_Zero_Telemetry-10b981?style=flat-square)
 ![Linux · Windows · Android](https://img.shields.io/badge/Platforms-Linux_%C2%B7_Windows_%C2%B7_Android-3b82f6?style=flat-square)
 ![10 Languages](https://img.shields.io/badge/Localization-10_Languages-f59e0b?style=flat-square)
@@ -251,8 +252,11 @@ bash scripts/build.sh
 
 ---
 
-## Credits & Copyright
+## License & Attribution
 
-- **Author & DSP / UI Engineering**: **N3K0CH1**
-- **Vendored Single-File Audio Decoders**: `dr_flac` (David Reid), `minimp3` (lieff), and `stb_vorbis` (Sean Barrett).
-- **Copyright**: Copyright (C) 2026 N3K0CH1. All rights reserved.
+- **License**: Licensed under the **GNU General Public License v3.0 (`GPL-3.0`)** — see [`LICENSE`](LICENSE).
+- **Copyright & Author Attribution**: `Copyright (C) 2026 N3K0CH1` (original 5-pillar psychoacoustic DSP engine, architecture, and native studio UI by **N3K0CH1**) — see [`NOTICE`](NOTICE).
+- **Additional Terms (GNU GPL v3.0 Section 5(d) & Section 7(b)/(c))**: Pursuant to Section 7 of GNU GPL v3.0 (detailed in [`NOTICE`](NOTICE)):
+  - **Section 7(b) — Preservation of Attribution**: All copies, redistributions, and modified or derivative works (in source or binary form, and within interactive user interfaces such as Help/About dialogs per Section 5(d)) must conspicuously preserve `Copyright (C) 2026 N3K0CH1` and attribution to `N3K0CH1` as the original author.
+  - **Section 7(c) — Marking of Modified Versions**: The origin of this software must not be misrepresented, and any modified versions must be clearly and conspicuously marked as modified versions distinct from official releases by `N3K0CH1`.
+- **Third-Party Permissive / Public-Domain Decoders**: Includes single-file audio decoders `minimp3` by lieff (`CC0 1.0`), `dr_flac` by David Reid (`Public Domain` / `MIT-0`), and `stb_vorbis` by Sean Barrett (`MIT` / `Public Domain`).

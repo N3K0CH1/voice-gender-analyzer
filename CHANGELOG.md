@@ -52,4 +52,4 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux (`mai
 
 ---
 
-Copyright (C) 2026 N3K0CH1. All rights reserved.
+Copyright (C) 2026 N3K0CH1 — Licensed under the [**GNU General Public License v3.0**](LICENSE) (see [`NOTICE`](NOTICE)).
