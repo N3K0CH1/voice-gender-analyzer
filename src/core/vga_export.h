@@ -376,7 +376,7 @@ static uint8_t *vga_encode_png_bgra_mem(
 
     uint32_t adler = vga_adler32(raw, raw_len);
     free(raw); free(head); free(prev);
-    if (bw.oom || !vga_bw_ensure(&bw, 4U)) {
+    if (bw.oom || bw.len > 0x7FFFFFFFU - 64U || !vga_bw_ensure(&bw, 4U)) {
         free(bw.data);
         return NULL;
     }

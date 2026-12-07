@@ -134,7 +134,7 @@ static double vga_decode_ulaw_byte(uint8_t u_val) {
 /* Blackman-windowed sinc anti-aliased resampler using precomputed 2048-subdivision LUT */
 static double *vga_resample_sinc_f64(const double *in_f64, const float *in_f32, int n_in, int sr_in, int sr_out, int *out_n) {
     if (out_n) *out_n = 0;
-    if ((!in_f64 && !in_f32) || n_in <= 0 || sr_in <= 0 || sr_out <= 0) {
+    if ((!in_f64 && !in_f32) || n_in <= 0 || n_in > 40000000 || sr_in <= 0 || sr_out <= 0) {
         return NULL;
     }
     if (sr_in == sr_out) {
@@ -288,16 +288,11 @@ static int vga_try_decode_wav(
             data_ptr = buf + pos;
             data_len = avail;
         }
-        size_t adv = (size_t)ch_sz + (size_t)(ch_sz & 1u);
-        if (adv > len - pos) {
-            if ((size_t)ch_sz <= len - pos) {
-                pos += (size_t)ch_sz;
-            } else {
-                break;
-            }
-        } else {
-            pos += adv;
-        }
+        size_t rem = len - pos;
+        if ((uint64_t)ch_sz >= (uint64_t)rem) break;
+        size_t adv = (size_t)ch_sz + ((ch_sz & 1u) ? 1u : 0u);
+        if (adv > rem) break;
+        pos += adv;
     }
 
     int fmt_ok = (audio_fmt == 1 || audio_fmt == 3 || audio_fmt == 6 || audio_fmt == 7);
@@ -398,7 +393,7 @@ static size_t vga_skip_id3v2_all(const uint8_t *buf, size_t len) {
     size_t off = 0;
     for (int tags = 0; tags < 8 && off + 10 <= len; ++tags) {
         size_t s = vga_skip_id3v2(buf + off, len - off);
-        if (!s || off + s >= len) break;
+        if (!s || s >= len - off) break;
         off += s;
     }
     return off;
@@ -707,6 +702,8 @@ static int vga_try_decode_ogg(
 static int vga_cmp_double_asc(const void *a, const void *b) {
     double da = *(const double *)a;
     double db = *(const double *)b;
+    int na = isnan(da), nb = isnan(db);
+    if (na || nb) return na - nb;
     return (da > db) - (da < db);
 }
 
@@ -847,8 +844,8 @@ static int vga_prepare_audio_from_pcm(
                 frm[f] = sqrt(ss / (double)step);
             }
             qsort(frm, (size_t)n_frm, sizeof(double), vga_cmp_double_asc);
-            double p90 = frm[(int)(0.90 * (double)n_frm)];
-            double p05 = frm[(int)(0.05 * (double)n_frm)];
+            double p90 = frm[(int)(0.90 * (double)(n_frm - 1))];
+            double p05 = frm[(int)(0.05 * (double)(n_frm - 1))];
             if (p90 < 1e-6) p90 = 1e-6;
             if (p05 < 1e-6) p05 = 1e-6;
             snr_db = 20.0 * log10(p90 / p05);

@@ -4,6 +4,24 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux (`mai
 
 ---
 
+## [v1.4.0](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.4.0) — 2026-12-07
+
+### 16-Language Global Localization & Instant Header Switcher
+- **6 New Full-Stack Languages (`16` Total)**: Added complete native translations for Simplified Chinese (`zh` — 中文), Korean (`ko` — 한국어), Turkish (`tr` — Türkçe), Ukrainian (`uk` — Українська), Swedish (`sv` — Svenska), and Indonesian (`id` — Bahasa Indonesia) alongside `en`, `de`, `es`, `fr`, `it`, `pt`, `nl`, `pl`, `ru`, and `ja` across UI chrome, 5-pillar cards, directional coaching roadmaps, report card exports, and headless CLI output.
+- **1-Click `🌐` Top-Bar Language Pill & Locale Aliasing**: Switch UI and coaching language immediately from Onboarding or the main Studio header (`4x4` / `8x2` desktop grids and native Android popup menu) with CJK/Hangul/Cyrillic system font discovery and automatic BCP-47 locale prefix mapping (`zh-CN`, `zh-TW`, `pt-BR`, `in-ID`, `uk-UA`, etc.).
+
+### Multi-Take Session Biofeedback & Live Studio Signal Metering
+- **In-Session Multi-Take Progress Comparison**: Retains up to 5 analyzed takes in memory per session (`Take N/M ▾` switcher plus `[` / `]` keyboard shortcuts on desktop) with goal-aware progress delta chips (`Δ %`, `Δ F0 Hz`, `Δ VTL cm`) and a shaded reference ghost marker on the main voice spectrum gauge.
+- **Real-Time Microphone Level Meter & Voice Goal Target Zone**: Added a 24-segment desktop dBFS LED meter and 22 fps Android VU bar (`Too Quiet`, `Optimal`, `Clipping` peak hold) paired with a shaded Voice Goal target pitch band (`Female 175–255 Hz`, `Male 85–150 Hz`, `Nonbinary 135–195 Hz`) and live target-lock readout on the scrolling `F0` timeline.
+- **Streamlined Studio Layout & Decluttered Mobile Charts**: Replaced verbose Overview coaching callouts with a compact 1-line coaching CTA, moved Android `Open` and `Record` controls into compact top-bar icon pills on **Pitch & Trend**, **Resonance**, and **Details** (~`56 dp` of reclaimed vertical chart space), and added subtle glassmorphic top-edge specular card highlights.
+
+### Psychoacoustic DSP Accuracy & Safety Hardening
+- **Adaptive `/s/` vs. `/ʃ/` Sibilant Separation**: Upgraded fricative spectral Center of Gravity (`CoG`) analysis with 1D 2-means centroid clustering when broad sibilant spread is detected, isolating crisp alveolar `/s/` energy from postalveolar `/ʃ/` ("sh") words in mixed reading passages.
+- **High-`F0` Formant & End-of-Phrase Fry Resilience**: Added glottal source-pole and harmonic-split `F1` guards in Burg/LPC band assignment for high-pitched voices (`F0 >= 220 Hz`), and decoupled trailing end-of-phrase creaky vocal fry from modal sentence-floor (`P10`) pitch coaching.
+- **Decoder & Comparator Hardening**: Fortified 32-bit RIFF/WAV chunk boundary arithmetic against integer wraparound and hardened internal percentile sorting comparators for strict `NaN`-safe ordering across `GLIBC <= 2.14` ELF, freestanding MS-ABI PE32+ (`< 1.5 KB` stack frames, `0` `chkstk`), and `16 KB` page-aligned 3-ABI Android NDK builds.
+
+---
+
 ## [v1.3.0](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.3.0) — 2026-12-07
 
 ### 5-Pillar DSP Engine & Audio Decoders

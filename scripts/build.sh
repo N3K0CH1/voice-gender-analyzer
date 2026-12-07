@@ -36,6 +36,7 @@ gcc -shared -fPIC -Wl,-soname,libpthread.so.0 -Wl,--version-script="${STUBDIR}/p
 
 gcc -std=gnu11 -O2 -no-pie -s \
     -Wall -Wextra -Wno-unused-function -Wno-unused-parameter \
+    -Wframe-larger-than=2048 -Werror=frame-larger-than=2048 \
     -DVGA_LINUX_SYMVERS \
     -I"${ROOT_DIR}/src/core" \
     -I"${ROOT_DIR}/src/platform" \

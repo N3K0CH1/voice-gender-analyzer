@@ -110,6 +110,13 @@ static void vga_yin_pitch_track(
                     continue;
                 }
                 while (tau + 1 <= tau_max && cmndf[tau + 1] < cmndf[tau]) tau++;
+                /* Guard against high-formant (F3/F4) side-ripples on the shoulder of the fundamental valley:
+                   check within +22% lag (same pitch period, well below 1.5x/2x subharmonics) for the true valley floor. */
+                int valley_lim = tau + (tau / 5) + 3;
+                if (valley_lim > tau_max) valley_lim = tau_max;
+                for (int k = tau + 1; k <= valley_lim; ++k) {
+                    if (cmndf[k] < cmndf[tau]) tau = k;
+                }
                 tau_est = tau;
                 break;
             }
@@ -416,32 +423,104 @@ static int vga_extract_pole_formants(const double *coeffs, int order, int sr, do
     return cnt;
 }
 
-static void vga_assign_band_formants(
+static double vga_lpc_inv_gain_sq(const double *coeffs, int order, int sr, double freq) {
+    if (!coeffs || order <= 0 || sr <= 0) return 1.0;
+    double w = 2.0 * M_PI * freq / (double)sr;
+    double re = coeffs[0], im = 0.0;
+    for (int k = 1; k <= order; ++k) {
+        re += coeffs[k] * cos(w * (double)k);
+        im -= coeffs[k] * sin(w * (double)k);
+    }
+    double d = re * re + im * im;
+    return (d > 1e-18 && isfinite(d)) ? d : 1e-18;
+}
+
+static void vga_assign_band_formants_ex(
+    const double *c_ref, int order_ref, int sr_ref,
     const double *p10, int n10, const double *p12, int n12, double f0_hint,
     double *out_f1, double *out_f2, double *out_f3, double *out_f4
 ) {
     const double *poles = (n10 >= 3) ? p10 : p12;
     int np = (n10 >= 3) ? n10 : n12;
+    int has_cref = (c_ref != NULL && order_ref > 0 && sr_ref > 0 && ((n10 >= 3) || sr_ref >= 14000));
     double f1 = -1.0, f2 = -1.0, f3 = -1.0, f4 = -1.0;
     double f1_lo = 220.0;
     if (f0_hint > 0.0 && 0.90 * f0_hint > f1_lo) {
         f1_lo = 0.90 * f0_hint;
         if (f1_lo > 340.0) f1_lo = 340.0;
     }
-    if (np > 0) {
-        for (int i = 0; i < np; ++i) {
-            if (poles[i] >= f1_lo && poles[i] <= 1100.0) { f1 = poles[i]; break; }
+
+    int start_idx = 0;
+    /* Guard 1a: Reject spurious H1 glottal / voice-bar pole on soft or high-F0 voices.
+       When poles[0] hugs H1 (<= 1.33*F0 and <= 375 Hz) and poles[1] lies in F1 range [420..1080 Hz],
+       skip poles[0] if poles[1..] forms a complete F1-F2-F3 formant sequence (either poles[2] sits in
+       mid F2 [1050..2580 Hz], or in open back vowels where F1/F2 merge, LPC gain at poles[1] is prominent). */
+    if (np >= 3 && f0_hint >= 160.0 && poles[0] <= 1.33 * f0_hint && poles[0] <= 375.0 &&
+        poles[1] >= 420.0 && poles[1] <= 1080.0) {
+        int has_mid_f2 = (poles[2] > poles[1] + 200.0 && poles[2] >= 1050.0 && poles[2] <= 2580.0);
+        int strong_open_f1 = 0;
+        if (!has_mid_f2 && has_cref && poles[1] >= 560.0 && poles[2] >= 2200.0) {
+            double d0 = vga_lpc_inv_gain_sq(c_ref, order_ref, sr_ref, poles[0]);
+            double d1 = vga_lpc_inv_gain_sq(c_ref, order_ref, sr_ref, poles[1]);
+            if ((d0 / d1) >= 0.35) strong_open_f1 = 1;
         }
+        if (has_mid_f2 || strong_open_f1) {
+            start_idx = 1;
+        }
+    }
+    /* Guard 1b: On high-F0 voices (>= 220 Hz, e.g. 260-310 Hz), LPC can place a broad sub-formant
+       glottal/H1-H2 source pole below 500 Hz (<= 1.75*F0) ahead of the full open-vowel formant triad
+       poles[1..3] = [F1: 620..1080, F2: 1150..2650, F3: 2500..3680]. Skip poles[0] while keeping
+       genuine close back /u/ ([~360, ~900, ~2850]) and mid /e/ ([~460, ~2100, ~2900]) untouched. */
+    if (start_idx == 0 && np >= 4 && f0_hint >= 220.0 &&
+        poles[0] <= 1.75 * f0_hint && poles[0] < 500.0 &&
+        poles[1] >= 620.0 && poles[1] <= 1080.0 &&
+        poles[2] > poles[1] + 220.0 && poles[2] >= 1150.0 && poles[2] <= 2650.0 &&
+        poles[3] > poles[2] + 220.0 && poles[3] >= 2500.0 && poles[3] <= 3680.0) {
+        start_idx = 1;
+    }
+
+    if (np > start_idx) {
+        int f1_idx = -1;
+        for (int i = start_idx; i < np; ++i) {
+            if (poles[i] >= f1_lo && poles[i] <= 1100.0) { f1 = poles[i]; f1_idx = i; break; }
+        }
+        /* Guard 2: At high F0 (>= 220 Hz), merge harmonic-split F1 poles (2*F0 and 3*F0 straddling open F1)
+           when both sit in F1 territory and a full F2+F3 structure still follows above them. */
+        int f2_start = (f1_idx >= 0) ? (f1_idx + 1) : start_idx;
+        int has_f2_f3_above = (f1_idx >= 0 && f1_idx + 3 < np &&
+                               poles[f1_idx + 2] >= 1350.0 && poles[f1_idx + 2] <= 2650.0 &&
+                               poles[f1_idx + 3] > poles[f1_idx + 2] + 220.0 &&
+                               poles[f1_idx + 3] >= 2500.0 && poles[f1_idx + 3] <= 3680.0);
+        if (f1_idx >= 0 && f0_hint >= 220.0 && f1_idx + 2 < np &&
+            (fabs(f1 - 2.0 * f0_hint) <= 0.18 * f0_hint ||
+             (has_f2_f3_above && f1 >= 1.55 * f0_hint && f1 <= 2.35 * f0_hint)) &&
+            poles[f1_idx + 1] >= 620.0 && poles[f1_idx + 1] <= 1020.0 &&
+            (poles[f1_idx + 1] - f1) <= 1.25 * f0_hint &&
+            poles[f1_idx + 2] >= 1200.0 && poles[f1_idx + 2] <= 2650.0) {
+            double w_a = 1.0, w_b = 1.0;
+            if (has_cref) {
+                w_a = 1.0 / sqrt(vga_lpc_inv_gain_sq(c_ref, order_ref, sr_ref, f1));
+                w_b = 1.0 / sqrt(vga_lpc_inv_gain_sq(c_ref, order_ref, sr_ref, poles[f1_idx + 1]));
+            }
+            f1 = (w_a * f1 + w_b * poles[f1_idx + 1]) / (w_a + w_b);
+            f2_start = f1_idx + 2;
+        } else if (f1 > 0.0 && f0_hint >= 215.0 && f1 < 1.12 * f0_hint && f1 < 320.0) {
+            /* De-bias close-vowel F1 (/i/, /u/) when pulled downward onto H1 */
+            double floor_close = 0.5 * f1 + 0.5 * fmin(335.0, 1.28 * f0_hint);
+            if (floor_close > f1) f1 = floor_close;
+        }
+
         double f1b = (f1 > 0.0) ? f1 : 0.0;
-        for (int i = 0; i < np; ++i) {
+        for (int i = f2_start; i < np; ++i) {
             if (poles[i] > f1b + 150.0 && poles[i] >= 700.0 && poles[i] <= 3100.0) { f2 = poles[i]; break; }
         }
         double f2b = (f2 > 0.0) ? f2 : ((f1 > 0.0) ? f1 : 0.0);
-        for (int i = 0; i < np; ++i) {
+        for (int i = f2_start; i < np; ++i) {
             if (poles[i] > f2b + 200.0 && poles[i] >= 1900.0 && poles[i] <= 3650.0) { f3 = poles[i]; break; }
         }
         double f3b = (f3 > 0.0) ? f3 : ((f2 > 0.0) ? f2 : 0.0);
-        for (int i = 0; i < np; ++i) {
+        for (int i = f2_start; i < np; ++i) {
             if (poles[i] > f3b + 250.0 && poles[i] >= 3150.0 && poles[i] <= 4750.0) { f4 = poles[i]; break; }
         }
     }
@@ -462,6 +541,13 @@ static void vga_assign_band_formants(
         else if (f4 > 3650.0 && nearest > 0.0 && best_dist < 420.0 && nearest > f4) f4 = nearest;
     }
     *out_f1 = f1; *out_f2 = f2; *out_f3 = f3; *out_f4 = f4;
+}
+
+static void vga_assign_band_formants(
+    const double *p10, int n10, const double *p12, int n12, double f0_hint,
+    double *out_f1, double *out_f2, double *out_f3, double *out_f4
+) {
+    vga_assign_band_formants_ex(NULL, 0, 0, p10, n10, p12, n12, f0_hint, out_f1, out_f2, out_f3, out_f4);
 }
 
 static double vga_h1_h2_formant_corr_db(double f0, double f1, double f2) {
@@ -1347,18 +1433,68 @@ static int vga_analyze_audio(
     double prelim_med = vga_median_copy(tmp_v, n_voiced);
     free(tmp_v);
 
-    int n_modal = 0, n_fry = 0;
-    for (int k = 0; k < n_voiced; ++k) {
+    /* Vocal Fry & End-of-Phrase Creak Separation:
+       Separates both sub-90 Hz pulse fry and brief/aperiodic/fading phrase-end period-doubled creak
+       (90..138 Hz >7.5 st below conversational median), while preserving sustained clean modal chest
+       register segments so intentional bimodal speech (Ashman's D) stays intact. */
+    for (int k = 0; k < n_voiced; ++k) is_modal[voiced_idx[k]] = 1;
+    for (int k = 0; k < n_voiced; ) {
         int idx = voiced_idx[k];
         double f0 = f0_corr[idx];
         double ap = ap_raw[idx];
         double st_below = 12.0 * log2((prelim_med > 1e-6 ? prelim_med : 1e-6) / (f0 > 1e-6 ? f0 : 1e-6));
         if (f0 < 90.0 && (st_below > 6.5 || (f0 < 78.0 && ap > 0.12))) {
-            n_fry++;
+            is_modal[idx] = 0;
+            k++;
+        } else if (prelim_med >= 155.0 && f0 < 138.0 && st_below > 7.5) {
+            int j = k;
+            double ap_sum = 0.0, hnr_sum = 0.0, rms_sum = 0.0;
+            while (j < n_voiced) {
+                int jdx = voiced_idx[j];
+                if (j > k && jdx - voiced_idx[j - 1] > 3) break;
+                double jf0 = f0_corr[jdx];
+                double jst = 12.0 * log2(prelim_med / (jf0 > 1e-6 ? jf0 : 1e-6));
+                if (!(jf0 < 138.0 && jst > 7.5)) break;
+                ap_sum += ap_raw[jdx];
+                hnr_sum += hnr_raw[jdx];
+                rms_sum += rms_raw[jdx];
+                j++;
+            }
+            int run_len = j - k;
+            double mean_ap = ap_sum / (double)run_len;
+            double mean_hnr = hnr_sum / (double)run_len;
+            double mean_rms = rms_sum / (double)run_len;
+            int sustained_clean_chest = (run_len > 24 && mean_ap < 0.080 && mean_hnr >= 10.5 && mean_rms >= 0.32 * p95_rms);
+            if (!sustained_clean_chest) {
+                for (int m = k; m < j; ++m) is_modal[voiced_idx[m]] = 0;
+            }
+            k = j;
         } else {
-            modal_idx[n_modal++] = idx;
-            is_modal[idx] = 1;
+            k++;
         }
+    }
+    /* Absorb immediate 1-2 frame phrase-tail glissando frames directly adjacent to detected fry */
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int k = 0; k < n_voiced; ++k) {
+            int idx = voiced_idx[k];
+            if (!is_modal[idx]) continue;
+            int adj_fry = 0;
+            if (k > 0 && !is_modal[voiced_idx[k - 1]] && (idx - voiced_idx[k - 1]) <= 3) adj_fry = 1;
+            if (k + 1 < n_voiced && !is_modal[voiced_idx[k + 1]] && (voiced_idx[k + 1] - idx) <= 3) adj_fry = 1;
+            if (adj_fry) {
+                double f0 = f0_corr[idx];
+                double st_below = 12.0 * log2((prelim_med > 1e-6 ? prelim_med : 1e-6) / (f0 > 1e-6 ? f0 : 1e-6));
+                if (st_below > 5.0 && (rms_raw[idx] < 0.32 * p95_rms || ap_raw[idx] > 0.095 || hnr_raw[idx] < 9.0)) {
+                    is_modal[idx] = 0;
+                }
+            }
+        }
+    }
+    int n_modal = 0, n_fry = 0;
+    for (int k = 0; k < n_voiced; ++k) {
+        int idx = voiced_idx[k];
+        if (is_modal[idx]) modal_idx[n_modal++] = idx;
+        else n_fry++;
     }
     double vocal_fry_pct = 100.0 * (double)n_fry / (double)n_voiced;
     int min_modal = (int)(0.25 * (double)n_voiced);
@@ -1557,9 +1693,8 @@ static int vga_analyze_audio(
         if (s10 && s12 && c10 && c12 && v10 && v12 && f1_v && f2_v && f3_v && f4_v && vtl_v && df_v) {
             for (int p = 0; p < n_clean; ++p) {
                 int fidx = v_idx40[clean_pos[p]];
-                double t = (double)fidx * 0.010;
-                s10[p] = (int)(t * 10000.0);
-                s12[p] = (int)(t * 12000.0);
+                s10[p] = fidx * 100;
+                s12[p] = fidx * 120;
             }
             vga_lpc_autocorr_batch(x10_w, a->n10, s10, n_clean, 250, 12, 0.97, c10, v10);
             vga_lpc_autocorr_batch(x12_w, a->n12, s12, n_clean, 300, 14, 0.97, c12, v12);
@@ -1574,7 +1709,10 @@ static int vga_analyze_audio(
                 int np10 = v10[p] ? vga_extract_pole_formants(c10 + p * 13, 12, 10000, max_p10, p10) : 0;
                 int np12 = v12[p] ? vga_extract_pole_formants(c12 + p * 15, 14, 12000, max_p12, p12) : 0;
                 double f1, f2, f3, f4;
-                vga_assign_band_formants(p10, np10, p12, np12, f0_corr[fidx], &f1, &f2, &f3, &f4);
+                vga_assign_band_formants_ex(
+                    v10[p] ? (c10 + p * 13) : NULL, 12, 10000,
+                    p10, np10, p12, np12, f0_corr[fidx], &f1, &f2, &f3, &f4
+                );
                 ff_f1[fidx] = f1; ff_f2[fidx] = f2; ff_f3[fidx] = f3;
                 ff_f4[fidx] = (out->effective_bandwidth_hz >= 5000) ? f4 : -1.0;
                 if (f1 > 0.0 && f2 > 0.0) {
@@ -1879,7 +2017,7 @@ static int vga_analyze_audio(
                 double hi_ratio = e_hi / e_tot;
 
                 if (best_sib24 < hf_bg_gate) continue;
-                if (peak_hz < 4100.0 || best_sib24 < 1.05 * mean_sh) continue; /* Exclude postalveolar [sh] */
+                if (peak_hz < 4200.0 || best_sib24 < 1.10 * mean_sh) continue; /* Exclude low postalveolar [sh] */
 
                 int pass_unvoiced = (!is_voiced[idx] && hi_ratio >= 0.56 && best_sib24 >= 1.80 * mean_lf);
                 int pass_coartic = (peak_hz >= 4700.0 && hi_ratio >= 0.60 &&
@@ -1891,13 +2029,19 @@ static int vga_analyze_audio(
                 }
             }
 
-            /* Require >= 2 consecutive 10ms frames (>= 27.4ms span) to reject isolated single-frame transients */
+            /* Require >= 2 consecutive 10ms frames (>= 27.4ms span) to reject isolated single-frame transients,
+               and trim vowel-transition edge dips on longer (>= 5 frame) sibilant clusters. */
             for (int i = 0; i < n_frames; ) {
                 if (!sib_flag[i]) { ++i; continue; }
                 int j = i;
                 while (j < n_frames && sib_flag[j]) ++j;
                 if (j - i >= 2) {
-                    for (int k = i; k < j; ++k) {
+                    int ks = i, ke = j;
+                    if (j - i >= 5) {
+                        if (cand_c[ks] + 700.0 < cand_c[ks + 1]) ks++;
+                        if (ke - ks >= 4 && cand_c[ke - 1] + 700.0 < cand_c[ke - 2]) ke--;
+                    }
+                    for (int k = ks; k < ke; ++k) {
                         sib_c[nsib] = cand_c[k];
                         sib_p[nsib] = cand_p[k];
                         nsib++;
@@ -1906,21 +2050,52 @@ static int vga_analyze_audio(
                 i = j;
             }
 
-            /* If pure alveolar /s/ frames (peak >= 4800 Hz) exist alongside lower borderline fricatives, focus on alveolar /s/ */
-            int n_alv = 0;
-            for (int i = 0; i < nsib; ++i) {
-                if (sib_p[i] >= 4800.0) n_alv++;
-            }
-            if (n_alv >= 4 && n_alv < nsib) {
-                int w = 0;
-                for (int i = 0; i < nsib; ++i) {
-                    if (sib_p[i] >= 4700.0) {
-                        sib_c[w] = sib_c[i];
-                        sib_p[w] = sib_p[i];
-                        w++;
+            /* Adaptive 1D 2-means bimodal /s/ vs /sh/ separation:
+               In mixed speech (e.g. "Sixteen shiny seashells sat softly..."), palato-alveolar /sh/ (~4.2-5.5 kHz)
+               sits ~1.5-3.0 kHz below the speaker's alveolar /s/ (~6.2-9.0 kHz), whereas a speaker with only
+               low-CoG male /s/ (~5.0-6.2 kHz) has a unimodal sibilant distribution. When a distinct higher
+               alveolar /s/ mode exists alongside a lower (<6.4 kHz) /sh/ cluster, isolate the /s/ mode. */
+            if (nsib >= 6) {
+                double *cs = (double *)malloc((size_t)nsib * sizeof(double));
+                if (cs) {
+                    memcpy(cs, sib_c, (size_t)nsib * sizeof(double));
+                    qsort(cs, (size_t)nsib, sizeof(double), vga_cmp_double_asc);
+                    double mu_lo = vga_percentile_sorted(cs, nsib, 0.25);
+                    int hi_idx = nsib - 4;
+                    int p85_idx = (int)(0.85 * (double)(nsib - 1));
+                    if (p85_idx < hi_idx) hi_idx = p85_idx;
+                    if (hi_idx < 0) hi_idx = 0;
+                    double mu_hi = cs[hi_idx];
+                    free(cs);
+                    if (mu_hi - mu_lo >= 900.0) {
+                        int n_lo = 0, n_hi = 0;
+                        for (int it = 0; it < 12; ++it) {
+                            double split = 0.5 * (mu_lo + mu_hi);
+                            double slo = 0.0, shi = 0.0;
+                            n_lo = 0; n_hi = 0;
+                            for (int i = 0; i < nsib; ++i) {
+                                if (sib_c[i] < split) { slo += sib_c[i]; n_lo++; }
+                                else { shi += sib_c[i]; n_hi++; }
+                            }
+                            if (n_lo == 0 || n_hi == 0) break;
+                            mu_lo = slo / (double)n_lo;
+                            mu_hi = shi / (double)n_hi;
+                        }
+                        if (n_lo >= 2 && n_hi >= 4 && n_hi * 7 >= nsib &&
+                            mu_lo < 6400.0 && (mu_hi - mu_lo) >= 1050.0) {
+                            double cut = 0.5 * (mu_lo + mu_hi);
+                            int w = 0;
+                            for (int i = 0; i < nsib; ++i) {
+                                if (sib_c[i] >= cut) {
+                                    sib_c[w] = sib_c[i];
+                                    sib_p[w] = sib_p[i];
+                                    w++;
+                                }
+                            }
+                            nsib = w;
+                        }
                     }
                 }
-                nsib = w;
             }
 
             out->sibilant_frames = nsib;
@@ -2180,8 +2355,8 @@ static void vga_eval_live_buffer(
     double eth_n = 1.85 * live_noise_rms * ng_mult;
     if (eth_n > eth) eth = eth_n;
 
-    double *vf0 = (double *)malloc(500 * sizeof(double));
-    int *vidx = (int *)malloc(500 * sizeof(int));
+    double *vf0 = (double *)malloc((size_t)(nf > 0 ? nf : 1) * sizeof(double));
+    int *vidx = (int *)malloc((size_t)(nf > 0 ? nf : 1) * sizeof(int));
     uint8_t *lv_flag = (uint8_t *)calloc((size_t)nf, 1);
     if (!vf0 || !vidx || !lv_flag) {
         free(vf0); free(vidx); free(lv_flag); free(x); free(f0); free(ap); free(hnr); free(rms); free(zcr);
@@ -2205,7 +2380,7 @@ static void vga_eval_live_buffer(
         }
     }
     int nv = 0;
-    for (int i = 0; i < nf && nv < 500; ++i) {
+    for (int i = 0; i < nf; ++i) {
         if (lv_flag[i]) {
             vf0[nv] = f0[i];
             vidx[nv] = i;
@@ -2326,23 +2501,30 @@ static void vga_eval_live_buffer(
         }
         free(cand_s); free(cand_f0);
 
+        double pre_med = vga_median_copy(vf0, nv);
+
         int c1 = 0, c2 = 0, c3 = 0, c4 = 0, cvtl = 0;
         int has_hh = 0;
         double hh_med = 0.0;
         if (n_cl > 0) {
             vga_dft_harmonics_batch(x, win_n, 16000, lw->clean_s, lw->clean_f0s, n_cl, 640, NULL, lw->h05, lw->h1, lw->h2, lw->h3, lw->a3);
-            double *coeffs = (double *)malloc((size_t)n_cl * 17 * sizeof(double));
+            int lpc_ord = (sr < 12000) ? 12 : ((pre_med >= 215.0) ? 14 : 16);
+            int lpc_stride = lpc_ord + 1;
+            double *coeffs = (double *)malloc((size_t)n_cl * (size_t)lpc_stride * sizeof(double));
             for (int p = 0; p < 32; ++p) { lw->p_f1[p] = -1.0; lw->p_f2[p] = -1.0; }
             if (coeffs) {
                 double max_pole = 0.94 * 0.5 * (double)sr;
                 if (max_pole > 4700.0) max_pole = 4700.0;
-                vga_lpc_autocorr_batch(x, win_n, lw->clean_s, n_cl, 400, 16, 0.97, coeffs, lw->val);
+                vga_lpc_autocorr_batch(x, win_n, lw->clean_s, n_cl, 400, lpc_ord, 0.97, coeffs, lw->val);
                 for (int p = 0; p < n_cl; ++p) {
                     if (!lw->val[p]) continue;
                     double poles[16];
-                    int np = vga_extract_pole_formants(coeffs + p * 17, 16, 16000, max_pole, poles);
+                    int np = vga_extract_pole_formants(coeffs + p * lpc_stride, lpc_ord, 16000, max_pole, poles);
                     double fa, fb, fc, fd;
-                    vga_assign_band_formants(poles, np, poles, np, lw->clean_f0s[p], &fa, &fb, &fc, &fd);
+                    vga_assign_band_formants_ex(
+                        coeffs + p * lpc_stride, lpc_ord, 16000,
+                        poles, np, poles, np, lw->clean_f0s[p], &fa, &fb, &fc, &fd
+                    );
                     lw->p_f1[p] = fa;
                     lw->p_f2[p] = fb;
                     if (fa > 0.0) lw->f1a[c1++] = fa;
@@ -2369,14 +2551,17 @@ static void vga_eval_live_buffer(
         }
         if (raw_cur_f0 > 0.0) out->cur_f0 = round(raw_cur_f0 * 10.0) / 10.0;
 
-        /* Filter live vocal fry similarly to offline before computing F0 median/P10 */
-        double pre_med = vga_median_copy(vf0, nv);
+        /* Filter live vocal fry & phrase-end creak similarly to offline before computing F0 median/P10 */
         double *modal_live = (double *)malloc((size_t)nv * sizeof(double));
         int nm_live = 0;
         if (modal_live) {
             for (int k = 0; k < nv; ++k) {
+                int idx = vidx[k];
                 double st_b = 12.0 * log2((pre_med > 1e-6 ? pre_med : 1e-6) / (vf0[k] > 1e-6 ? vf0[k] : 1e-6));
-                if (!(vf0[k] < 90.0 && st_b > 6.5)) modal_live[nm_live++] = vf0[k];
+                int is_fry_lv = (vf0[k] < 90.0 && (st_b > 6.5 || (vf0[k] < 78.0 && ap[idx] > 0.12))) ||
+                                (pre_med >= 155.0 && vf0[k] < 138.0 && st_b > 7.5 &&
+                                 (ap[idx] > 0.085 || hnr[idx] < 10.0 || rms[idx] < 0.32 * live_p95));
+                if (!is_fry_lv) modal_live[nm_live++] = vf0[k];
             }
             if (nm_live < 4) {
                 memcpy(modal_live, vf0, (size_t)nv * sizeof(double));

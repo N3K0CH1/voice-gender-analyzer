@@ -58,7 +58,8 @@ static int vga_build_coaching(
     int is_nb = (strcmp(identity, "nonbinary") == 0);
     if (!is_f && !is_m && !is_nb) return 0;
 
-    int de = (lang && strcmp(lang, "de") == 0);
+    int li = vga_lang_idx(lang);
+    int de = (li == 1);
     char f0_note[16], p10_note[16];
     vga_hz_to_note(r->f0_median, f0_note, sizeof(f0_note));
     vga_hz_to_note(r->f0_p10, p10_note, sizeof(p10_note));
@@ -66,7 +67,7 @@ static int vga_build_coaching(
     VgaCoachItem *raw = (VgaCoachItem *)calloc(6, sizeof(VgaCoachItem));
     if (!raw) return 0;
     int n = 0;
-    int f_pitch_high = 0, f_fry_only = 0, m_fry_only = 0;
+    int f_pitch_high = 0, f_floor_only = 0, f_fry_only = 0, m_fry_only = 0;
     int nb_pitch_dir = 0, nb_vtl_dir = 0, nb_vw_dir = 0, nb_gl_dir = 0, nb_sib_dir = 0, nb_pros_dir = 0;
 
     if (is_f) {
@@ -97,7 +98,9 @@ static int vga_build_coaching(
                          "1. Gently hum 'Mmm' around G3 (~196 Hz) with zero throat tension.\n2. Glide smoothly into 'Mmm-Hi, how are you doing today?' while keeping the word 'today' buoyed near A3.\n3. Repeat 5 times softly in Live Mode while watching the Pitch trace stay inside the pink band.");
             }
             it->suggested_prompt_idx = 2;
-        } else if (r->f0_p10 < 152.0) {
+        } else if (r->f0_p10 < 152.0 &&
+                   !(r->f0_median >= 182.0 && r->f0_p25 >= 172.0 && r->vocal_fry_pct > 5.0 && r->f0_p10 >= 140.0)) {
+            f_floor_only = 1;
             snprintf(it->priority, sizeof(it->priority), "medium");
             snprintf(it->title, sizeof(it->title), "%s", de ? "Satzenden stabil über E3 halten" : "Stabilize Sentence-End Pitch Floors");
             if (de) {
@@ -827,7 +830,6 @@ static int vga_build_coaching(
     }
 
     /* Translate coaching texts cleanly when selected language is li >= 2 */
-    int li = vga_lang_idx(lang);
     if (li >= 2) {
         for (int i = 0; i < n; ++i) {
             VgaCoachItem *it = &raw[i];
@@ -859,7 +861,7 @@ static int vga_build_coaching(
                         snprintf(it->current_vs_target, sizeof(it->current_vs_target),
                                  "%.0f Hz (%s) · P10 %.0f Hz (%s)  →  185–235 Hz",
                                  r->f0_median, f0_note, r->f0_p10, p10_note);
-                    } else if (is_f && r->f0_median >= 175.0 && r->f0_p10 < 152.0) {
+                    } else if (is_f && f_floor_only) {
                         t_str = vga_coach_extra_str(12, li, 0); w_str = vga_coach_extra_str(12, li, 1); ex_str = vga_coach_extra_str(12, li, 2);
                         snprintf(it->current_vs_target, sizeof(it->current_vs_target),
                                  "%.0f Hz (%s) · P10 %.0f Hz (%s)  →  P10 ≥ 165 Hz (E3)",
@@ -989,9 +991,12 @@ static void vga_sb_init(VgaStrBuf *sb, size_t init_cap) {
 
 static int vga_sb_reserve(VgaStrBuf *sb, size_t extra) {
     if (!sb->data) return 0;
-    if (sb->len + extra + 1 <= sb->cap) return 1;
+    if (sb->len < sb->cap && extra < sb->cap - sb->len) return 1;
     size_t nc = sb->cap * 2;
-    while (nc < sb->len + extra + 1) nc *= 2;
+    while (nc - sb->len <= extra) {
+        if (nc > ((size_t)-1) / 2U) return 0;
+        nc *= 2;
+    }
     char *nb = (char *)realloc(sb->data, nc);
     if (!nb) return 0;
     sb->data = nb;
@@ -1129,6 +1134,8 @@ static void vga_strip_end_punct(const char *src, char *dst, size_t cap) {
     while (n > 0 && dst[n - 1] == '.') dst[--n] = '\0';
     if (n >= 3 && (unsigned char)dst[n - 3] == 0xE3 && (unsigned char)dst[n - 2] == 0x80 && (unsigned char)dst[n - 1] == 0x82) {
         dst[n - 3] = '\0';
+    } else if (n >= 3 && (unsigned char)dst[n - 3] == 0xEF && (unsigned char)dst[n - 2] == 0xBC && (unsigned char)dst[n - 1] == 0x8E) {
+        dst[n - 3] = '\0';
     }
 }
 
@@ -1141,16 +1148,16 @@ static void vga_build_beginner_summary(const VgaResult *r, const char *lang, cha
     double p0 = r->scores.probs[0];
     const char *p_band_raw = (p0 >= 0.62) ? VGA_PILLAR_MSG[0][1][li]
                            : (p0 <= 0.38 ? VGA_PILLAR_MSG[0][3][li] : VGA_PILLAR_MSG[0][2][li]);
-    char *scratch = (char *)malloc(768);
+    char *scratch = (char *)malloc(1024);
     if (!scratch) {
         snprintf(bsum, (size_t)cap, VGA_SUM_LINE1[li], r->female_pct, r->male_pct, verdict, conf);
         return;
     }
     char *p_band = scratch;
-    char *v_band = scratch + 256;
-    char *extra  = scratch + 512;
+    char *v_band = scratch + 340;
+    char *extra  = scratch + 680;
     extra[0] = '\0';
-    vga_strip_end_punct(p_band_raw, p_band, 256);
+    vga_strip_end_punct(p_band_raw, p_band, 340);
     int pos = snprintf(bsum, (size_t)cap, VGA_SUM_LINE1[li], r->female_pct, r->male_pct, verdict, conf);
     if (pos < 0 || pos >= cap) pos = cap - 1;
     if (pos < cap - 1) {
@@ -1162,22 +1169,22 @@ static void vga_build_beginner_summary(const VgaResult *r, const char *lang, cha
         double p1 = r->scores.probs[1];
         const char *v_band_raw = (p1 >= 0.62) ? VGA_PILLAR_MSG[1][1][li]
                                : (p1 <= 0.38 ? VGA_PILLAR_MSG[1][3][li] : VGA_PILLAR_MSG[1][2][li]);
-        vga_strip_end_punct(v_band_raw, v_band, 256);
+        vga_strip_end_punct(v_band_raw, v_band, 340);
         int adv = snprintf(bsum + pos, (size_t)(cap - pos), VGA_SUM_VTL_FMT[li], r->vtl_cm, v_band);
         if (adv > 0) pos += adv;
         if (pos >= cap) pos = cap - 1;
     }
     int epos = 0;
     if (r->has_h1_h2) {
-        int adv = snprintf(extra + epos, 256U - (size_t)epos, "%s (%+.1f dB)", vga_ui(li, U_AX_SOFT), r->h1_h2_median_db);
-        if (adv > 0) { epos += adv; if (epos >= 256) epos = 255; }
+        int adv = snprintf(extra + epos, 340U - (size_t)epos, "%s (%+.1f dB)", vga_ui(li, U_AX_SOFT), r->h1_h2_median_db);
+        if (adv > 0) { epos += adv; if (epos >= 340) epos = 339; }
     }
-    if (r->sibilant_cog_hz > 0.0 && epos < 255) {
-        int adv = snprintf(extra + epos, 256U - (size_t)epos, "%s%s %.0f Hz", epos > 0 ? VGA_JOIN_AND[li] : "", vga_ui(li, U_AX_SIB), r->sibilant_cog_hz);
+    if (r->sibilant_cog_hz > 0.0 && epos < 339) {
+        int adv = snprintf(extra + epos, 340U - (size_t)epos, "%s%s %.0f Hz", epos > 0 ? VGA_JOIN_AND[li] : "", vga_ui(li, U_AX_SIB), r->sibilant_cog_hz);
         if (adv > 0) epos += adv;
     }
     if (epos > 0 && pos < cap - 1) {
-        snprintf(bsum + pos, (size_t)(cap - pos), "%s%s%s", VGA_SUM_CLUES_PFX[li], extra, (li == 9) ? "\xE3\x80\x82" : ".");
+        snprintf(bsum + pos, (size_t)(cap - pos), "%s%s%s", VGA_SUM_CLUES_PFX[li], extra, (li == 9 || li == 10) ? "\xE3\x80\x82" : ".");
     }
     free(scratch);
 }
@@ -1241,9 +1248,9 @@ static char *vga_format_json(
 
     /* Heap scratch block keeps MS-ABI stack frame well below 1 KB */
     typedef struct {
-        char bsum[1024];
-        char pn[160], ps[48], pst[48], pm[256], pnr[256], pi[512];
-        char msg[256];
+        char bsum[1408];
+        char pn[224], ps[64], pst[64], pm[320], pnr[320], pi[640];
+        char msg[320];
     } VgaJsonFmtWork;
     VgaJsonFmtWork *jw = (VgaJsonFmtWork *)calloc(1, sizeof(VgaJsonFmtWork));
     if (!jw) { free(sb.data); return NULL; }
@@ -1431,7 +1438,7 @@ static char *vga_format_markdown_dated(
                   vga_ui(li, U_TAB_OVERVIEW), VGA_MD_LBL[2][li], VGA_MD_LBL[3][li], vga_ui(li, U_WEIGHT), vga_ui(li, U_FEMALE_W), vga_ui(li, U_MEASURED));
 
     typedef struct {
-        char pn[160], ps[48], pst[48], pm[256], pnr[256], pi[512];
+        char pn[224], ps[64], pst[64], pm[320], pnr[320], pi[640];
     } VgaMdFmtWork;
     VgaMdFmtWork *mw = (VgaMdFmtWork *)calloc(1, sizeof(VgaMdFmtWork));
     if (mw) {

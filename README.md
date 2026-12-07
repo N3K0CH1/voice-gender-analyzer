@@ -6,11 +6,11 @@
 
 **Studio-grade, 100% offline 5-pillar psychoacoustic voice resonance, pitch, vowel clarity & privacy-gated coaching suite — engineered in pure native C for Linux, Windows, and Android.**
 
-[![Release v1.3.0](https://img.shields.io/badge/Release-v1.3.0-7c5cff?style=flat-square)](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.3.0)
+[![Release v1.4.0](https://img.shields.io/badge/Release-v1.4.0-7c5cff?style=flat-square)](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.4.0)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 ![100% Offline · Zero Telemetry](https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_Zero_Telemetry-10b981?style=flat-square)
 ![Linux · Windows · Android](https://img.shields.io/badge/Platforms-Linux_%C2%B7_Windows_%C2%B7_Android-3b82f6?style=flat-square)
-![10 Languages](https://img.shields.io/badge/Localization-10_Languages-f59e0b?style=flat-square)
+![16 Languages](https://img.shields.io/badge/Localization-16_Languages-f59e0b?style=flat-square)
 ![Native C / Win32 / JNI](https://img.shields.io/badge/Engine-Native_C_%2F_Win32_%2F_JNI-ec4899?style=flat-square)
 
 [**Download Binaries**](#platform-branches-and-direct-downloads) · [**5-Pillar Engine**](#5-pillar-psychoacoustic-dsp-architecture) · [**Screenshots**](#visual-feature-tour) · [**CLI & Shortcuts**](#keyboard-shortcuts-and-cli-automation) · [**Build from Source**](#build-from-source)
@@ -32,41 +32,41 @@
 
 ## Platform Branches and Direct Downloads
 
-Each target platform lives on its own self-contained, zero-bloat source branch sharing the exact same verified **5-Pillar Psychoacoustic C Engine (`v1.3.0`)**. Grab a standalone prebuilt binary below or switch branches to inspect platform-specific build toolchains:
+Each target platform lives on its own self-contained, zero-bloat source branch sharing the exact same verified **5-Pillar Psychoacoustic C Engine (`v1.4.0`)**. Grab a standalone prebuilt binary below or switch branches to inspect platform-specific build toolchains:
 
-| Platform | Source Branch | Direct `v1.3.0` Binary Download | Size | Runtime & System Requirements |
+| Platform | Source Branch | Direct `v1.4.0` Binary Download | Size | Runtime & System Requirements |
 | :--- | :--- | :--- | :--- | :--- |
-| **Linux (`x86_64`)** | [**`main`** *(Current)*](https://github.com/N3K0CH1/voice-gender-analyzer/tree/main) | [**`VoiceGenderAnalyzer-linux-x86_64`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.3.0/VoiceGenderAnalyzer-linux-x86_64) | `828 KB` | Any `x86_64` distro (`<= GLIBC 2.14`); X11 or Wayland; PulseAudio, PipeWire, or ALSA loaded via `dlopen` |
-| **Windows (`x86_64`)** | [**`windows`**](https://github.com/N3K0CH1/voice-gender-analyzer/tree/windows) | [**`VoiceGenderAnalyzer-windows-x86_64.exe`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.3.0/VoiceGenderAnalyzer-windows-x86_64.exe) | `782 KB` | Windows 10 / 11 (`x64`); standalone ASLR PE32+ executable (`0` external runtime DLLs) |
-| **Android (`Universal`)** | [**`android`**](https://github.com/N3K0CH1/voice-gender-analyzer/tree/android) | [**`VoiceGenderAnalyzer-android-universal.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.3.0/VoiceGenderAnalyzer-android-universal.apk) | `2.21 MB` | Android 7.0 – 15+ (`API 24–35`); `arm64-v8a`, `armeabi-v7a`, `x86_64`; `16 KB` page-aligned; GrapheneOS-ready (`0` internet permissions) |
+| **Linux (`x86_64`)** | [**`main`** *(Current)*](https://github.com/N3K0CH1/voice-gender-analyzer/tree/main) | [**`VoiceGenderAnalyzer-linux-x86_64`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.4.0/VoiceGenderAnalyzer-linux-x86_64) | `1.02 MB` | Any `x86_64` distro (`<= GLIBC 2.14`); X11 or Wayland; PulseAudio, PipeWire, or ALSA loaded via `dlopen` |
+| **Windows (`x86_64`)** | [**`windows`**](https://github.com/N3K0CH1/voice-gender-analyzer/tree/windows) | [**`VoiceGenderAnalyzer-windows-x86_64.exe`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.4.0/VoiceGenderAnalyzer-windows-x86_64.exe) | `990 KB` | Windows 10 / 11 (`x64`); standalone ASLR PE32+ executable (`0` external runtime DLLs) |
+| **Android (`Universal`)** | [**`android`**](https://github.com/N3K0CH1/voice-gender-analyzer/tree/android) | [**`VoiceGenderAnalyzer-android-universal.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.4.0/VoiceGenderAnalyzer-android-universal.apk) | `2.80 MB` | Android 7.0 – 15+ (`API 24–35`); `arm64-v8a`, `armeabi-v7a`, `x86_64`; `16 KB` page-aligned; GrapheneOS-ready (`0` internet permissions) |
 
 **Quick Start on Linux (`x86_64`):**
 
 ```bash
-curl -fLO https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.3.0/VoiceGenderAnalyzer-linux-x86_64
+curl -fLO https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.4.0/VoiceGenderAnalyzer-linux-x86_64
 chmod +x VoiceGenderAnalyzer-linux-x86_64
 ./VoiceGenderAnalyzer-linux-x86_64
 ```
 
-Full SHA-256 checksums and release notes are published on the [**GitHub Release `v1.3.0` Page**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.3.0) and in [`CHANGELOG.md`](CHANGELOG.md).
+Full SHA-256 checksums and release notes are published on the [**GitHub Release `v1.4.0` Page**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.4.0) and in [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
 ## Visual Feature Tour
 
-### Desktop Analytics, Coaching & Live Microphone Studio
+### Desktop Analytics, Multi-Take Biofeedback & Live Microphone Studio
 
-Explore five dedicated studio views: **Overview & 5-Corner Voice Profile Radar**, **Privacy-Gated Voice Coaching Roadmap**, **Interactive Pitch & Trend Timeline** (with paused playhead scrubbing and full-chart `t` / `Hz (Note)` hover inspection), **Resonance & Vowel Clarity Map** (`/i/ – /a/ – /u/` `F1`/`F2` scatter + `VTL`), and **Real-Time Live Microphone Studio** with guided reading passages.
+Explore five dedicated studio views: **Overview & 5-Corner Voice Profile Radar** (with multi-take `Δ %` / `Δ F0` / `Δ VTL` progress chips, spectrum ghost markers, and 1-click `🌐` 16-language switching), **Privacy-Gated Voice Coaching Roadmap**, **Interactive Pitch & Trend Timeline** (with paused playhead scrubbing and full-chart `t` / `Hz (Note)` hover inspection), **Resonance & Vowel Clarity Map** (`/i/ – /a/ – /u/` `F1`/`F2` scatter + `VTL`), and **Real-Time Live Microphone Studio** featuring a 24-LED dBFS signal meter, Voice Goal target pitch band, and guided reading passages.
 
 <p align="center">
   <img src="docs/screenshots/desktop-analytics-grid.png" alt="Desktop Coaching, Pitch Timeline, Vowel Clarity Map, and Live Studio" width="100%">
 </p>
 
 <details>
-<summary><strong>Android Mobile Studio (Dark &amp; Light Material Views)</strong> — click to expand</summary>
+<summary><strong>Android Mobile Studio (Multi-Take Biofeedback, Light Theme &amp; Decluttered Charts)</strong> — click to expand</summary>
 <br>
 
-Native Java + C99 JNI mobile studio featuring adaptive `2x2` metric grids, Dark & Light themes, touch-scrubbable Pitch & Resonance charts, SAF file analysis without storage permissions, and zero network access:
+Native Java + C99 JNI mobile studio featuring in-session multi-take delta chips (`Take N/M ▾`), decluttered deep-dive chart tabs with compact top-bar `Open` / `Record` pills, adaptive `2x2` metric grids, Dark & Light themes, 16-language switching, SAF file analysis without storage permissions, and zero network access:
 
 <p align="center">
   <img src="docs/screenshots/android-showcase.png" alt="Android Dark and Light Studio Showcase" width="100%">
@@ -100,13 +100,13 @@ flowchart LR
     C --> P2["Pillar 2: Vocal Tract / VTL (24% Weight) - LPC Formants F3 & F4"]
     C --> P3["Pillar 3: Vowel Brightness (14% Weight) - Open F1 & Front F2"]
     C --> P4["Pillar 4: Vocal Softness (12% Weight) - Goertzel H1-H2 & HNR"]
-    C --> P5["Pillar 5: Sibilant Sharpness (12% Weight) - Spectral CoG"]
+    C --> P5["Pillar 5: Sibilant Sharpness (12% Weight) - Adaptive /s/ CoG"]
     P1 --> F["SNR & Bandwidth-Calibrated Psychoacoustic Fusion"]
     P2 --> F
     P3 --> F
     P4 --> F
     P5 --> F
-    F --> O["5-Corner Radar + Privacy-Gated Coaching + PNG / WAV / MD / JSON"]
+    F --> O["5-Corner Radar + Multi-Take Deltas + Coaching + Exports"]
 ```
 
 ### Acoustic Pillars & Perceptual Weights
@@ -114,20 +114,21 @@ flowchart LR
 | Pillar | Base Weight | Primary Acoustic Metrics | DSP Method & Perceptual Role |
 | :--- | :---: | :--- | :--- |
 | **1. Pitch (`F0`)** | **38%** | Median `F0` (`Hz` & note), `P10`–`P90` range, `F0` SD (`st`), Jitter, Shimmer | `CMNDF` YIN pitch tracker with `>156 Hz` strong-`H2` subharmonic doubling guard and octave despiker (`160 Hz` / `140 Hz` perceptual pivots). |
-| **2. Vocal Tract Resonance (`VTL`)** | **24%** | `F3` median, `F4` median, estimated `VTL` (`cm`) | Pre-emphasized Burg / LPC root-solving of upper vocal tract resonances (`2685 Hz` `F3` & `3750 Hz` `F4` pivots) governing perceived vocal size and timbre brightness. |
-| **3. Vowel Brightness (`F1` / `F2`)** | **14%** | Open-vowel `F1` median, `F2` `P75` advancement | Tracks jaw/pharyngeal openness (`F1`) and forward tongue carriage (`F2`) across `/i/`, `/a/`, and `/u/` vowel clusters. |
-| **4. Vocal Softness (`H1-H2` & `HNR`)** | **12%** | Glottal spectral tilt `H1-H2` (`dB`), `HNR` (`dB`), Vocal Fry `%` | Pre-windowed Goertzel harmonic amplitude differential (`H1` vs. `H2`) paired with Harmonics-to-Noise Ratio to distinguish light/soft vs. pressed/dense phonation. |
-| **5. Sibilant Sharpness (`CoG`)** | **12%** | Fricative spectral Center of Gravity (`Hz`) | High-frequency energy centroid across `/s/` and `/ʃ/` segments (auto-engaged when effective signal bandwidth `>= 9.2 kHz`, centered at `6500 Hz`). |
+| **2. Vocal Tract Resonance (`VTL`)** | **24%** | `F3` median, `F4` median, estimated `VTL` (`cm`) | Pre-emphasized Burg / LPC root-solving of upper vocal tract resonances (`2685 Hz` `F3` & `3750 Hz` `F4` pivots) with high-`F0` (`>= 220 Hz`) sub-formant source-pole guards. |
+| **3. Vowel Brightness (`F1` / `F2`)** | **14%** | Open-vowel `F1` median, `F2` `P75` advancement | Tracks jaw/pharyngeal openness (`F1`) and forward tongue carriage (`F2`) across `/i/`, `/a/`, and `/u/` vowel clusters with harmonic-split `F1` protection. |
+| **4. Vocal Softness (`H1-H2` & `HNR`)** | **12%** | Glottal spectral tilt `H1-H2` (`dB`), `HNR` (`dB`), Vocal Fry `%` | Pre-windowed Goertzel harmonic differential (`H1` vs. `H2`) paired with `HNR` and end-of-phrase creaky fry vs. modal `P10` floor separation. |
+| **5. Sibilant Sharpness (`CoG`)** | **12%** | Fricative spectral Center of Gravity (`Hz`) | Adaptive 2-means `/s/` vs. `/ʃ/` fricative centroid clustering (auto-engaged when effective signal bandwidth `>= 9.2 kHz`, centered at `6500 Hz`). |
 
-### Adaptive Room Noise Gate, Privacy-Gated Coaching & 10 Languages
+### Multi-Take Biofeedback, Room Noise Gate & 16 Languages
 
+- **In-Session Multi-Take History (`Up to 5 Takes`)**: Compare consecutive recordings or audio files side-by-side in memory with goal-aware `Δ %`, `Δ F0 Hz`, and `Δ VTL cm` progress badges, spectrum gauge reference ghost markers, and instant `Take N/M ▾` switching.
 - **Multi-Format & High-Sample-Rate Input**: Decodes WAV (`8/16/24/32-bit` PCM, `32/64-bit` float, A-law, mu-law, `WAVEFORMATEXTENSIBLE`), MP3, FLAC, and OGG Vorbis across `4 kHz – 384 kHz` (`1–32` channels).
 - **3 Room Noise-Gate Profiles**:
   - `Quiet Room (0.70x)` — High sensitivity for studio booths and soft-spoken practice.
   - `Normal Room (1.00x, Recommended)` — Filters light ambient hum while preserving natural phrase endings.
   - `Noisy Room (1.45x)` — Suppresses PC fans, air conditioning, and room rumble.
 - **Privacy-Gated Coaching (`Female` · `Male` · `Nonbinary`)**: Directional exercises and target ranges remain hidden until you explicitly choose a Voice Goal during startup onboarding (and can be switched anytime in 1 click from the transport or live studio bar). Choose between **Beginner**, **Combined**, and **Expert** explanation depths.
-- **10 Built-In Languages**: Instant runtime switching across English (`en`), Deutsch (`de`), Español (`es`), Français (`fr`), Italiano (`it`), Português (`pt`), Nederlands (`nl`), Polski (`pl`), Русский (`ru`), and 日本語 (`ja`).
+- **16 Built-In Languages**: Instant runtime switching via the top-bar `🌐` pill across English (`en`), Deutsch (`de`), Español (`es`), Français (`fr`), Italiano (`it`), Português (`pt`), Nederlands (`nl`), Polski (`pl`), Русский (`ru`), 日本語 (`ja`), 中文 (`zh`), 한국어 (`ko`), Türkçe (`tr`), Українська (`uk`), Svenska (`sv`), and Bahasa Indonesia (`id`).
 
 ---
 
@@ -141,6 +142,7 @@ flowchart LR
 | `Ctrl+R` or `Ctrl+L` | Switch to **Live Microphone Studio** |
 | `Space` | Play / Pause loaded audio (in Results view) or Start / Stop recording (in Live Studio) |
 | `Left` / `Right` | Scrub playhead `-2s` / `+2s` (`Ctrl+Left` / `Ctrl+Right` for `-5s` / `+5s`), while playing or paused |
+| `[` / `]` | Switch to previous / next analyzed take in multi-take session history |
 | `1` – `5` | Jump directly between analysis tabs (**Overview**, **Coaching**, **Pitch**, **Resonance**, **Details**) |
 | `Ctrl+E` | Open the 1-click **Export** menu (`PNG` Report Card, `WAV` Audio, `Markdown`, `JSON`) |
 | `Ctrl+C` | Copy formatted Markdown analysis report directly to the system clipboard |
@@ -165,7 +167,7 @@ Run batch acoustic analysis in scripts, CI pipelines, or terminal workflows with
 | `--cli <audio_file>` | Analyze audio headlessly and print a localized Markdown report to `stdout` |
 | `--json <audio_file>` | Analyze audio headlessly and print structured JSON metrics to `stdout` |
 | `--arrays` | Include per-frame contour arrays (`f0`, `rms`, vowel scatter coordinates) in `--json` output |
-| `--lang <code>` | `en`, `de`, `es`, `fr`, `it`, `pt`, `nl`, `pl`, `ru`, `ja` |
+| `--lang <code>` | `en`, `de`, `es`, `fr`, `it`, `pt`, `nl`, `pl`, `ru`, `ja`, `zh`, `ko`, `tr`, `uk`, `sv`, `id` (plus BCP-47 prefixes such as `zh-CN`, `pt-BR`) |
 | `--expl <mode>` | `beginner` *(default)*, `combined`, `expert` |
 | `--identity <goal>` | Opt-in coaching goal: `female`, `male`, or `nonbinary` (omitted = neutral acoustic report only) |
 | `--noise-gate <mult>` | `0.70` *(quiet room)*, `1.00` *(normal room)*, `1.45` *(noisy room)* |
@@ -188,9 +190,9 @@ Run batch acoustic analysis in scripts, CI pipelines, or terminal workflows with
   },
   "verdict_code": "v_likely_f",
   "verdict": "LIKELY FEMALE",
-  "confidence_label": "Moderate Confidence",
-  "female_pct": 83.7,
-  "male_pct": 16.3,
+  "confidence_label": "High Confidence",
+  "female_pct": 87.8,
+  "male_pct": 12.2,
   "f0_median": 222.2,
   "f0_note": "A3",
   "f0_p10": 196.0,
@@ -218,7 +220,7 @@ The `main` branch is a self-contained **Linux C/X11/Wayland** workspace with zer
 │   ├── core/                     # Shared 5-pillar C engine (vga_dsp.h, vga_decoders.h, vga_coaching.h, vga_i18n.h, vga_export.h, vga_ui_core.h)
 │   ├── platform/                 # Native X11 / Wayland / PulseAudio / ALSA entry point (linux_main.c & linux_compat.h)
 │   └── third_party/              # Vendored decoders: MP3 (minimp3), FLAC (dr_flac), OGG Vorbis (stb_vorbis)
-├── CHANGELOG.md                  # Release history (v1.2.0 – v1.3.0)
+├── CHANGELOG.md                  # Release history (v1.2.0 – v1.4.0)
 ├── Makefile                      # `make`, `make run`, `make clean`
 └── README.md
 ```

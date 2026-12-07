@@ -22,8 +22,11 @@
 #include <sys/wait.h>
 
 #include "linux_compat.h"
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wframe-larger-than="
 #include "vga_coaching.h"
 #include "vga_export.h"
+#pragma GCC diagnostic pop
 
 /* -------------------------------------------------------------------------
    Lock-Free Monotonic Millisecond Timer (uses GLIBC_2.2.5 gettimeofday)
@@ -101,6 +104,9 @@ static int       g_identity_confirmed = 0;
 static int       g_show_onboarding  = 0;
 #define VGA_ONB_LANG_MENU_DECLARED 1
 static int       g_show_onb_lang_menu = 0;
+#define VGA_EXTRA_MENUS_DECLARED 1
+static int       g_show_hdr_lang_menu = 0;
+static int       g_show_take_menu     = 0;
 static int       g_analyzing        = 0;
 static char      g_error_msg[256]   = "";
 static double    g_copied_until_ms  = 0.0;
@@ -188,7 +194,7 @@ static void invalidate_md_cache(void) {
     }
 }
 
-#define vga_modal_active() (g_show_settings || g_show_help || g_show_prompt_menu || g_show_export_menu || g_show_fdlg || g_show_onboarding || g_show_onb_lang_menu)
+#define vga_modal_active() (g_show_settings || g_show_help || g_show_prompt_menu || g_show_export_menu || g_show_fdlg || g_show_onboarding || g_show_onb_lang_menu || g_show_hdr_lang_menu || g_show_take_menu)
 
 static void linux_capture_local_datetime(char *date_out, size_t dcap, char *stamp_out, size_t scap) {
     time_t t = time(NULL);
@@ -410,6 +416,17 @@ static int g_fonts_init = 0;
 static const double VGA_LINUX_FONT_PX[VGA_NUM_FONTS]     = {30.0, 21.0, 18.0, 15.0, 13.0, 12.2, 12.2, 10.6, 12.0};
 static const int    VGA_LINUX_FONT_WEIGHT[VGA_NUM_FONTS] = { 700,  700,  600,  700,  700,  600,  400,  600,  400};
 static double g_pc_font_scale = 0.0;
+static char   g_pc_font_lang[8] = "";
+
+static const char *pango_ui_family_for_lang(const char *lang) {
+    if (lang && strcmp(lang, "ja") == 0) {
+        return "Cantarell, Noto Sans, Noto Sans CJK JP, Noto Sans CJK SC, Noto Sans CJK KR, Liberation Sans, DejaVu Sans, Sans";
+    }
+    if (lang && strcmp(lang, "ko") == 0) {
+        return "Cantarell, Noto Sans, Noto Sans CJK KR, Noto Sans CJK SC, Noto Sans CJK JP, Liberation Sans, DejaVu Sans, Sans";
+    }
+    return "Cantarell, Noto Sans, Noto Sans CJK SC, Noto Sans CJK JP, Noto Sans CJK KR, Liberation Sans, DejaVu Sans, Sans";
+}
 
 static void init_pangocairo(void) {
     if (g_fonts_init) return;
@@ -466,29 +483,41 @@ static void init_pangocairo(void) {
         !g_pc.pango_font_description_new || !g_pc.pango_layout_get_pixel_size ||
         !g_pc.g_object_unref) return;
 
+    const char *ui_fam = pango_ui_family_for_lang(g_lang);
     for (int i = 0; i < VGA_NUM_FONTS; ++i) {
         void *d = g_pc.pango_font_description_new();
         if (!d) return;
         const char *fam = (i == 8)
             ? "JetBrains Mono, Liberation Mono, DejaVu Sans Mono, Monospace"
-            : "Cantarell, Noto Sans, Liberation Sans, DejaVu Sans, Sans";
+            : ui_fam;
         g_pc.pango_font_description_set_family(d, fam);
         g_pc.pango_font_description_set_weight(d, VGA_LINUX_FONT_WEIGHT[i]);
         g_pc.pango_font_description_set_absolute_size(d, VGA_LINUX_FONT_PX[i] * 1024.0);
         g_pc.descs[i] = d;
     }
     g_pc_font_scale = 1.0;
+    snprintf(g_pc_font_lang, sizeof(g_pc_font_lang), "%s", g_lang);
     g_pc.ready = 1;
 }
 
 static void ensure_pangocairo_fonts_for_scale(double sc) {
-    if (!g_pc.ready || sc <= 0.1 || fabs(sc - g_pc_font_scale) <= 0.001) return;
+    if (!g_pc.ready || sc <= 0.1) return;
+    int scale_chg = (fabs(sc - g_pc_font_scale) > 0.001);
+    int lang_chg  = (strcmp(g_lang, g_pc_font_lang) != 0);
+    if (!scale_chg && !lang_chg) return;
+    const char *ui_fam = pango_ui_family_for_lang(g_lang);
     for (int i = 0; i < VGA_NUM_FONTS; ++i) {
         if (g_pc.descs[i]) {
-            g_pc.pango_font_description_set_absolute_size(g_pc.descs[i], VGA_LINUX_FONT_PX[i] * sc * 1024.0);
+            if (lang_chg && i != 8) {
+                g_pc.pango_font_description_set_family(g_pc.descs[i], ui_fam);
+            }
+            if (scale_chg) {
+                g_pc.pango_font_description_set_absolute_size(g_pc.descs[i], VGA_LINUX_FONT_PX[i] * sc * 1024.0);
+            }
         }
     }
     g_pc_font_scale = sc;
+    snprintf(g_pc_font_lang, sizeof(g_pc_font_lang), "%s", g_lang);
 }
 
 #include "vga_ui_core.h"
@@ -595,7 +624,10 @@ static char fold_cp_ascii(uint32_t cp) {
     if (cp >= 32 && cp < 127) return (char)cp;
     if (cp == 0x2014 || cp == 0x2013) return '-';
     if (cp == 0x2022 || cp == 0x00B7) return '*';
-    if (cp == 0x2192) return '>';
+    if (cp == 0x2192 || cp == 0x203A) return '>';
+    if (cp == 0x2039) return '<';
+    if (cp == 0x0394) return 'D';
+    if (cp == 0x2713) return '*';
     if (cp == 0x25B2 || cp == 0x25BE || cp == 0x25BC) return 'v';
     if (cp == 0x00A0 || cp == 0x202F) return ' ';
     if (cp >= 0xC0 && cp <= 0xC5) return 'A';
@@ -957,12 +989,12 @@ static int linux_decode_with_optional_ffmpeg(
 
     size_t cap = 44100 * 16;
     float *pcm = (float *)malloc(cap * sizeof(float));
-    if (!pcm) { close(pfd[0]); waitpid(pid, NULL, 0); return 0; }
+    uint8_t *byte_buf = (uint8_t *)malloc(16384U);
+    if (!pcm || !byte_buf) { free(pcm); free(byte_buf); close(pfd[0]); waitpid(pid, NULL, 0); return 0; }
 
     size_t cnt = 0, carry = 0;
-    uint8_t byte_buf[16384];
     for (;;) {
-        ssize_t r = read(pfd[0], byte_buf + carry, sizeof(byte_buf) - carry);
+        ssize_t r = read(pfd[0], byte_buf + carry, 16384U - carry);
         if (r <= 0) break;
         size_t tot = carry + (size_t)r;
         size_t nf = tot / sizeof(float);
@@ -981,6 +1013,7 @@ static int linux_decode_with_optional_ffmpeg(
         if (carry > 0) memmove(byte_buf, byte_buf + nf * sizeof(float), carry);
         if (cnt >= (size_t)(44100 * 90)) break;
     }
+    free(byte_buf);
     close(pfd[0]);
     int status = 1;
     waitpid(pid, &status, 0);
@@ -1267,7 +1300,17 @@ static void *playback_worker_thread(void *arg) {
     const char *dev = dev_buf[0] ? dev_buf : NULL;
     int played = 0;
     int natural_end = 0;
-    int16_t chunk_buf[1024];
+    int16_t *chunk_buf = (int16_t *)malloc(1024U * sizeof(int16_t));
+    if (!chunk_buf) {
+        VGA_LOCK();
+        g_play_anchor_ms = 0.0;
+        g_playing = 0;
+        g_play_dur_s = 0.0;
+        VGA_UNLOCK();
+        free(pj);
+        request_redraw();
+        return NULL;
+    }
 
     if (g_pa.ready) {
         PaSampleSpec ss = {3 /* PA_SAMPLE_S16LE */, (uint32_t)pj->sr, 1};
@@ -1384,6 +1427,7 @@ static void *playback_worker_thread(void *arg) {
     g_playing = 0;
     g_play_dur_s = 0.0;
     VGA_UNLOCK();
+    free(chunk_buf);
     free(pj);
     request_redraw();
     return NULL;
@@ -1504,7 +1548,23 @@ static void toggle_audio_playback(void) {
 }
 
 static void live_append_samples(const float *s, int n) {
+    double sum_sq = 0.0, pk = 0.0;
+    if (s && n > 0) {
+        for (int i = 0; i < n; ++i) {
+            double v = (double)s[i];
+            double av = fabs(v);
+            sum_sq += v * v;
+            if (av > pk) pk = av;
+        }
+    }
     VGA_LOCK();
+    if (s && n > 0) {
+        double rms = sqrt(sum_sq / (double)n);
+        double alpha = (rms > g_live_smooth_rms) ? 0.45 : 0.18;
+        g_live_smooth_rms = g_live_smooth_rms * (1.0 - alpha) + rms * alpha;
+        double dpk = g_live_peak_lvl * 0.94;
+        g_live_peak_lvl = (pk > dpk) ? pk : dpk;
+    }
     int max_s = 44100 * 120;
     if (g_live_len + n > max_s) n = max_s - g_live_len;
     if (n > 0) {
@@ -1522,6 +1582,11 @@ static void live_append_samples(const float *s, int n) {
     VGA_UNLOCK();
 }
 
+typedef struct {
+    int16_t ibuf[1024];
+    float   fbuf[1024];
+} LiveCapScratch;
+
 static void *live_capture_worker(void *arg) {
     int dev_idx = (int)(intptr_t)arg;
     char dev_buf[128] = "";
@@ -1531,8 +1596,12 @@ static void *live_capture_worker(void *arg) {
     }
     VGA_UNLOCK();
     const char *dev = dev_buf[0] ? dev_buf : NULL;
-    int16_t ibuf[1024];
-    float   fbuf[1024];
+    LiveCapScratch *cs = (LiveCapScratch *)malloc(sizeof(LiveCapScratch));
+    if (!cs) {
+        g_live_active = 0;
+        request_redraw();
+        return NULL;
+    }
 
     if (g_pa.ready) {
         PaSampleSpec ss = {3 /* PA_SAMPLE_S16LE */, 44100, 1};
@@ -1542,11 +1611,12 @@ static void *live_capture_worker(void *arg) {
         if (!s && dev) s = g_pa.pa_simple_new(NULL, "VoiceGenderAnalyzer", 2, NULL, "Live Mic", &ss, NULL, &ba, &err);
         if (s) {
             while (g_live_active) {
-                if (g_pa.pa_simple_read(s, ibuf, sizeof(ibuf), &err) < 0) break;
-                for (int i = 0; i < 1024; ++i) fbuf[i] = (float)ibuf[i] * (1.0f / 32768.0f);
-                live_append_samples(fbuf, 1024);
+                if (g_pa.pa_simple_read(s, cs->ibuf, sizeof(cs->ibuf), &err) < 0) break;
+                for (int i = 0; i < 1024; ++i) cs->fbuf[i] = (float)cs->ibuf[i] * (1.0f / 32768.0f);
+                live_append_samples(cs->fbuf, 1024);
             }
             g_pa.pa_simple_free(s);
+            free(cs);
             return NULL;
         }
     }
@@ -1560,19 +1630,21 @@ static void *live_capture_worker(void *arg) {
             if (g_alsa.snd_pcm_set_params(pcm, 2, 3, 1, 44100, 1, 60000) >= 0) {
                 if (g_alsa.snd_pcm_prepare) g_alsa.snd_pcm_prepare(pcm);
                 while (g_live_active) {
-                    long r = g_alsa.snd_pcm_readi(pcm, ibuf, 1024);
+                    long r = g_alsa.snd_pcm_readi(pcm, cs->ibuf, 1024);
                     if (r < 0) {
                         if (g_alsa.snd_pcm_recover(pcm, (int)r, 1) < 0) break;
                     } else if (r > 0) {
-                        for (long i = 0; i < r; ++i) fbuf[i] = (float)ibuf[i] * (1.0f / 32768.0f);
-                        live_append_samples(fbuf, (int)r);
+                        for (long i = 0; i < r; ++i) cs->fbuf[i] = (float)cs->ibuf[i] * (1.0f / 32768.0f);
+                        live_append_samples(cs->fbuf, (int)r);
                     }
                 }
             }
             g_alsa.snd_pcm_close(pcm);
+            free(cs);
             return NULL;
         }
     }
+    free(cs);
     VGA_LOCK();
     snprintf(g_error_msg, sizeof(g_error_msg), "%s", vga_ui(vga_lang_idx(g_lang), U_NO_MIC));
     VGA_UNLOCK();
@@ -1599,6 +1671,8 @@ static int start_linux_capture(int dev_idx) {
     g_live_len = 0;
     memset(&g_live_snap, 0, sizeof(g_live_snap));
     g_live_hist_n = 0;
+    g_live_smooth_rms = 0.0;
+    g_live_peak_lvl = 0.0;
     VGA_UNLOCK();
 
     g_live_active = 1;
@@ -1682,13 +1756,28 @@ static void *analyze_worker_thread(void *arg) {
     int live_denoised = 0;
 
     if (job->is_live == 2) {
+        float *take_f32 = NULL;
+        int take_ns = 0, take_sr = 44100;
         VGA_LOCK();
-        if (g_has_cached_audio) {
+        snprintf(ws->cached_nm, sizeof(ws->cached_nm), "%s", g_cached_name);
+        snprintf(ws->cached_pt, sizeof(ws->cached_pt), "%s", g_cached_path);
+        if (!g_cached_from_take_pcm && g_has_cached_audio) {
             ok = copy_vga_audio_data(&g_cached_audio, &ws->audio);
-            snprintf(ws->cached_nm, sizeof(ws->cached_nm), "%s", g_cached_name);
-            snprintf(ws->cached_pt, sizeof(ws->cached_pt), "%s", g_cached_path);
+        } else if (g_play_pcm_raw && g_play_n >= 11025 && g_play_sr > 0) {
+            take_ns = g_play_n;
+            take_sr = g_play_sr;
+            take_f32 = (float *)malloc((size_t)take_ns * sizeof(float));
+            if (take_f32) {
+                for (int i = 0; i < take_ns; ++i) take_f32[i] = (float)g_play_pcm_raw[i] * (1.0f / 32768.0f);
+            }
         }
         VGA_UNLOCK();
+        if (take_f32) {
+            ok = vga_prepare_audio_from_pcm(take_f32, take_ns, take_sr, 1, take_sr * 16,
+                                            (double)take_ns / (double)take_sr, "wav", "pcm_s16le",
+                                            &ws->audio, ws->err, sizeof(ws->err));
+            free(take_f32);
+        }
         if (!ok && !ws->err[0]) snprintf(ws->err, sizeof(ws->err), "No cached audio available.");
     } else if (job->is_live == 1) {
         VGA_LOCK();
@@ -1762,7 +1851,10 @@ static void *analyze_worker_thread(void *arg) {
                 snprintf(g_analysis_date, sizeof(g_analysis_date), "%s", dstr);
                 snprintf(g_analysis_stamp, sizeof(g_analysis_stamp), "%s", tstamp);
             }
+            vga_session_record_current_locked(job->is_live == 2);
             g_show_export_menu = 0;
+            g_show_hdr_lang_menu = 0;
+            g_show_take_menu = 0;
             g_error_msg[0] = '\0';
             invalidate_md_cache();
             VGA_UNLOCK();
@@ -1796,7 +1888,7 @@ static void spawn_analyze_job(AnalyzeJob *job) {
 
 static void launch_reanalysis_with_gate(void) {
     VGA_LOCK();
-    if (!g_has_cached_audio || g_analyzing) { VGA_UNLOCK(); return; }
+    if ((!g_has_cached_audio && !(g_cached_from_take_pcm && g_play_n >= 11025)) || g_analyzing) { VGA_UNLOCK(); return; }
     AnalyzeJob *job = (AnalyzeJob *)calloc(1, sizeof(AnalyzeJob));
     if (!job) { VGA_UNLOCK(); return; }
     job->is_live = 2;
@@ -2438,7 +2530,7 @@ static void paint_frame_to_buf(int W, int H) {
     if (LH < 240) LH = 240;
 
     g_draw_scale = sc;
-    g_header_h = (LW < 1120) ? 92 : 52;
+    g_header_h = (LW < 1180) ? 92 : 52;
     ensure_pangocairo_fonts_for_scale(sc);
 
     ThemePal pal = get_theme_pal();
@@ -2461,7 +2553,7 @@ static void paint_frame_to_buf(int W, int H) {
     if (fabs(g_scroll_y - sv_sy) > 0.5) g_need_redraw = 1;
 
     if (g_scroll_max > 1.0 && !vga_modal_active() && (g_mode == MODE_RESULT || g_mode == MODE_LIVE)) {
-        int track_top = (g_mode == MODE_LIVE) ? (g_header_h + 10) : (g_header_h + 208);
+        int track_top = (g_mode == MODE_LIVE) ? (g_header_h + 10) : (g_header_h + vga_result_vcard_h() + 26);
         int track_h = LH - track_top - 14;
         if (track_h > 40) {
             double ratio = (double)track_h / ((double)track_h + g_scroll_max);
@@ -2478,10 +2570,17 @@ static void paint_frame_to_buf(int W, int H) {
         gdi_round_rect(NULL, LW / 2 - 180, LH - 56, 360, 38, 18, pal.card_bg, pal.primary_bg, 2);
         gdi_draw_rect_w(NULL, LW / 2 - 170, LH - 56, 340, 38, vga_ui(li, U_ANALYZING), g_fnt_bold, pal.text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
+    if (g_mode != MODE_RESULT || g_n_takes < 2) g_show_take_menu = 0;
     if (g_show_export_menu && !g_show_settings && !g_show_help && !g_show_onboarding && !g_show_fdlg) {
         paint_export_popover(NULL, LW, LH, &pal, li);
     }
-    if (g_mode == MODE_LIVE && g_show_prompt_menu && !g_show_settings && !g_show_help && !g_show_onboarding && !g_show_fdlg && !g_show_export_menu) {
+    if (g_show_hdr_lang_menu && !g_show_settings && !g_show_help && !g_show_onboarding && !g_show_fdlg && !g_show_export_menu) {
+        paint_hdr_lang_popover(NULL, LW, LH, &pal, li);
+    }
+    if (g_mode == MODE_RESULT && g_show_take_menu && !g_show_settings && !g_show_help && !g_show_onboarding && !g_show_fdlg && !g_show_export_menu && !g_show_hdr_lang_menu) {
+        paint_take_popover(NULL, LW, LH, &pal, li);
+    }
+    if (g_mode == MODE_LIVE && g_show_prompt_menu && !g_show_settings && !g_show_help && !g_show_onboarding && !g_show_fdlg && !g_show_export_menu && !g_show_hdr_lang_menu) {
         paint_prompt_popover(NULL, LW, LH, &pal, li);
     }
     if (!g_show_settings && !g_show_help && !g_show_onboarding) {
@@ -2528,6 +2627,39 @@ static WinOps g_wops;
 static volatile int g_running = 1;
 static int g_is_maximized = 0;
 
+static void close_linux_popovers(void) {
+    g_show_export_menu = 0;
+    g_show_prompt_menu = 0;
+    g_show_hdr_lang_menu = 0;
+    g_show_take_menu = 0;
+    g_show_onb_lang_menu = 0;
+}
+
+static void select_session_take_ui(int target_idx) {
+    if (g_analyzing) return;
+    stop_audio_playback();
+    close_linux_popovers();
+    char fn_short[48] = "";
+    int switched = 0, cur_n = 0, tot_n = 0;
+    VGA_LOCK();
+    if (target_idx >= 0 && target_idx < g_n_takes && target_idx != g_cur_take) {
+        if (vga_session_select_take_locked(target_idx)) {
+            switched = 1;
+            cur_n = g_cur_take + 1;
+            tot_n = g_n_takes;
+            fmt_filename_compact(g_res.filename, fn_short, sizeof(fn_short));
+        }
+    }
+    VGA_UNLOCK();
+    if (switched) {
+        g_mode = MODE_RESULT;
+        int li_t = vga_lang_idx(g_lang);
+        char tmsg[128];
+        snprintf(tmsg, sizeof(tmsg), vga_desk_str(li_t, DS_TAKE_TOAST_FMT), cur_n, tot_n, fn_short);
+        set_linux_toast_str(tmsg, 0, 1800.0);
+    }
+}
+
 static void trigger_hit_action(int act, int param) {
     switch (act) {
         case ACT_WIN_MIN:
@@ -2542,15 +2674,15 @@ static void trigger_hit_action(int act, int param) {
             break;
         case ACT_OPEN_FILE:
             if (g_analyzing || (g_show_onboarding && !g_identity_confirmed)) break;
-            g_show_settings = 0; g_show_help = 0; g_show_prompt_menu = 0; g_show_export_menu = 0; g_show_fdlg = 0;
-            g_show_onboarding = 0;
+            g_show_settings = 0; g_show_help = 0; g_show_fdlg = 0; g_show_onboarding = 0;
+            close_linux_popovers();
             open_audio_file_dialog();
             break;
         case ACT_GO_LIVE:
             if (g_analyzing || (g_show_onboarding && !g_identity_confirmed)) break;
             stop_audio_playback();
-            g_show_settings = 0; g_show_help = 0; g_show_prompt_menu = 0; g_show_export_menu = 0; g_show_fdlg = 0;
-            g_show_onboarding = 0;
+            g_show_settings = 0; g_show_help = 0; g_show_fdlg = 0; g_show_onboarding = 0;
+            close_linux_popovers();
             if (g_mode == MODE_LIVE && g_live_active) {
                 stop_live_and_analyze_gui();
             } else {
@@ -2559,17 +2691,47 @@ static void trigger_hit_action(int act, int param) {
             }
             break;
         case ACT_PLAY_TOGGLE:
-            g_show_export_menu = 0;
+            close_linux_popovers();
             toggle_audio_playback();
             break;
         case ACT_TOGGLE_EXPORT_MENU:
             if (g_show_onboarding && !g_identity_confirmed) break;
             g_show_onboarding = 0; g_show_onb_lang_menu = 0;
             g_show_settings = 0; g_show_help = 0; g_show_prompt_menu = 0; g_show_fdlg = 0;
+            g_show_hdr_lang_menu = 0; g_show_take_menu = 0;
             g_show_export_menu = !g_show_export_menu;
             break;
         case ACT_CLOSE_EXPORT_MENU:
             g_show_export_menu = 0;
+            break;
+        case ACT_TOGGLE_HDR_LANG_MENU:
+            if (g_show_onboarding && !g_identity_confirmed) break;
+            g_show_onboarding = 0; g_show_onb_lang_menu = 0;
+            g_show_settings = 0; g_show_help = 0; g_show_fdlg = 0;
+            g_show_export_menu = 0; g_show_prompt_menu = 0; g_show_take_menu = 0;
+            g_show_hdr_lang_menu = !g_show_hdr_lang_menu;
+            break;
+        case ACT_CLOSE_HDR_LANG_MENU:
+            g_show_hdr_lang_menu = 0;
+            break;
+        case ACT_TOGGLE_TAKE_MENU:
+            if (g_n_takes < 2 || (g_show_onboarding && !g_identity_confirmed)) break;
+            g_show_onboarding = 0; g_show_onb_lang_menu = 0;
+            g_show_settings = 0; g_show_help = 0; g_show_fdlg = 0;
+            g_show_export_menu = 0; g_show_prompt_menu = 0; g_show_hdr_lang_menu = 0;
+            g_show_take_menu = !g_show_take_menu;
+            break;
+        case ACT_CLOSE_TAKE_MENU:
+            g_show_take_menu = 0;
+            break;
+        case ACT_TAKE_PREV:
+            if (g_cur_take > 0) select_session_take_ui(g_cur_take - 1);
+            break;
+        case ACT_TAKE_NEXT:
+            if (g_cur_take + 1 < g_n_takes) select_session_take_ui(g_cur_take + 1);
+            break;
+        case ACT_TAKE_SELECT:
+            select_session_take_ui(param);
             break;
         case ACT_EXPORT_AUDIO:
             g_show_export_menu = 0;
@@ -2594,8 +2756,9 @@ static void trigger_hit_action(int act, int param) {
             break;
         case ACT_OPEN_SETTINGS:
             if (g_show_onboarding && !g_identity_confirmed) break;
-            g_show_onboarding = 0; g_show_onb_lang_menu = 0;
-            g_show_help = 0; g_show_prompt_menu = 0; g_show_export_menu = 0; g_show_fdlg = 0;
+            g_show_onboarding = 0;
+            g_show_help = 0; g_show_fdlg = 0;
+            close_linux_popovers();
             g_show_settings = !g_show_settings;
             g_modal_scroll_y = 0.0; g_modal_scroll_max = 0.0;
             break;
@@ -2605,8 +2768,9 @@ static void trigger_hit_action(int act, int param) {
             break;
         case ACT_OPEN_HELP:
             if (g_show_onboarding && !g_identity_confirmed) break;
-            g_show_onboarding = 0; g_show_onb_lang_menu = 0;
-            g_show_settings = 0; g_show_prompt_menu = 0; g_show_export_menu = 0; g_show_fdlg = 0;
+            g_show_onboarding = 0;
+            g_show_settings = 0; g_show_fdlg = 0;
+            close_linux_popovers();
             g_show_help = !g_show_help;
             g_modal_scroll_y = 0.0; g_modal_scroll_max = 0.0;
             break;
@@ -2615,7 +2779,7 @@ static void trigger_hit_action(int act, int param) {
             g_modal_scroll_y = 0.0; g_modal_scroll_max = 0.0;
             break;
         case ACT_TOGGLE_PROMPT_MENU:
-            g_show_export_menu = 0;
+            g_show_export_menu = 0; g_show_hdr_lang_menu = 0; g_show_take_menu = 0;
             g_show_prompt_menu = !g_show_prompt_menu;
             break;
         case ACT_CLOSE_PROMPT_MENU:
@@ -2623,9 +2787,9 @@ static void trigger_hit_action(int act, int param) {
             break;
         case ACT_TAB_SELECT:
             if (g_show_onboarding && !g_identity_confirmed) break;
-            g_show_onboarding = 0; g_show_onb_lang_menu = 0;
+            g_show_onboarding = 0;
             g_show_settings = 0; g_show_help = 0; g_show_fdlg = 0;
-            g_show_export_menu = 0; g_show_prompt_menu = 0;
+            close_linux_popovers();
             if (param >= 0 && param <= 4) {
                 g_tab = param;
                 if (g_has_result) {
@@ -2656,14 +2820,14 @@ static void trigger_hit_action(int act, int param) {
             int li_g = vga_lang_idx(g_lang);
             int gk = (strcmp(g_identity, "female") == 0) ? DS_ONB_FEMALE
                    : ((strcmp(g_identity, "male") == 0) ? DS_ONB_MALE : DS_ONB_NB);
-            char gmsg[96];
+            char gmsg[128];
             snprintf(gmsg, sizeof(gmsg), vga_desk_str(li_g, DS_GOAL_TOAST_FMT), vga_desk_str(li_g, gk));
             set_linux_toast_str(gmsg, 0, 1800.0);
             break;
         }
         case ACT_OPEN_ONBOARDING:
-            g_show_settings = 0; g_show_help = 0; g_show_prompt_menu = 0; g_show_export_menu = 0; g_show_fdlg = 0;
-            g_show_onb_lang_menu = 0;
+            g_show_settings = 0; g_show_help = 0; g_show_fdlg = 0;
+            close_linux_popovers();
             g_show_onboarding = 1;
             g_modal_scroll_y = 0.0; g_modal_scroll_max = 0.0;
             break;
@@ -2693,7 +2857,7 @@ static void trigger_hit_action(int act, int param) {
             break;
         case ACT_SEEK_PITCH_PLOT:
         case ACT_SEEK_TRANSPORT:
-            g_show_export_menu = 0;
+            close_linux_popovers();
             seek_from_mouse_x(act, g_mouse_x, 0);
             break;
         case ACT_SEEK_SEGMENT: {
@@ -2701,7 +2865,7 @@ static void trigger_hit_action(int act, int param) {
             double seg_t = (g_has_result && param >= 0 && param < g_res.n_segments) ? g_res.segments[param].t_start : -1.0;
             VGA_UNLOCK();
             if (seg_t >= 0.0) {
-                g_show_export_menu = 0;
+                close_linux_popovers();
                 if (g_playing) seek_or_start_playback(seg_t, 0);
                 else start_audio_playback_at(seg_t);
             }
@@ -2709,24 +2873,26 @@ static void trigger_hit_action(int act, int param) {
         }
         case ACT_LIVE_START:
             if (g_analyzing) break;
-            g_show_prompt_menu = 0;
+            close_linux_popovers();
             if (!start_linux_capture(g_mic_dev_idx)) {
                 snprintf(g_error_msg, sizeof(g_error_msg), "%s", vga_ui(vga_lang_idx(g_lang), U_NO_MIC));
             }
             break;
         case ACT_LIVE_STOP:
             if (g_analyzing) break;
-            g_show_prompt_menu = 0;
+            close_linux_popovers();
             stop_live_and_analyze_gui();
             break;
         case ACT_LIVE_BACK:
             if (g_analyzing) break;
-            g_show_prompt_menu = 0;
+            close_linux_popovers();
             stop_linux_capture();
             VGA_LOCK();
             g_live_len = 0;
             memset(&g_live_snap, 0, sizeof(g_live_snap));
             g_live_hist_n = 0;
+            g_live_smooth_rms = 0.0;
+            g_live_peak_lvl = 0.0;
             VGA_UNLOCK();
             g_mode = g_has_result ? MODE_RESULT : MODE_WELCOME;
             g_scroll_y = 0.0;
@@ -2740,6 +2906,7 @@ static void trigger_hit_action(int act, int param) {
             break;
         case ACT_SET_LANG:
             g_show_onb_lang_menu = 0;
+            g_show_hdr_lang_menu = 0;
             if (param >= 0 && param < VGA_NUM_LANGS) {
                 snprintf(g_lang, sizeof(g_lang), "%s", VGA_LANG_CODES[param]);
                 enumerate_linux_audio_devices();
@@ -2805,7 +2972,7 @@ static void trigger_hit_action(int act, int param) {
                 static const double gvals[3] = {0.70, 1.00, 1.45};
                 g_gate_idx = param; g_gate = gvals[param];
                 save_linux_settings();
-                if (g_has_result && g_has_cached_audio && g_mode != MODE_LIVE && !g_live_active) launch_reanalysis_with_gate();
+                if (g_has_result && (g_has_cached_audio || g_cached_from_take_pcm) && g_mode != MODE_LIVE && !g_live_active) launch_reanalysis_with_gate();
             }
             break;
         case ACT_SET_SCALE:
@@ -2822,7 +2989,7 @@ static void trigger_hit_action(int act, int param) {
             int li = vga_lang_idx(g_lang);
             int ek = (strcmp(g_expl, "combined") == 0) ? U_EXPL_COMB
                    : ((strcmp(g_expl, "expert") == 0) ? U_EXPL_EXP : U_EXPL_BEG);
-            char msg[96];
+            char msg[128];
             snprintf(msg, sizeof(msg), "%s: %s", vga_desk_str(li, DS_MODE_TOAST), vga_ui(li, ek));
             set_linux_toast_str(msg, 0, 1800.0);
             break;
@@ -2846,12 +3013,12 @@ static void trigger_hit_action(int act, int param) {
             invalidate_md_cache();
             save_linux_settings();
             set_linux_toast_str(vga_desk_str(vga_lang_idx(g_lang), DS_RESET_TOAST), 0, 2200.0);
-            if (gate_changed && g_has_result && g_has_cached_audio && g_mode != MODE_LIVE && !g_live_active) launch_reanalysis_with_gate();
+            if (gate_changed && g_has_result && (g_has_cached_audio || g_cached_from_take_pcm) && g_mode != MODE_LIVE && !g_live_active) launch_reanalysis_with_gate();
             break;
         }
         case ACT_PRACTICE_LIVE:
             stop_audio_playback();
-            g_show_export_menu = 0; g_show_prompt_menu = 0;
+            close_linux_popovers();
             ensure_scratch();
             if (g_has_result && g_identity[0]) {
                 VGA_LOCK();
@@ -2911,10 +3078,13 @@ static void trigger_hit_action(int act, int param) {
                 g_fdlg.sel_idx = param;
                 if (g_fdlg.entries[param].is_dir) {
                     if (dbl) {
-                        char nxt[1024];
-                        if (strcmp(g_fdlg.dir, "/") == 0) snprintf(nxt, sizeof(nxt), "/%s", g_fdlg.entries[param].name);
-                        else snprintf(nxt, sizeof(nxt), "%s/%s", g_fdlg.dir, g_fdlg.entries[param].name);
-                        snprintf(g_fdlg.dir, sizeof(g_fdlg.dir), "%.511s", nxt);
+                        char *nxt = (char *)malloc(1024U);
+                        if (nxt) {
+                            if (strcmp(g_fdlg.dir, "/") == 0) snprintf(nxt, 1024U, "/%s", g_fdlg.entries[param].name);
+                            else snprintf(nxt, 1024U, "%s/%s", g_fdlg.dir, g_fdlg.entries[param].name);
+                            snprintf(g_fdlg.dir, sizeof(g_fdlg.dir), "%.511s", nxt);
+                            free(nxt);
+                        }
                         if (!g_fdlg.save_mode) g_fdlg.sel_name[0] = '\0';
                         fdlg_scan_dir();
                     }
@@ -2926,28 +3096,34 @@ static void trigger_hit_action(int act, int param) {
             break;
         case ACT_FDLG_CONFIRM:
             if (g_fdlg.sel_idx >= 0 && g_fdlg.sel_idx < g_fdlg.n_entries && g_fdlg.entries[g_fdlg.sel_idx].is_dir) {
-                char nxt[1024];
-                if (strcmp(g_fdlg.dir, "/") == 0) snprintf(nxt, sizeof(nxt), "/%s", g_fdlg.entries[g_fdlg.sel_idx].name);
-                else snprintf(nxt, sizeof(nxt), "%s/%s", g_fdlg.dir, g_fdlg.entries[g_fdlg.sel_idx].name);
-                snprintf(g_fdlg.dir, sizeof(g_fdlg.dir), "%.511s", nxt);
+                char *nxt = (char *)malloc(1024U);
+                if (nxt) {
+                    if (strcmp(g_fdlg.dir, "/") == 0) snprintf(nxt, 1024U, "/%s", g_fdlg.entries[g_fdlg.sel_idx].name);
+                    else snprintf(nxt, 1024U, "%s/%s", g_fdlg.dir, g_fdlg.entries[g_fdlg.sel_idx].name);
+                    snprintf(g_fdlg.dir, sizeof(g_fdlg.dir), "%.511s", nxt);
+                    free(nxt);
+                }
                 if (!g_fdlg.save_mode) g_fdlg.sel_name[0] = '\0';
                 fdlg_scan_dir();
             } else if (g_fdlg.sel_name[0]) {
-                char full[1024];
-                if (strcmp(g_fdlg.dir, "/") == 0) snprintf(full, sizeof(full), "/%s", g_fdlg.sel_name);
-                else snprintf(full, sizeof(full), "%s/%s", g_fdlg.dir, g_fdlg.sel_name);
-                if (g_fdlg.save_mode) {
-                    int ok = 0;
-                    if (g_fdlg.pending_export && g_fdlg.pending_export_len > 0) {
-                        ok = linux_write_file_bytes(full, g_fdlg.pending_export, g_fdlg.pending_export_len);
+                char *full = (char *)malloc(1024U);
+                if (full) {
+                    if (strcmp(g_fdlg.dir, "/") == 0) snprintf(full, 1024U, "/%s", g_fdlg.sel_name);
+                    else snprintf(full, 1024U, "%s/%s", g_fdlg.dir, g_fdlg.sel_name);
+                    if (g_fdlg.save_mode) {
+                        int ok = 0;
+                        if (g_fdlg.pending_export && g_fdlg.pending_export_len > 0) {
+                            ok = linux_write_file_bytes(full, g_fdlg.pending_export, g_fdlg.pending_export_len);
+                        }
+                        int sfmt = g_fdlg.save_fmt;
+                        free(g_fdlg.pending_export); g_fdlg.pending_export = NULL; g_fdlg.pending_export_len = 0;
+                        g_show_fdlg = 0;
+                        toast_export_result(sfmt, ok);
+                    } else {
+                        g_show_fdlg = 0;
+                        launch_async_file_analysis(full);
                     }
-                    int sfmt = g_fdlg.save_fmt;
-                    free(g_fdlg.pending_export); g_fdlg.pending_export = NULL; g_fdlg.pending_export_len = 0;
-                    g_show_fdlg = 0;
-                    toast_export_result(sfmt, ok);
-                } else {
-                    g_show_fdlg = 0;
-                    launch_async_file_analysis(full);
+                    free(full);
                 }
             }
             break;
@@ -2969,6 +3145,16 @@ static void tick_periodic(double *last_anim_ms, double *last_live_ms) {
             dirty = 1;
         }
         if (g_analyzing || g_playing) dirty = 1;
+        if (g_mode == MODE_LIVE && g_live_active) dirty = 1;
+        else if (!g_live_active && (g_live_smooth_rms > 0.0005 || g_live_peak_lvl > 0.0005)) {
+            VGA_LOCK();
+            g_live_smooth_rms *= 0.80;
+            g_live_peak_lvl   *= 0.80;
+            if (g_live_smooth_rms < 0.0006) g_live_smooth_rms = 0.0;
+            if (g_live_peak_lvl   < 0.0006) g_live_peak_lvl   = 0.0;
+            VGA_UNLOCK();
+            if (g_mode == MODE_LIVE) dirty = 1;
+        }
         if (g_copied_until_ms > 0.0 && now >= g_copied_until_ms) { g_copied_until_ms = 0.0; dirty = 1; }
         if (g_toast_until_ms > 0.0 && now >= g_toast_until_ms) { g_toast_until_ms = 0.0; g_toast_msg[0] = '\0'; dirty = 1; }
         if (dirty) request_redraw();
@@ -3043,6 +3229,8 @@ static void handle_key_press(uint32_t keysym, int ctrl_down) {
             if (g_identity_confirmed) { g_show_onboarding = 0; g_modal_scroll_y = 0.0; g_modal_scroll_max = 0.0; request_redraw(); }
         }
         else if (g_show_export_menu) { g_show_export_menu = 0; request_redraw(); }
+        else if (g_show_hdr_lang_menu) { g_show_hdr_lang_menu = 0; request_redraw(); }
+        else if (g_show_take_menu) { g_show_take_menu = 0; request_redraw(); }
         else if (g_show_settings) { g_show_settings = 0; g_modal_scroll_y = 0.0; g_modal_scroll_max = 0.0; request_redraw(); }
         else if (g_show_help)     { g_show_help = 0; g_modal_scroll_y = 0.0; g_modal_scroll_max = 0.0; request_redraw(); }
         else if (g_show_prompt_menu) { g_show_prompt_menu = 0; request_redraw(); }
@@ -3108,6 +3296,8 @@ static void handle_key_press(uint32_t keysym, int ctrl_down) {
         double tgt_s = vga_clamp(cur_s + ((keysym == 0xFF53) ? step_s : -step_s), 0.0, (tot_s > 0.04) ? (tot_s - 0.02) : 0.0);
         if (g_playing) seek_or_start_playback(tgt_s, 0);
         else { VGA_LOCK(); g_play_pos_s = tgt_s; VGA_UNLOCK(); request_redraw(); }
+    } else if (!ctrl_down && !vga_modal_active() && g_mode == MODE_RESULT && g_n_takes >= 2 && (keysym == '[' || keysym == ']')) {
+        trigger_hit_action((keysym == '[') ? ACT_TAKE_PREV : ACT_TAKE_NEXT, 0);
     } else if (!ctrl_down && !vga_modal_active() && ((keysym >= '1' && keysym <= '5') || (keysym >= 0xFFB1 && keysym <= 0xFFB5))) {
         int ti = (keysym >= 0xFFB1) ? (int)(keysym - 0xFFB1) : (int)(keysym - '1');
         if (g_has_result) trigger_hit_action(ACT_TAB_SELECT, ti);
@@ -3364,6 +3554,225 @@ static void x11_present(void) {
     }
 }
 
+static void run_self_test_snapshots(const char *dump_dir, void (*present_fn)(void)) {
+    if (!dump_dir || !dump_dir[0] || !present_fn) return;
+    mkdir_p(dump_dir);
+    extern void write_ppm_snapshot(const char *dir, const char *name);
+
+    int sm = g_mode, st = g_tab, ss = g_show_settings, shv = g_show_help, sf = g_show_fdlg,
+        se = g_show_export_menu, so = g_show_onboarding, ssc = g_ui_scale_pct;
+    char sth[8]; snprintf(sth, sizeof(sth), "%s", g_theme);
+    g_show_settings = g_show_help = g_show_fdlg = g_show_export_menu = g_show_onboarding = 0;
+    close_linux_popovers();
+
+    g_mode = MODE_WELCOME; g_show_onboarding = 1; present_fn(); write_ppm_snapshot(dump_dir, "00_onboarding.ppm");
+    g_show_onb_lang_menu = 1; present_fn(); write_ppm_snapshot(dump_dir, "00b_onboarding_lang.ppm");
+    g_show_onb_lang_menu = 0; g_show_onboarding = 0;
+    g_mode = MODE_WELCOME; present_fn(); write_ppm_snapshot(dump_dir, "01_welcome.ppm");
+    g_show_hdr_lang_menu = 1; present_fn(); write_ppm_snapshot(dump_dir, "01b_hdr_lang_menu.ppm");
+    g_show_hdr_lang_menu = 0;
+
+    if (g_has_result) {
+        char sid[16], slg[8];
+        int spr = g_prompt_idx;
+        snprintf(sid, sizeof(sid), "%s", g_identity);
+        snprintf(slg, sizeof(slg), "%s", g_lang);
+
+        /* 1. Single-take Overview (verifies zero extra take clutter when g_n_takes == 1) */
+        g_mode = MODE_RESULT;
+        g_tab = TAB_OVERVIEW; present_fn(); write_ppm_snapshot(dump_dir, "02_overview.ppm");
+
+        snprintf(g_identity, sizeof(g_identity), "female");
+        g_tab = TAB_COACHING; present_fn(); write_ppm_snapshot(dump_dir, "03_coaching.ppm");
+        snprintf(g_lang, sizeof(g_lang), "es");
+        present_fn(); write_ppm_snapshot(dump_dir, "17_coaching_es.ppm");
+        snprintf(g_lang, sizeof(g_lang), "%s", slg);
+        trigger_hit_action(ACT_PRACTICE_LIVE, 0);
+        present_fn(); write_ppm_snapshot(dump_dir, "18_live_drill.ppm");
+        g_has_active_drill = 0; g_prompt_idx = spr; g_mode = MODE_RESULT;
+        snprintf(g_identity, sizeof(g_identity), "%s", sid);
+
+        g_tab = TAB_PITCH; present_fn(); write_ppm_snapshot(dump_dir, "04_pitch.ppm");
+        {
+            double sv_ps = g_play_pos_s; int sv_pl = g_playing;
+            int sv_mx = g_mouse_x, sv_my = g_mouse_y;
+            g_play_pos_s = 5.33; g_playing = 0;
+            present_fn(); write_ppm_snapshot(dump_dir, "04b_pitch_playhead_dark.ppm");
+            g_mouse_x = g_pitch_plot_x + (int)(g_pitch_plot_w * 0.42);
+            g_mouse_y = g_header_h + 380;
+            present_fn(); write_ppm_snapshot(dump_dir, "04c_pitch_hover_paused.ppm");
+            g_mouse_x = sv_mx; g_mouse_y = sv_my;
+            g_play_pos_s = sv_ps; g_playing = sv_pl;
+        }
+        g_tab = TAB_FORMANTS; present_fn(); write_ppm_snapshot(dump_dir, "05_formants.ppm");
+        {
+            int sv_mx = g_mouse_x, sv_my = g_mouse_y;
+            g_mouse_x = 340; g_mouse_y = g_header_h + 440;
+            present_fn(); write_ppm_snapshot(dump_dir, "05b_formants_hover.ppm");
+            g_mouse_x = sv_mx; g_mouse_y = sv_my;
+        }
+
+        /* 2. 16-Language Multi-Script Verification (Latin, Extended Latin, Cyrillic, CJK, Hangul) */
+        {
+            static const struct { const char *code; const char *fn; } lshots[] = {
+                {"de", "19_overview_de.ppm"}, {"ru", "20_overview_ru.ppm"}, {"ja", "21_overview_ja.ppm"},
+                {"zh", "22_overview_zh.ppm"}, {"ko", "23_overview_ko.ppm"}, {"tr", "24_overview_tr.ppm"},
+                {"uk", "25_overview_uk.ppm"}, {"sv", "26_overview_sv.ppm"}, {"id", "27_overview_id.ppm"}
+            };
+            g_tab = TAB_OVERVIEW;
+            for (int k = 0; k < 9; ++k) {
+                if (vga_lang_idx(lshots[k].code) > 0 || strcmp(lshots[k].code, "en") == 0) {
+                    snprintf(g_lang, sizeof(g_lang), "%s", lshots[k].code);
+                    present_fn(); write_ppm_snapshot(dump_dir, lshots[k].fn);
+                }
+            }
+            snprintf(g_lang, sizeof(g_lang), "%s", slg);
+        }
+
+        /* 3. Multi-Take Session Biofeedback & Progress Delta Verification */
+        {
+            VgaResult *saved_r = (VgaResult *)calloc(1, sizeof(VgaResult));
+            if (saved_r && vga_clone_result(&g_res, saved_r)) {
+                snprintf(g_identity, sizeof(g_identity), "female");
+                VGA_LOCK();
+                vga_session_free_all();
+                /* Take 1: baseline before drill */
+                g_res.female_pct = vga_clamp(saved_r->female_pct - 9.2, 5.0, 92.0);
+                g_res.male_pct   = 100.0 - g_res.female_pct;
+                if (saved_r->f0_median > 20.0) g_res.f0_median = saved_r->f0_median - 18.0;
+                if (saved_r->vtl_cm > 8.0)     g_res.vtl_cm    = saved_r->vtl_cm + 0.6;
+                snprintf(g_res.filename, sizeof(g_res.filename), "take1_baseline.wav");
+                vga_session_record_current_locked(0);
+
+                /* Take 2: intermediate drill practice */
+                g_res.female_pct = vga_clamp(saved_r->female_pct - 4.8, 5.0, 95.0);
+                g_res.male_pct   = 100.0 - g_res.female_pct;
+                if (saved_r->f0_median > 20.0) g_res.f0_median = saved_r->f0_median - 11.0;
+                if (saved_r->vtl_cm > 8.0)     g_res.vtl_cm    = saved_r->vtl_cm + 0.4;
+                snprintf(g_res.filename, sizeof(g_res.filename), "take2_resonance_drill.wav");
+                vga_session_record_current_locked(0);
+
+                /* Take 3: current improved take */
+                vga_free_result(&g_res);
+                vga_clone_result(saved_r, &g_res);
+                vga_session_record_current_locked(0);
+                VGA_UNLOCK();
+
+                g_tab = TAB_OVERVIEW; g_scroll_y = 0.0;
+                present_fn(); write_ppm_snapshot(dump_dir, "28_multitake_delta_dark.ppm");
+                g_show_take_menu = 1;
+                present_fn(); write_ppm_snapshot(dump_dir, "29_multitake_popover_dark.ppm");
+                g_show_take_menu = 0;
+                snprintf(g_theme, sizeof(g_theme), "light");
+                present_fn(); write_ppm_snapshot(dump_dir, "30_multitake_delta_light.ppm");
+                snprintf(g_theme, sizeof(g_theme), "%s", sth);
+
+                VGA_LOCK();
+                vga_session_free_all();
+                vga_free_result(&g_res);
+                g_res = *saved_r;
+                vga_session_record_current_locked(0);
+                VGA_UNLOCK();
+                free(saved_r);
+            } else {
+                free(saved_r);
+            }
+            snprintf(g_identity, sizeof(g_identity), "%s", sid);
+        }
+
+        g_tab = TAB_DETAILS;  present_fn(); write_ppm_snapshot(dump_dir, "06_details.ppm");
+        g_tab = TAB_OVERVIEW;
+        g_show_export_menu = 1; present_fn(); write_ppm_snapshot(dump_dir, "12_export_menu.ppm");
+        g_show_export_menu = 0;
+        g_ui_scale_pct = 125; g_scroll_y = 0.0; present_fn(); write_ppm_snapshot(dump_dir, "13_scale_125_overview.ppm");
+        g_ui_scale_pct = 150; g_scroll_y = 0.0; present_fn(); write_ppm_snapshot(dump_dir, "15_scale_150_overview.ppm");
+        g_show_settings = 1; present_fn(); write_ppm_snapshot(dump_dir, "14_scale_150_settings.ppm");
+        g_show_settings = 0;
+        dump_self_test_exports(dump_dir);
+        g_ui_scale_pct = 100;
+    }
+
+    /* 4. Live Studio Idle + Active Signal Meter & Voice Goal Target Pitch Band */
+    g_ui_scale_pct = 175; g_mode = MODE_LIVE; g_scroll_y = 0.0; present_fn(); write_ppm_snapshot(dump_dir, "16_scale_175_live.ppm");
+    g_ui_scale_pct = 100; g_scroll_y = 0.0;
+    g_mode = MODE_LIVE; present_fn(); write_ppm_snapshot(dump_dir, "07_live.ppm");
+    {
+        char sv_lg_l[8]; snprintf(sv_lg_l, sizeof(sv_lg_l), "%s", g_lang);
+        snprintf(g_lang, sizeof(g_lang), "ru");
+        present_fn(); write_ppm_snapshot(dump_dir, "33_live_ru_idle.ppm");
+        snprintf(g_lang, sizeof(g_lang), "%s", sv_lg_l);
+    }
+    {
+        char sid_l[16], sv_lg_a[8];
+        snprintf(sid_l, sizeof(sid_l), "%s", g_identity);
+        snprintf(sv_lg_a, sizeof(sv_lg_a), "%s", g_lang);
+        snprintf(g_identity, sizeof(g_identity), "female");
+        VGA_LOCK();
+        g_live_active = 1;
+        g_live_smooth_rms = 0.088;
+        g_live_peak_lvl   = 0.29;
+        g_live_snap.elapsed_s = 4.6;
+        g_live_snap.voiced_s = 3.8;
+        g_live_snap.voiced_count = 38;
+        g_live_snap.cur_f0 = 198.4;
+        g_live_snap.f0_median = 194.2;
+        g_live_snap.vtl_cm = 15.1;
+        g_live_snap.overall_female_pct = 79.4;
+        g_live_snap.overall_male_pct = 20.6;
+        g_live_snap.cur_female_pct = 82.1;
+        g_live_snap.level_rms = 0.088;
+        g_live_hist_n = 46;
+        for (int i = 0; i < 46; ++i) {
+            double ti = (double)i * 0.1;
+            g_live_hist[i].t = ti;
+            g_live_hist[i].f0 = (i % 13 == 6) ? -1.0 : (182.0 + 18.0 * sin(ti * 1.9) + 0.35 * (double)i);
+            g_live_hist[i].rms = 0.065 + 0.035 * fabs(sin(ti * 2.7));
+            g_live_hist[i].f_pct = 71.0 + 0.20 * (double)i;
+            g_live_hist[i].inst_pct = 74.0 + 9.0 * sin(ti * 1.7);
+        }
+        VGA_UNLOCK();
+        present_fn(); write_ppm_snapshot(dump_dir, "31_live_active_meter_dark.ppm");
+        snprintf(g_lang, sizeof(g_lang), "ru");
+        present_fn(); write_ppm_snapshot(dump_dir, "34_live_ru_active_female.ppm");
+        snprintf(g_lang, sizeof(g_lang), "de");
+        present_fn(); write_ppm_snapshot(dump_dir, "35_live_de_active_female.ppm");
+        snprintf(g_lang, sizeof(g_lang), "%s", sv_lg_a);
+        snprintf(g_theme, sizeof(g_theme), "light");
+        present_fn(); write_ppm_snapshot(dump_dir, "32_live_active_meter_light.ppm");
+        snprintf(g_theme, sizeof(g_theme), "%s", sth);
+        VGA_LOCK();
+        g_live_active = 0;
+        g_live_smooth_rms = 0.0;
+        g_live_peak_lvl = 0.0;
+        memset(&g_live_snap, 0, sizeof(g_live_snap));
+        g_live_hist_n = 0;
+        VGA_UNLOCK();
+        snprintf(g_identity, sizeof(g_identity), "%s", sid_l);
+    }
+
+    g_mode = g_has_result ? MODE_RESULT : MODE_WELCOME; g_tab = TAB_OVERVIEW;
+    g_show_settings = 1; present_fn(); write_ppm_snapshot(dump_dir, "08_settings.ppm"); g_show_settings = 0;
+    g_show_help = 1; g_anim_result_t = 1.0;
+    present_fn(); write_ppm_snapshot(dump_dir, "09_help.ppm"); g_show_help = 0;
+    open_builtin_fdlg(0, 0, NULL, 0, NULL); present_fn(); write_ppm_snapshot(dump_dir, "10_fdlg.ppm"); g_show_fdlg = 0;
+    snprintf(g_theme, sizeof(g_theme), "light"); present_fn(); write_ppm_snapshot(dump_dir, "11_light.ppm");
+    {
+        int sv_m = g_mode, sv_t = g_tab, sv_pl = g_playing; double sv_ps = g_play_pos_s;
+        g_mode = MODE_WELCOME; present_fn(); write_ppm_snapshot(dump_dir, "11a_light_welcome.ppm");
+        if (g_has_result) {
+            g_mode = MODE_RESULT; g_tab = TAB_PITCH; g_play_pos_s = 5.33; g_playing = 0;
+            present_fn(); write_ppm_snapshot(dump_dir, "11b_light_pitch_playhead.ppm");
+            g_tab = TAB_COACHING; g_play_pos_s = sv_ps;
+            present_fn(); write_ppm_snapshot(dump_dir, "11c_light_coaching.ppm");
+        }
+        g_mode = MODE_LIVE; present_fn(); write_ppm_snapshot(dump_dir, "11d_light_live.ppm");
+        g_mode = sv_m; g_tab = sv_t; g_playing = sv_pl; g_play_pos_s = sv_ps;
+    }
+    snprintf(g_theme, sizeof(g_theme), "%s", sth);
+    g_mode = sm; g_tab = st; g_show_settings = ss; g_show_help = shv; g_show_fdlg = sf;
+    g_show_export_menu = se; g_show_onboarding = so; g_ui_scale_pct = ssc;
+}
+
 static int run_x11_gui(const char *initial_audio, int self_test, const char *dump_dir) {
     if (!load_x11()) return -1;
     g_x11.dpy = g_x11.XOpenDisplay(NULL);
@@ -3462,96 +3871,7 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
         }
         g_anim_result_t = 1.0;
         x11_present();
-        if (dump_dir && dump_dir[0]) {
-            mkdir_p(dump_dir);
-            extern void write_ppm_snapshot(const char *dir, const char *name);
-            /* save all representative frames */
-            int sm = g_mode, st = g_tab, ss = g_show_settings, shv = g_show_help, sf = g_show_fdlg, se = g_show_export_menu, so = g_show_onboarding, ssc = g_ui_scale_pct;
-            char sth[8]; snprintf(sth, sizeof(sth), "%s", g_theme);
-            g_show_settings = g_show_help = g_show_fdlg = g_show_export_menu = g_show_onboarding = g_show_onb_lang_menu = 0;
-            g_mode = MODE_WELCOME; g_show_onboarding = 1; x11_present(); write_ppm_snapshot(dump_dir, "00_onboarding.ppm");
-            g_show_onb_lang_menu = 1; x11_present(); write_ppm_snapshot(dump_dir, "00b_onboarding_lang.ppm");
-            g_show_onb_lang_menu = 0; g_show_onboarding = 0;
-            g_mode = MODE_WELCOME; x11_present(); write_ppm_snapshot(dump_dir, "01_welcome.ppm");
-            if (g_has_result) {
-                char sid[16], slg[8];
-                int spr = g_prompt_idx;
-                snprintf(sid, sizeof(sid), "%s", g_identity);
-                snprintf(slg, sizeof(slg), "%s", g_lang);
-                g_mode = MODE_RESULT;
-                g_tab = TAB_OVERVIEW; x11_present(); write_ppm_snapshot(dump_dir, "02_overview.ppm");
-                snprintf(g_identity, sizeof(g_identity), "female");
-                g_tab = TAB_COACHING; x11_present(); write_ppm_snapshot(dump_dir, "03_coaching.ppm");
-                snprintf(g_lang, sizeof(g_lang), "es");
-                x11_present(); write_ppm_snapshot(dump_dir, "17_coaching_es.ppm");
-                snprintf(g_lang, sizeof(g_lang), "%s", slg);
-                trigger_hit_action(ACT_PRACTICE_LIVE, 0);
-                x11_present(); write_ppm_snapshot(dump_dir, "18_live_drill.ppm");
-                g_has_active_drill = 0; g_prompt_idx = spr; g_mode = MODE_RESULT;
-                snprintf(g_identity, sizeof(g_identity), "%s", sid);
-                g_tab = TAB_PITCH;    x11_present(); write_ppm_snapshot(dump_dir, "04_pitch.ppm");
-                {
-                    double sv_ps = g_play_pos_s; int sv_pl = g_playing;
-                    int sv_mx = g_mouse_x, sv_my = g_mouse_y;
-                    g_play_pos_s = 5.33; g_playing = 0;
-                    x11_present(); write_ppm_snapshot(dump_dir, "04b_pitch_playhead_dark.ppm");
-                    /* Paused hover inspection over voiced contour + unvoiced region */
-                    g_mouse_x = g_pitch_plot_x + (int)(g_pitch_plot_w * 0.42);
-                    g_mouse_y = g_header_h + 380;
-                    x11_present(); write_ppm_snapshot(dump_dir, "04c_pitch_hover_paused.ppm");
-                    g_mouse_x = sv_mx; g_mouse_y = sv_my;
-                    g_play_pos_s = sv_ps; g_playing = sv_pl;
-                }
-                g_tab = TAB_FORMANTS; x11_present(); write_ppm_snapshot(dump_dir, "05_formants.ppm");
-                {
-                    int sv_mx = g_mouse_x, sv_my = g_mouse_y;
-                    g_mouse_x = 340; g_mouse_y = g_header_h + 440;
-                    x11_present(); write_ppm_snapshot(dump_dir, "05b_formants_hover.ppm");
-                    g_mouse_x = sv_mx; g_mouse_y = sv_my;
-                }
-                {
-                    char sv_lg[8]; snprintf(sv_lg, sizeof(sv_lg), "%s", g_lang);
-                    g_tab = TAB_OVERVIEW;
-                    snprintf(g_lang, sizeof(g_lang), "de"); x11_present(); write_ppm_snapshot(dump_dir, "19_overview_de.ppm");
-                    snprintf(g_lang, sizeof(g_lang), "ru"); x11_present(); write_ppm_snapshot(dump_dir, "20_overview_ru.ppm");
-                    snprintf(g_lang, sizeof(g_lang), "ja"); x11_present(); write_ppm_snapshot(dump_dir, "21_overview_ja.ppm");
-                    snprintf(g_lang, sizeof(g_lang), "%s", sv_lg);
-                }
-                g_tab = TAB_DETAILS;  x11_present(); write_ppm_snapshot(dump_dir, "06_details.ppm");
-                g_tab = TAB_OVERVIEW;
-                g_show_export_menu = 1; x11_present(); write_ppm_snapshot(dump_dir, "12_export_menu.ppm");
-                g_show_export_menu = 0;
-                g_ui_scale_pct = 125; g_scroll_y = 0.0; x11_present(); write_ppm_snapshot(dump_dir, "13_scale_125_overview.ppm");
-                g_ui_scale_pct = 150; g_scroll_y = 0.0; x11_present(); write_ppm_snapshot(dump_dir, "15_scale_150_overview.ppm");
-                g_show_settings = 1; x11_present(); write_ppm_snapshot(dump_dir, "14_scale_150_settings.ppm");
-                g_show_settings = 0;
-                dump_self_test_exports(dump_dir);
-                g_ui_scale_pct = 100;
-            }
-            g_ui_scale_pct = 175; g_mode = MODE_LIVE; g_scroll_y = 0.0; x11_present(); write_ppm_snapshot(dump_dir, "16_scale_175_live.ppm");
-            g_ui_scale_pct = 100; g_scroll_y = 0.0;
-            g_mode = MODE_LIVE;     x11_present(); write_ppm_snapshot(dump_dir, "07_live.ppm");
-            g_mode = g_has_result ? MODE_RESULT : MODE_WELCOME; g_tab = TAB_OVERVIEW;
-            g_show_settings = 1;    x11_present(); write_ppm_snapshot(dump_dir, "08_settings.ppm"); g_show_settings = 0;
-            g_show_help = 1;        g_anim_result_t = 1.0;
-            x11_present(); write_ppm_snapshot(dump_dir, "09_help.ppm");     g_show_help = 0;
-            open_builtin_fdlg(0, 0, NULL, 0, NULL); x11_present(); write_ppm_snapshot(dump_dir, "10_fdlg.ppm"); g_show_fdlg = 0;
-            snprintf(g_theme, sizeof(g_theme), "light"); x11_present(); write_ppm_snapshot(dump_dir, "11_light.ppm");
-            {
-                int sv_m = g_mode, sv_t = g_tab, sv_pl = g_playing; double sv_ps = g_play_pos_s;
-                g_mode = MODE_WELCOME; x11_present(); write_ppm_snapshot(dump_dir, "11a_light_welcome.ppm");
-                if (g_has_result) {
-                    g_mode = MODE_RESULT; g_tab = TAB_PITCH; g_play_pos_s = 5.33; g_playing = 0;
-                    x11_present(); write_ppm_snapshot(dump_dir, "11b_light_pitch_playhead.ppm");
-                    g_tab = TAB_COACHING; g_play_pos_s = sv_ps;
-                    x11_present(); write_ppm_snapshot(dump_dir, "11c_light_coaching.ppm");
-                }
-                g_mode = MODE_LIVE; x11_present(); write_ppm_snapshot(dump_dir, "11d_light_live.ppm");
-                g_mode = sv_m; g_tab = sv_t; g_playing = sv_pl; g_play_pos_s = sv_ps;
-            }
-            snprintf(g_theme, sizeof(g_theme), "%s", sth);
-            g_mode = sm; g_tab = st; g_show_settings = ss; g_show_help = shv; g_show_fdlg = sf; g_show_export_menu = se; g_show_onboarding = so; g_ui_scale_pct = ssc;
-        }
+        run_self_test_snapshots(dump_dir, x11_present);
         g_running = 0;
     }
 
@@ -3585,7 +3905,7 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                     }
                     int nh = find_hit_at(mx, my);
                     int over_chart = (g_mode == MODE_RESULT && (g_tab == TAB_OVERVIEW || g_tab == TAB_PITCH || g_tab == TAB_FORMANTS ||
-                                      (my >= g_header_h + 140 && my <= g_header_h + 195)));
+                                      (my >= g_header_h + 135 && my <= g_header_h + 228)));
                     if (nh != g_hover_idx || over_chart) {
                         g_hover_idx = nh;
                         g_need_redraw = 1;
@@ -3628,7 +3948,7 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                             g_scrub_start_mx = mx;
                             g_scrub_dragged = 0;
                             g_down_idx = -1;
-                            g_show_export_menu = 0;
+                            close_linux_popovers();
                             seek_from_mouse_x(g_scrub_act, mx, 0);
                             break;
                         }
@@ -3684,8 +4004,8 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                         if (g_x11.XGetWindowProperty(g_x11.dpy, g_x11.win, ev.xselection.property, 0, 4096, 1, 0, &act_t, &act_f, &ni, &ba, &data) == 0 && data) {
                             char dropped[1024] = "";
                             if (!(g_show_onboarding && !g_identity_confirmed) && !g_analyzing && extract_dropped_filepath((const char *)data, dropped, sizeof(dropped))) {
-                                g_show_settings = 0; g_show_help = 0; g_show_prompt_menu = 0; g_show_export_menu = 0; g_show_fdlg = 0;
-                                g_show_onboarding = 0;
+                                g_show_settings = 0; g_show_help = 0; g_show_fdlg = 0; g_show_onboarding = 0;
+                                close_linux_popovers();
                                 launch_async_file_analysis(dropped);
                             }
                             g_x11.XFree(data);
@@ -3883,7 +4203,7 @@ static void wl_on_ptr_motion(void *d, void *p, uint32_t t, int32_t sx, int32_t s
     }
     int nh = find_hit_at(lmx, lmy);
     int over_chart = (g_mode == MODE_RESULT && (g_tab == TAB_OVERVIEW || g_tab == TAB_PITCH || g_tab == TAB_FORMANTS ||
-                      (lmy >= g_header_h + 140 && lmy <= g_header_h + 195)));
+                      (lmy >= g_header_h + 135 && lmy <= g_header_h + 228)));
     if (nh != g_hover_idx || over_chart) { g_hover_idx = nh; g_need_redraw = 1; }
 }
 static void wl_on_ptr_button(void *d, void *p, uint32_t ser, uint32_t t, uint32_t btn, uint32_t st) {
@@ -3916,7 +4236,7 @@ static void wl_on_ptr_button(void *d, void *p, uint32_t ser, uint32_t t, uint32_
             g_scrub_start_mx = lmx;
             g_scrub_dragged = 0;
             g_down_idx = -1;
-            g_show_export_menu = 0;
+            close_linux_popovers();
             seek_from_mouse_x(g_scrub_act, lmx, 0);
             return;
         }
@@ -3968,6 +4288,8 @@ static void wl_on_kbd_key(void *d, void *k, uint32_t ser, uint32_t t, uint32_t k
     else if (key == 81 && !g_wl.ctrl_down) handle_key_press('3', 0);
     else if (key == 75 && !g_wl.ctrl_down) handle_key_press('4', 0);
     else if (key == 76 && !g_wl.ctrl_down) handle_key_press('5', 0);
+    else if (key == 26 /* KEY_LEFTBRACE */  && !g_wl.ctrl_down) handle_key_press('[', 0);
+    else if (key == 27 /* KEY_RIGHTBRACE */ && !g_wl.ctrl_down) handle_key_press(']', 0);
     else if (key == 105 /* KEY_LEFT */)     handle_key_press(0xFF51U, g_wl.ctrl_down);
     else if (key == 106 /* KEY_RIGHT */)    handle_key_press(0xFF53U, g_wl.ctrl_down);
     else if (key == 104 /* KEY_PAGEUP */)   handle_key_press(0xFF55U, 0);
@@ -4182,25 +4504,7 @@ static int run_wayland_gui(const char *initial_audio, int self_test, const char 
         }
         g_anim_result_t = 1.0;
         wl_present();
-        if (dump_dir && dump_dir[0]) {
-            mkdir_p(dump_dir);
-            extern void write_ppm_snapshot(const char *dir, const char *name);
-            g_mode = MODE_WELCOME; g_show_onboarding = 1; wl_present(); write_ppm_snapshot(dump_dir, "00_onboarding.ppm"); g_show_onboarding = 0;
-            g_mode = MODE_WELCOME; wl_present(); write_ppm_snapshot(dump_dir, "01_welcome.ppm");
-            if (g_has_result) {
-                g_mode = MODE_RESULT;
-                g_tab = TAB_OVERVIEW; wl_present(); write_ppm_snapshot(dump_dir, "02_overview.ppm");
-                g_tab = TAB_DETAILS;  wl_present(); write_ppm_snapshot(dump_dir, "06_details.ppm");
-                g_tab = TAB_OVERVIEW;
-                g_show_export_menu = 1; wl_present(); write_ppm_snapshot(dump_dir, "12_export_menu.ppm");
-                g_show_export_menu = 0;
-                dump_self_test_exports(dump_dir);
-            }
-            g_mode = MODE_LIVE;     wl_present(); write_ppm_snapshot(dump_dir, "07_live.ppm");
-            g_mode = g_has_result ? MODE_RESULT : MODE_WELCOME; g_tab = TAB_OVERVIEW;
-            g_show_settings = 1;    wl_present(); write_ppm_snapshot(dump_dir, "08_settings.ppm"); g_show_settings = 0;
-            g_show_help = 1;        wl_present(); write_ppm_snapshot(dump_dir, "09_help.ppm");     g_show_help = 0;
-        }
+        run_self_test_snapshots(dump_dir, wl_present);
         g_running = 0;
     }
 
@@ -4303,7 +4607,7 @@ static void print_usage(const char *prog) {
     printf("  %s --cli <audio_file> [options]  Run CLI analysis and print Markdown\n", prog);
     printf("  %s --json <audio_file> [options] Run CLI analysis and print JSON\n\n", prog);
     printf("Options:\n");
-    printf("  --lang <code>        en, de, es, fr, it, pt, nl, pl, ru, ja\n");
+    printf("  --lang <code>        en, de, es, fr, it, pt, nl, pl, ru, ja, zh, ko, tr, uk, sv, id\n");
     printf("  --expl <mode>        beginner (default), combined, expert\n");
     printf("  --scale <pct>        100, 115, 125, 150, 175\n");
     printf("  --identity <id>      female, male, nonbinary\n");
@@ -4426,6 +4730,7 @@ int main(int argc, char **argv) {
     free(g_fdlg.pending_export);
     free(g_live_pcm);
     vga_free_audio_data(&g_cached_audio);
+    vga_session_free_all();
     free(g_play_pcm_raw);
     free(g_play_pcm_boost);
     vga_free_result(&g_res);
