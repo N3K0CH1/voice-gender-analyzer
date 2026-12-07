@@ -4,9 +4,10 @@
     {
       "name": "Linux GCC x64",
       "includePath": [
-        "${workspaceFolder}/src/core",
-        "${workspaceFolder}/src/platform",
-        "${workspaceFolder}/src/third_party"
+        "${workspaceFolder}/core",
+        "${workspaceFolder}/core/third_party",
+        "${workspaceFolder}/desktop/ui",
+        "${workspaceFolder}/desktop/linux"
       ],
       "defines": [
         "VGA_LINUX_SYMVERS"
@@ -14,6 +15,41 @@
       "compilerPath": "/usr/bin/gcc",
       "cStandard": "gnu11",
       "intelliSenseMode": "linux-gcc-x64"
+    },
+    {
+      "name": "Windows x64 Freestanding Cross-Build",
+      "includePath": [
+        "${workspaceFolder}/desktop/win/win_inc",
+        "${workspaceFolder}/core",
+        "${workspaceFolder}/core/third_party",
+        "${workspaceFolder}/desktop/ui",
+        "${workspaceFolder}/desktop/win"
+      ],
+      "defines": [],
+      "compilerPath": "/usr/bin/gcc",
+      "compilerArgs": [
+        "-mabi=ms",
+        "-ffreestanding",
+        "-nostdinc"
+      ],
+      "cStandard": "gnu11",
+      "intelliSenseMode": "linux-gcc-x64"
+    },
+    {
+      "name": "Android NDK JNI",
+      "includePath": [
+        "${workspaceFolder}/core",
+        "${workspaceFolder}/core/third_party",
+        "${workspaceFolder}/android/jni",
+        "${env:HOME}/.local/vga-android-toolchain/sdk/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
+      ],
+      "defines": [
+        "__ANDROID__",
+        "_GNU_SOURCE",
+        "_FILE_OFFSET_BITS=64"
+      ],
+      "cStandard": "c99",
+      "intelliSenseMode": "linux-clang-arm64"
     }
   ]
 }

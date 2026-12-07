@@ -6,7 +6,7 @@
       "type": "shell",
       "command": "bash",
       "args": [
-        "scripts/build.sh"
+        "scripts/build_linux.sh"
       ],
       "options": {
         "cwd": "${workspaceFolder}"
@@ -18,19 +18,48 @@
       "problemMatcher": "$gcc"
     },
     {
-      "label": "Run Linux App",
+      "label": "Build Windows PE32+ Executable",
       "type": "shell",
-      "command": "./build/VoiceGenderAnalyzer-linux-x86_64",
+      "command": "python3",
+      "args": [
+        "scripts/build_win_pe.py"
+      ],
       "options": {
         "cwd": "${workspaceFolder}"
       },
-      "dependsOn": "Build Linux Binary",
+      "group": "build",
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "Build Android Universal APK",
+      "type": "shell",
+      "command": "bash",
+      "args": [
+        "scripts/build_android_apk.sh"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": "build",
       "problemMatcher": []
     },
     {
-      "label": "Clean Build",
+      "label": "Run Unified QA Suite",
       "type": "shell",
-      "command": "rm -rf build",
+      "command": "bash",
+      "args": [
+        "tests/run_qa_all.sh"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": "test",
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "Clean Build Intermediates",
+      "type": "shell",
+      "command": "make clean",
       "options": {
         "cwd": "${workspaceFolder}"
       },

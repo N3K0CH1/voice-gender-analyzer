@@ -1,5 +1,8 @@
 {
   "recommendations": [
-    "ms-vscode.cpptools"
+    "ms-vscode.cpptools",
+    "ms-python.python",
+    "vscjava.vscode-java-pack",
+    "redhat.vscode-xml"
   ]
 }

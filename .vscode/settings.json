@@ -1,11 +1,9 @@
 {
-  "editor.tabSize": 4,
-  "editor.insertSpaces": true,
-  "C_Cpp.clang_format_fallbackStyle": "{ BasedOnStyle: LLVM, IndentWidth: 4, ColumnLimit: 120 }",
-  "files.exclude": {
-    "**/build": true
-  },
-  "search.exclude": {
-    "**/build": true
+  "java.project.sourcePaths": [
+    "android/java"
+  ],
+  "files.associations": {
+    "*.h": "c",
+    "*.c": "c"
   }
 }

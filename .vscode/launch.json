@@ -5,7 +5,7 @@
       "name": "Launch Voice Gender Analyzer (Linux)",
       "type": "cppdbg",
       "request": "launch",
-      "program": "${workspaceFolder}/build/VoiceGenderAnalyzer-linux-x86_64",
+      "program": "${workspaceFolder}/VoiceGenderAnalyzer-linux-x86_64",
       "args": [],
       "stopAtEntry": false,
       "cwd": "${workspaceFolder}",

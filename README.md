@@ -4,16 +4,16 @@
 
 # Voice Gender & Acoustic Analyzer
 
-**Studio-grade, 100% offline 5-pillar psychoacoustic voice resonance, pitch, vowel clarity & privacy-gated coaching suite — engineered in pure native C for Linux, Windows, and Android.**
+**Studio-grade, 100% offline 5-pillar psychoacoustic voice resonance, pitch, vowel clarity & privacy-gated coaching suite — unified native C architecture for Linux, Windows, and Android.**
 
-[![Release v1.4.0](https://img.shields.io/badge/Release-v1.4.0-7c5cff?style=flat-square)](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.4.0)
+[![Release v1.5.0](https://img.shields.io/badge/Release-v1.5.0-7c5cff?style=flat-square)](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.5.0)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 ![100% Offline · Zero Telemetry](https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_Zero_Telemetry-10b981?style=flat-square)
 ![Linux · Windows · Android](https://img.shields.io/badge/Platforms-Linux_%C2%B7_Windows_%C2%B7_Android-3b82f6?style=flat-square)
 ![16 Languages](https://img.shields.io/badge/Localization-16_Languages-f59e0b?style=flat-square)
-![Native C / Win32 / JNI](https://img.shields.io/badge/Engine-Native_C_%2F_Win32_%2F_JNI-ec4899?style=flat-square)
+![Unified Native C / Win32 / JNI](https://img.shields.io/badge/Engine-Unified_C_%2F_Win32_%2F_JNI-ec4899?style=flat-square)
 
-[**Download Binaries**](#platform-branches-and-direct-downloads) · [**5-Pillar Engine**](#5-pillar-psychoacoustic-dsp-architecture) · [**Screenshots**](#visual-feature-tour) · [**CLI & Shortcuts**](#keyboard-shortcuts-and-cli-automation) · [**Build from Source**](#build-from-source)
+[**Download Binaries**](#platform-branches-and-direct-downloads) · [**5-Pillar Engine**](#5-pillar-psychoacoustic-dsp-architecture) · [**Screenshots**](#visual-feature-tour) · [**CLI & Shortcuts**](#keyboard-shortcuts-and-cli-automation) · [**Build & QA Suite**](#build-from-source)
 
 </div>
 
@@ -32,23 +32,23 @@
 
 ## Platform Branches and Direct Downloads
 
-Each target platform lives on its own self-contained, zero-bloat source branch sharing the exact same verified **5-Pillar Psychoacoustic C Engine (`v1.4.0`)**. Grab a standalone prebuilt binary below or switch branches to inspect platform-specific build toolchains:
+`main` hosts the **Unified Multi-Platform Monorepo (`v1.5.0`)** capable of building Linux, freestanding Windows PE32+, and the 3-ABI Android Universal APK from one shared `core/` C engine, while `windows` and `android` provide focused standalone platform workspaces:
 
-| Platform | Source Branch | Direct `v1.4.0` Binary Download | Size | Runtime & System Requirements |
+| Platform | Source Branch | Direct `v1.5.0` Binary Download | Size | Runtime & System Requirements |
 | :--- | :--- | :--- | :--- | :--- |
-| **Linux (`x86_64`)** | [**`main`** *(Current)*](https://github.com/N3K0CH1/voice-gender-analyzer/tree/main) | [**`VoiceGenderAnalyzer-linux-x86_64`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.4.0/VoiceGenderAnalyzer-linux-x86_64) | `1.02 MB` | Any `x86_64` distro (`<= GLIBC 2.14`); X11 or Wayland; PulseAudio, PipeWire, or ALSA loaded via `dlopen` |
-| **Windows (`x86_64`)** | [**`windows`**](https://github.com/N3K0CH1/voice-gender-analyzer/tree/windows) | [**`VoiceGenderAnalyzer-windows-x86_64.exe`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.4.0/VoiceGenderAnalyzer-windows-x86_64.exe) | `990 KB` | Windows 10 / 11 (`x64`); standalone ASLR PE32+ executable (`0` external runtime DLLs) |
-| **Android (`Universal`)** | [**`android`**](https://github.com/N3K0CH1/voice-gender-analyzer/tree/android) | [**`VoiceGenderAnalyzer-android-universal.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.4.0/VoiceGenderAnalyzer-android-universal.apk) | `2.80 MB` | Android 7.0 – 15+ (`API 24–35`); `arm64-v8a`, `armeabi-v7a`, `x86_64`; `16 KB` page-aligned; GrapheneOS-ready (`0` internet permissions) |
+| **Linux (`x86_64`)** | [**`main`** *(Unified Monorepo)*](https://github.com/N3K0CH1/voice-gender-analyzer/tree/main) | [**`VoiceGenderAnalyzer-linux-x86_64`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.0/VoiceGenderAnalyzer-linux-x86_64) | `1.06 MB` | Any `x86_64` distro (`<= GLIBC 2.14`); X11 or Wayland; PulseAudio, PipeWire, or ALSA loaded via `dlopen` |
+| **Windows (`x86_64`)** | [**`windows`** *(or `main`)*](https://github.com/N3K0CH1/voice-gender-analyzer/tree/windows) | [**`VoiceGenderAnalyzer-windows-x86_64.exe`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.0/VoiceGenderAnalyzer-windows-x86_64.exe) | `1.02 MB` | Windows 10 / 11 (`x64`); standalone ASLR PE32+ executable (`0` external runtime DLLs) |
+| **Android (`Universal`)** | [**`android`** *(or `main`)*](https://github.com/N3K0CH1/voice-gender-analyzer/tree/android) | [**`VoiceGenderAnalyzer-android-universal.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.0/VoiceGenderAnalyzer-android-universal.apk) | `3.16 MB` | Android 7.0 – 15+ (`API 24–35`); `arm64-v8a`, `armeabi-v7a`, `x86_64`; `16 KB` page-aligned; GrapheneOS-ready (`0` internet permissions) |
 
 **Quick Start on Linux (`x86_64`):**
 
 ```bash
-curl -fLO https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.4.0/VoiceGenderAnalyzer-linux-x86_64
+curl -fLO https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.0/VoiceGenderAnalyzer-linux-x86_64
 chmod +x VoiceGenderAnalyzer-linux-x86_64
 ./VoiceGenderAnalyzer-linux-x86_64
 ```
 
-Full SHA-256 checksums and release notes are published on the [**GitHub Release `v1.4.0` Page**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.4.0) and in [`CHANGELOG.md`](CHANGELOG.md).
+Full SHA-256 checksums and release notes are published on the [**GitHub Release `v1.5.0` Page**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.5.0) and in [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
@@ -66,20 +66,20 @@ Explore five dedicated studio views: **Overview & 5-Corner Voice Profile Radar**
 <summary><strong>Android Mobile Studio (Multi-Take Biofeedback, Light Theme &amp; Decluttered Charts)</strong> — click to expand</summary>
 <br>
 
-Native Java + C99 JNI mobile studio featuring in-session multi-take delta chips (`Take N/M ▾`), decluttered deep-dive chart tabs with compact top-bar `Open` / `Record` pills, adaptive `2x2` metric grids, Dark & Light themes, 16-language switching, SAF file analysis without storage permissions, and zero network access:
+Modular native Java + C99 JNI mobile studio featuring a C-backed 5-take session ring (`Take N/M ▾` with dynamic 16-language re-localization on archived takes), decluttered deep-dive chart tabs with compact top-bar `Open` / `Record` pills, adaptive `2x2` metric grids, Dark & Light themes, SAF file analysis without storage permissions, and zero network access:
 
 <p align="center">
   <img src="docs/screenshots/android-showcase.png" alt="Android Dark and Light Studio Showcase" width="100%">
 </p>
 
-See the [`android` branch](https://github.com/N3K0CH1/voice-gender-analyzer/tree/android) for full mobile documentation and APK build scripts.
+See [`android/`](android/) on `main` or the standalone [`android` branch](https://github.com/N3K0CH1/voice-gender-analyzer/tree/android) for mobile documentation and APK build scripts.
 </details>
 
 <details>
 <summary><strong>1-Click High-Resolution Studio Report Card (<code>1400x1540</code> PNG Export)</strong> — click to expand</summary>
 <br>
 
-Export self-contained visual report cards (`1400x1540` PNG), normalized `44.1 kHz` WAV recordings, formatted Markdown tables (`.md`), or complete structured metrics (`.json`) in milliseconds on a background thread:
+Export self-contained visual report cards (`1400x1540` PNG), normalized `44.1 kHz` WAV recordings, localized Markdown reports with coaching drills (`.md`), or complete structured metrics (`.json`) in milliseconds on a background thread:
 
 <p align="center">
   <img src="docs/screenshots/report-card-preview.png" alt="Exported 1400x1540 PNG Studio Report Card" width="72%">
@@ -95,7 +95,7 @@ Unlike simplistic pitch-only meters that misclassify bright baritones or warm co
 ```mermaid
 flowchart LR
     A["Audio Input (WAV / MP3 / FLAC / OGG / Live Mic)"] --> B["Blackman-Sinc Resampler & 70 Hz HP Conditioning"]
-    B --> C["Adaptive Room Noise Gate (0.70x / 1.00x / 1.45x)"]
+    B --> C["Silence/Hum Guard & Adaptive Room Gate (0.70x / 1.00x / 1.45x)"]
     C --> P1["Pillar 1: Pitch F0 (38% Weight) - YIN + Subharmonic Guard"]
     C --> P2["Pillar 2: Vocal Tract / VTL (24% Weight) - LPC Formants F3 & F4"]
     C --> P3["Pillar 3: Vowel Brightness (14% Weight) - Open F1 & Front F2"]
@@ -121,8 +121,8 @@ flowchart LR
 
 ### Multi-Take Biofeedback, Room Noise Gate & 16 Languages
 
-- **In-Session Multi-Take History (`Up to 5 Takes`)**: Compare consecutive recordings or audio files side-by-side in memory with goal-aware `Δ %`, `Δ F0 Hz`, and `Δ VTL cm` progress badges, spectrum gauge reference ghost markers, and instant `Take N/M ▾` switching.
-- **Multi-Format & High-Sample-Rate Input**: Decodes WAV (`8/16/24/32-bit` PCM, `32/64-bit` float, A-law, mu-law, `WAVEFORMATEXTENSIBLE`), MP3, FLAC, and OGG Vorbis across `4 kHz – 384 kHz` (`1–32` channels).
+- **In-Session Multi-Take History (`Up to 5 Takes`)**: Compare consecutive recordings or audio files side-by-side in memory with goal-aware `Δ %`, `Δ F0 Hz`, and `Δ VTL cm` progress badges, spectrum gauge reference ghost markers, instant `Take N/M ▾` switching, and full 16-language re-localization on archived takes.
+- **Multi-Format & High-Sample-Rate Input**: Decodes WAV (`8/16/24/32-bit` PCM, `32/64-bit` float, A-law, mu-law, `WAVEFORMATEXTENSIBLE`), MP3, FLAC, and OGG Vorbis across `4 kHz – 384 kHz` (`1–32` channels), with `-66 dBFS` dead-room silence & stationary hum rejection.
 - **3 Room Noise-Gate Profiles**:
   - `Quiet Room (0.70x)` — High sensitivity for studio booths and soft-spoken practice.
   - `Normal Room (1.00x, Recommended)` — Filters light ambient hum while preserving natural phrase endings.
@@ -184,6 +184,7 @@ Run batch acoustic analysis in scripts, CI pipelines, or terminal workflows with
     "filename": "studio_sample.mp3",
     "format_name": "mp3",
     "total_duration_s": 13.48,
+    "analyzed_duration_s": 13.48,
     "orig_sample_rate": 44100,
     "snr_db": 55.3,
     "effective_bandwidth_hz": 13000
@@ -206,51 +207,54 @@ Run batch acoustic analysis in scripts, CI pipelines, or terminal workflows with
 
 ## Build from Source
 
-The `main` branch is a self-contained **Linux C/X11/Wayland** workspace with zero external `-dev` header dependencies. X11 (`libX11.so.6`), Wayland (`libwayland-client.so.0`), PulseAudio (`libpulse-simple.so.0`), and ALSA (`libasound.so.2`) are resolved dynamically at runtime via `dlopen`, while [`src/platform/linux_compat.h`](src/platform/linux_compat.h) pins math and startup symbol versions to `<= GLIBC_2.14` (`GLIBC_2.2.5` baseline).
+The unified `main` monorepo builds **Linux (`GLIBC <= 2.14` ELF)** and **Windows (`ASLR PE32+ .exe`)** out-of-the-box on any `x86_64` Linux machine using only standard `gcc`, `binutils`, and `python3` (**zero external `-dev` headers or MinGW runtime DLLs required**), and builds the **3-ABI Android Universal APK** via a self-contained user-space JDK 17 + SDK 35 + NDK toolchain (`make toolchain`).
 
-### Repository Layout (`main`)
+### Unified Monorepo Layout (`main`)
 
 ```text
 .
-├── .vscode/                      # VS Code IntelliSense, build/clean tasks & GDB launch config
+├── .vscode/                      # Unified VS Code C/JNI/Java IntelliSense, build/test tasks & GDB launch
+├── core/                         # Shared 5-pillar C engine across Linux, Windows & Android JNI
+│   ├── third_party/              # Vendored decoders: MP3 (minimp3), FLAC (dr_flac), OGG Vorbis (stb_vorbis)
+│   ├── vga_decoders.h            # Multi-format decoder, LUT Blackman-sinc resampler & silence/hum guard
+│   ├── vga_dsp.h                 # 5-pillar YIN, Burg/LPC VTL, vowel space, Goertzel H1-H2 & /s/ CoG engine
+│   ├── vga_coaching.h            # Localized coaching roadmaps + unified Markdown & JSON formatters
+│   ├── vga_i18n.h                # Core 16-language localization catalog (VGA_APP_VERSION = "v1.5.0")
+│   ├── vga_i18n_ext.h            # Unified 16-language extended desktop & Android UI catalog (2,576 strings)
+│   ├── vga_export.h              # Canonical 44.1 kHz PCM16 WAV & 1400x1540 PNG memory encoders
+│   └── vga_session.h             # 5-take session helpers, playable PCM boost pair & rollover-safe timers
+├── desktop/
+│   ├── ui/                       # Shared C desktop canvas, charts, views, modals & state/input controller
+│   ├── linux/                    # Runtime-dlopen X11, Wayland, PangoCairo, PulseAudio/ALSA & GLIBC compat
+│   └── win/                      # Freestanding MS-ABI Win32 GDI, WINMM, Comdlg32 & win_inc/ headers
+├── android/
+│   ├── AndroidManifest.xml       # API 24–35 manifest (RECORD_AUDIO only, 16 KB extractNativeLibs=false)
+│   ├── jni/vga_android_jni.c     # Thread-safe C99 JNI bridge + 5-slot native C take ring
+│   ├── java/com/n3k0ch1/vga/     # 19 modular Java UI, Canvas chart, AudioEngine, SAF & export classes
+│   └── res/                      # Adaptive/round launcher icons, themes, and resources
+├── scripts/                      # Build scripts (Linux ELF, Windows PE32+, Android APK, workspace exporter)
+├── tests/                        # 4-phase automated QA suite (138,145 sanitizer/fuzz checks + binary audits)
 ├── docs/screenshots/             # Adaptive Dark/Light studio screenshots & app icon
-├── scripts/
-│   └── build.sh                  # Portable GLIBC <= 2.14 native build & ELF symbol audit
-├── src/
-│   ├── core/                     # Shared 5-pillar C engine (vga_dsp.h, vga_decoders.h, vga_coaching.h, vga_i18n.h, vga_export.h, vga_ui_core.h)
-│   ├── platform/                 # Native X11 / Wayland / PulseAudio / ALSA entry point (linux_main.c & linux_compat.h)
-│   └── third_party/              # Vendored decoders: MP3 (minimp3), FLAC (dr_flac), OGG Vorbis (stb_vorbis)
-├── CHANGELOG.md                  # Release history (v1.2.0 – v1.4.0)
-├── Makefile                      # `make`, `make run`, `make clean`
+├── CHANGELOG.md                  # Release history (v1.2.0 – v1.5.0)
+├── Makefile                      # `make`, `make linux`, `make windows`, `make android`, `make test`
 └── README.md
 ```
 
-### Prerequisites & Compilation
-
-- **Tools required**: `gcc`, `binutils` (`readelf`), `file`, `bash`, and optional `make`.
-- **Header packages required**: **None** (standard C library headers only).
+### Build & QA Commands
 
 ```bash
-git clone -b main https://github.com/N3K0CH1/voice-gender-analyzer.git
+git clone https://github.com/N3K0CH1/voice-gender-analyzer.git
 cd voice-gender-analyzer
 
-make            # Compiles and ELF-audits build/VoiceGenderAnalyzer-linux-x86_64
-make run        # Builds and launches the desktop studio GUI
-make clean      # Removes build/
+make linux              # Builds portable GLIBC <= 2.14 VoiceGenderAnalyzer-linux-x86_64
+make windows            # Cross-compiles freestanding ASLR PE32+ VoiceGenderAnalyzer-windows-x86_64.exe
+make toolchain          # (Optional, first run) Installs user-space JDK 17 + Android SDK 35 + NDK
+make android            # Builds 16 KB aligned, v2/v3 signed VoiceGenderAnalyzer-android-universal.apk
+make test               # Runs all 4 automated QA phases (UBSan/page-guard fuzz + ELF/PE/APK + 47 GUI shots)
+make run                # Builds and launches the Linux desktop studio GUI
+make export-workspaces  # Exports standalone source_linux/, source_win/, and source_android/ folders
+make clean              # Cleans intermediate build artifacts
 ```
-
-Or run [`scripts/build.sh`](scripts/build.sh) directly:
-
-```bash
-bash scripts/build.sh
-./build/VoiceGenderAnalyzer-linux-x86_64 --version
-```
-
-### Visual Studio Code Workflow
-
-1. Open the repository folder in **Visual Studio Code**.
-2. Accept the recommended `ms-vscode.cpptools` extension if prompted.
-3. Press `Ctrl+Shift+B` to run **Build Linux Binary**, or press `F5` to build and debug under `gdb`.
 
 ---
 

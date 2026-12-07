@@ -4,6 +4,21 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux (`mai
 
 ---
 
+## [v1.5.0](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.5.0) — 2026-12-07
+
+### Unified Cross-Platform Architecture ("Approach A" Monorepo & Modular Refactor)
+- **Unified Multi-Platform Core (`core/`)**: Consolidated all shared psychoacoustic DSP, multi-format decoders (`vga_decoders.h`, `core/third_party/`), coaching & unified localized Markdown/JSON formatters (`vga_coaching.h`), lossless `1400x1540` PNG & `44.1 kHz` WAV memory encoders (`vga_export.h`), rollover-safe session take & time utilities (`vga_session.h`), and a single 16-language UI + extended string catalog (`vga_i18n.h` + `vga_i18n_ext.h`, `2,576` extended strings) shared natively across Linux, Windows, and Android JNI.
+- **Shared Desktop Controller & Submodules (`desktop/ui/`, `desktop/linux/`, `desktop/win/`)**: Decomposed monolithic desktop entry points into clean, focused submodules — shared SDF software canvas (`vga_canvas.h`), charts (`vga_ui_charts.h`), studio views (`vga_ui_views.h`), modals & report card renderer (`vga_ui_modals.h`), and unified state/input controller (`vga_desktop_state.h`, `vga_desktop_ctrl.h`) backed by modular Linux (`X11`, `Wayland`, `PangoCairo`, `PulseAudio`/`ALSA`, native file dialog) and freestanding Windows (`Win32 GDI`, `WINMM`, `Comdlg32`) OS layers.
+- **Modular Android Native Studio & JNI Take Ring (`android/`)**: Split the Android frontend into 19 focused Java classes under `com.n3k0ch1.vga`, eliminated duplicated Java translation tables by routing all 16-language extended strings through JNI (`NativeBridge.nativeGetExtStrings`), and introduced a native C 5-slot session take ring (`g_jni_takes[5]`) enabling instant re-localization (`nativeReformatTake`) and localized Markdown/JSON/PNG export on archived takes.
+- **1-Command Monorepo Build, Standalone Exporters & 4-Phase QA Suite**: Added top-level `Makefile` targets (`make`, `make all`, `make linux`, `make windows`, `make android`, `make test`, `make export-workspaces`) plus `tests/` (`138,145` UBSan/trap assertions, `PROT_NONE` page-guarded WAV/MP3/FLAC/OGG decoder fuzzing, offscreen headless GUI snapshot verification, PE32+ zero-`chkstk` audit, and `16 KB` Android ELF alignment audit).
+
+### DSP Precision, Reliability & UX Improvements
+- **Dead-Room Silence & Stationary Background Hum Protection**: Added a `-66 dBFS` post-HPF silence floor guard, a `+34.0 dB` normalization gain ceiling, and adaptive high-unvoiced-ratio noise-floor gating so silent rooms or faint `50/60/100 Hz` ADC/mains hum are cleanly rejected instead of over-amplified into phantom voiced frames, while preserving `-38 dBFS` quiet distant-mic speech accuracy.
+- **Unified 90-Second Live Capture Ceiling & Duration Transparency**: Aligned live microphone capture auto-completion on Linux, Windows, and Android to the `90.0s` DSP & playback window so live recordings never record past the analysis boundary, and added `analyzed / total` duration readouts when external files exceed `90s`.
+- **Cross-Mode Scroll State & Export Sheet Consistency**: Tagged Android scroll containers by active screen mode and tab so launching **Practice in Live Mode** from a scrolled **Voice Coach** card opens Live Studio cleanly at the top (revealing the Active Coaching Drill banner immediately) and restores the exact coaching scroll offset upon returning; hid `WAV Boost` status pills on archived-take export sheets; added a `1.5s` Wayland initial `xdg_surface.configure` poll timeout; and upgraded time formatting (`59.96s -> 1:00.0`) to integer-tenths rollover-safe math.
+
+---
+
 ## [v1.4.0](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.4.0) — 2026-12-07
 
 ### 16-Language Global Localization & Instant Header Switcher
@@ -28,7 +43,7 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux (`mai
 - **~11x Faster Blackman-Sinc Resampler**: Replaced direct transcendental evaluation with an interpolated lookup-table Blackman-sinc resampler featuring an anti-aliased multi-stage cascade across `4 kHz – 384 kHz` (`1–32` channels), steady-state `70 Hz` high-pass DC conditioning, and denormal flushing.
 - **~3x Faster Harmonic Analysis**: Optimized glottal spectral tilt (`H1-H2`) and harmonic tracking via pre-windowed Goertzel DFT evaluation with zero accuracy drift against reference recordings.
 - **Pitch & Baritone Subharmonic Accuracy**: Added `>156 Hz` strong-`H2` harmonic subharmonic doubling protection, octave despiking, narrowband LPC / VTL / `H1-H2` bandwidth guards, and full live-microphone vs. offline file F0 parity.
-- **Hardened Multi-Format Decoders**: Expanded container and bit-depth resilience across WAV (`8/16/24/32-bit` PCM, `32/64-bit` IEEE float, A-law, mu-law, `WAVEFORMATEXTENSIBLE` GUIDs, odd-padded RIFF chunks), MP3 (ID3v2 / VBR via `minimp3_ex`), FLAC (`dr_flac`), and OGG Vorbis (`stb_vorbis`).
+- **Hardened Multi-Format Decoders**: Expanded container and bit-depth resilience across WAV (`8/16/24/32-bit` PCM, `32/64-bit` IEEE float, A-law, mu-law, `WAVEFORMATEXTENSIBLE` GUIDs, odd-padded RIFF chunks), MP3 (ID3v2 / VBR via `minimp3`), FLAC (`dr_flac`), and OGG Vorbis (`stb_vorbis`).
 
 ### Desktop & Mobile Studio UI/UX
 - **1-Click Inline Voice Goal Switcher**: Switch active coaching targets (`Female`, `Male`, `Nonbinary`) directly from the Overview transport strip and Live Microphone Studio bar while preserving strict opt-in startup onboarding privacy.

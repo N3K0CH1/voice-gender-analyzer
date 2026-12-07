@@ -1,0 +1,598 @@
+/* Unified C Core Sanitizer, Accuracy, i18n Parity & Page-Guarded Decoder Fuzz Suite
+ * Compiles with -fsanitize=undefined,address -fno-sanitize-recover=all */
+#define _GNU_SOURCE
+#include <assert.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include "vga_i18n.h"
+#include "vga_i18n_ext.h"
+#include "vga_decoders.h"
+#include "vga_dsp.h"
+#include "vga_coaching.h"
+#include "vga_export.h"
+#include "vga_session.h"
+
+static int g_checks_passed = 0;
+
+#undef CHECK
+#define CHECK(cond, msg, ...) do { \
+    if (!(cond)) { \
+        fprintf(stderr, "FAIL [%s:%d]: " msg "\n", __FILE__, __LINE__, ##__VA_ARGS__); \
+        exit(1); \
+    } \
+    g_checks_passed++; \
+} while (0)
+
+/* Extract printf format tokens (excluding literal %%) in appearance order */
+static int extract_printf_tokens(const char *s, char tokens[16][16]) {
+    int count = 0;
+    if (!s) return 0;
+    for (size_t i = 0; s[i]; ++i) {
+        if (s[i] != '%') continue;
+        if (s[i + 1] == '%') { i++; continue; }
+        /* Ignore standalone "100%" style literal percent before whitespace/punctuation/end */
+        size_t j = i + 1;
+        while (s[j] == '-' || s[j] == '+' || s[j] == '0' || s[j] == '#') j++;
+        while (s[j] >= '0' && s[j] <= '9') j++;
+        if (s[j] == '.') {
+            j++;
+            while (s[j] >= '0' && s[j] <= '9') j++;
+        }
+        if (s[j] == 'l' || s[j] == 'z' || s[j] == 'h') {
+            j++;
+            if (s[j] == 'l' || s[j] == 'h') j++;
+        }
+        char conv = s[j];
+        if (conv == 'd' || conv == 'i' || conv == 'u' || conv == 'f' || conv == 's' || conv == 'c' || conv == 'g' || conv == 'x' || conv == 'X') {
+            if (count < 16) {
+                size_t len = (j - i) + 1;
+                if (len >= 16) len = 15;
+                memcpy(tokens[count], s + i, len);
+                tokens[count][len] = '\0';
+                count++;
+            }
+            i = j;
+        }
+    }
+    return count;
+}
+
+static void test_i18n_and_ext_catalog(void) {
+    CHECK(strcmp(VGA_APP_VERSION, "v1.5.0") == 0, "Expected VGA_APP_VERSION v1.5.0, got %s", VGA_APP_VERSION);
+    CHECK(VGA_NUM_LANGS == 16, "Expected 16 languages, got %d", VGA_NUM_LANGS);
+
+    CHECK(vga_lang_idx("en") == 0, "en idx");
+    CHECK(vga_lang_idx("de_DE.UTF-8") == 1, "de idx");
+    CHECK(vga_lang_idx("zh-CN") == 10, "zh idx");
+    CHECK(vga_lang_idx("ko_KR") == 11, "ko idx");
+    CHECK(vga_lang_idx("tr") == 12, "tr idx");
+    CHECK(vga_lang_idx("uk_UA") == 13, "uk idx");
+    CHECK(vga_lang_idx("sv-SE") == 14, "sv idx");
+    CHECK(vga_lang_idx("id_ID") == 15, "id idx");
+    CHECK(vga_lang_idx("unknown") == 0, "fallback idx");
+
+    for (int k = 0; k < U_KEY_COUNT; ++k) {
+        char en_tok[16][16];
+        const char *en_s = vga_ui(0, k);
+        CHECK(en_s && en_s[0] != '\0', "Empty English UI key %d", k);
+        int en_n = extract_printf_tokens(en_s, en_tok);
+        for (int li = 0; li < VGA_NUM_LANGS; ++li) {
+            const char *s = vga_ui(li, k);
+            CHECK(s && s[0] != '\0', "Empty UI key %d lang %d", k, li);
+            if (k == U_RPT_FOOTER) {
+                CHECK(strstr(s, "v1.5.0") != NULL, "U_RPT_FOOTER[%d] missing v1.5.0: %s", li, s);
+            }
+            char tok[16][16];
+            int n = extract_printf_tokens(s, tok);
+            CHECK(n == en_n, "Format token count mismatch UI key %d lang %d: %d != %d (%s vs %s)", k, li, n, en_n, s, en_s);
+            for (int t = 0; t < n; ++t) {
+                char c1 = en_tok[t][strlen(en_tok[t]) - 1];
+                char c2 = tok[t][strlen(tok[t]) - 1];
+                CHECK(c1 == c2, "Format specifier mismatch UI key %d lang %d arg %d: %s vs %s", k, li, t, tok[t], en_tok[t]);
+            }
+        }
+    }
+
+    for (int k = 0; k < X_EXT_COUNT; ++k) {
+        char en_tok[16][16];
+        const char *en_s = vga_ext_str(0, k);
+        CHECK(en_s && en_s[0] != '\0', "Empty English EXT key %d", k);
+        int en_n = extract_printf_tokens(en_s, en_tok);
+        for (int li = 0; li < VGA_NUM_LANGS; ++li) {
+            const char *s = vga_ext_str(li, k);
+            CHECK(s && s[0] != '\0', "Empty EXT key %d lang %d", k, li);
+            char tok[16][16];
+            int n = extract_printf_tokens(s, tok);
+            CHECK(n == en_n, "Format token count mismatch EXT key %d lang %d: %d != %d (%s vs %s)", k, li, n, en_n, s, en_s);
+            for (int t = 0; t < n; ++t) {
+                char c1 = en_tok[t][strlen(en_tok[t]) - 1];
+                char c2 = tok[t][strlen(tok[t]) - 1];
+                CHECK(c1 == c2, "Format specifier mismatch EXT key %d lang %d arg %d: %s vs %s", k, li, t, tok[t], en_tok[t]);
+            }
+        }
+    }
+
+    for (int li = 0; li < VGA_NUM_LANGS; ++li) {
+        for (int p = 0; p < 4; ++p) {
+            const char *pt = vga_get_passage_title(VGA_LANG_CODES[li], p);
+            const char *pb = vga_get_passage_body(VGA_LANG_CODES[li], p);
+            CHECK(pt && pt[0] != '\0', "Empty passage title p=%d li=%d", p, li);
+            CHECK(pb && strlen(pb) > 20, "Short passage body p=%d li=%d", p, li);
+        }
+        for (int d = 0; d < 14; ++d) {
+            const char *dk = vga_det_key_str(li, d);
+            CHECK(dk && dk[0] != '\0', "Empty detail key d=%d li=%d", d, li);
+        }
+        for (int ds = 0; ds < DS_COUNT; ++ds) {
+            const char *dv = vga_desk_str(li, ds);
+            CHECK(dv && dv[0] != '\0', "Empty desktop string ds=%d li=%d", ds, li);
+        }
+        for (int ax = 0; ax < 86; ++ax) {
+            const char *av = vga_ext_str(li, X_AND_WELCOME_DESC + ax);
+            CHECK(av && av[0] != '\0', "Empty Android string ax=%d li=%d", ax, li);
+        }
+    }
+}
+
+static uint32_t verify_crc32(const uint8_t *buf, size_t len) {
+    uint32_t c = 0xFFFFFFFFU;
+    for (size_t i = 0; i < len; ++i) {
+        c ^= buf[i];
+        for (int b = 0; b < 8; ++b) {
+            c = (c >> 1) ^ (0xEDB88320U & (-(int32_t)(c & 1U)));
+        }
+    }
+    return c ^ 0xFFFFFFFFU;
+}
+
+static void test_session_formatters_and_exporters(void) {
+    char buf[32];
+    vga_fmt_mm_ss_tenths(0.0, buf, sizeof(buf));
+    CHECK(strcmp(buf, "0:00.0") == 0, "Got %s", buf);
+    vga_fmt_mm_ss_tenths(-3.5, buf, sizeof(buf));
+    CHECK(strcmp(buf, "0:00.0") == 0, "Got %s", buf);
+    vga_fmt_mm_ss_tenths(0.0 / 0.0, buf, sizeof(buf));
+    CHECK(strcmp(buf, "0:00.0") == 0, "Got %s", buf);
+    vga_fmt_mm_ss_tenths(59.94, buf, sizeof(buf));
+    CHECK(strcmp(buf, "0:59.9") == 0, "Got %s", buf);
+    vga_fmt_mm_ss_tenths(59.96, buf, sizeof(buf));
+    CHECK(strcmp(buf, "1:00.0") == 0, "Rollover bug: got %s instead of 1:00.0", buf);
+    vga_fmt_mm2_ss_tenths(59.96, buf, sizeof(buf));
+    CHECK(strcmp(buf, "01:00.0") == 0, "MM2 rollover bug: got %s instead of 01:00.0", buf);
+
+    /* WAV encoder */
+    int16_t pcm[1000];
+    for (int i = 0; i < 1000; ++i) pcm[i] = (int16_t)(sin(2.0 * 3.1415926535 * 440.0 * i / 44100.0) * 16000.0);
+    size_t wav_len = 0;
+    uint8_t *wav = vga_encode_wav_pcm16_mem(pcm, 1000, 44100, &wav_len);
+    CHECK(wav != NULL && wav_len == 44U + 2000U, "WAV len=%zu", wav_len);
+    CHECK(memcmp(wav, "RIFF", 4) == 0 && memcmp(wav + 8, "WAVEfmt ", 8) == 0 && memcmp(wav + 36, "data", 4) == 0, "WAV magic");
+    free(wav);
+    CHECK(vga_encode_wav_pcm16_mem(pcm, -5, 44100, &wav_len) == NULL, "Negative WAV count must fail");
+    CHECK(vga_encode_wav_pcm16_mem(pcm, 0x7FFFFFFF, 44100, &wav_len) == NULL, "Overflow WAV count must fail");
+
+    /* PNG encoder + chunk CRC validation */
+    const int pw = 128, ph = 96;
+    uint32_t *bgra = (uint32_t *)malloc((size_t)(pw * ph) * sizeof(uint32_t));
+    CHECK(bgra != NULL, "alloc bgra");
+    for (int y = 0; y < ph; ++y) {
+        for (int x = 0; x < pw; ++x) {
+            uint8_t r = (uint8_t)((x * 255) / pw);
+            uint8_t g = (uint8_t)((y * 255) / ph);
+            uint8_t b = (uint8_t)(((x ^ y) * 3) & 0xFF);
+            bgra[y * pw + x] = 0xFF000000U | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+        }
+    }
+    size_t png_len = 0;
+    uint8_t *png = vga_encode_png_bgra_mem(bgra, pw, ph, &png_len);
+    CHECK(png != NULL && png_len > 64 && png_len < (size_t)(pw * ph * 4), "PNG len=%zu", png_len);
+    static const uint8_t sig[8] = {137, 80, 78, 71, 13, 10, 26, 10};
+    CHECK(memcmp(png, sig, 8) == 0, "PNG signature");
+    size_t off = 8;
+    int saw_ihdr = 0, saw_idat = 0, saw_iend = 0;
+    while (off + 12 <= png_len) {
+        uint32_t clen = ((uint32_t)png[off] << 24) | ((uint32_t)png[off + 1] << 16) |
+                        ((uint32_t)png[off + 2] << 8) | (uint32_t)png[off + 3];
+        CHECK(off + 12U + clen <= png_len, "PNG chunk bounds");
+        uint32_t expected_crc = ((uint32_t)png[off + 8 + clen] << 24) |
+                                ((uint32_t)png[off + 9 + clen] << 16) |
+                                ((uint32_t)png[off + 10 + clen] << 8) |
+                                (uint32_t)png[off + 11 + clen];
+        uint32_t actual_crc = verify_crc32(png + off + 4, 4U + clen);
+        CHECK(expected_crc == actual_crc, "PNG CRC mismatch");
+        if (memcmp(png + off + 4, "IHDR", 4) == 0) saw_ihdr++;
+        else if (memcmp(png + off + 4, "IDAT", 4) == 0) saw_idat++;
+        else if (memcmp(png + off + 4, "IEND", 4) == 0) saw_iend++;
+        off += 12U + clen;
+    }
+    CHECK(off == png_len && saw_ihdr == 1 && saw_idat == 1 && saw_iend == 1, "PNG single-IDAT structure");
+    free(png);
+    CHECK(vga_encode_png_bgra_mem(bgra, 20000, 10, &png_len) == NULL, "Oversize PNG width must fail");
+    free(bgra);
+}
+
+/* Synthesize realistic 4-formant speech + sibilant bursts */
+static float *synth_voice_clip(
+    int sr, double dur_s, double f0_hz,
+    double f1, double f2, double f3, double f4,
+    double sib_freq_hz, double glottal_tilt, double amp, int *out_n
+) {
+    int n = (int)(sr * dur_s);
+    *out_n = n;
+    float *pcm = (float *)calloc((size_t)n, sizeof(float));
+    CHECK(pcm != NULL, "alloc synth");
+
+    const double fmts[4] = {f1, f2, f3, f4};
+    const double bws[4]  = {90.0, 120.0, 170.0, 240.0};
+    const double p_wt[4] = {1.00, 0.78, 0.58, 0.42};
+    double y1[4] = {0}, y2[4] = {0};
+    double b0[4], a1[4], a2[4];
+    const double pi = 3.14159265358979323846;
+    for (int k = 0; k < 4; ++k) {
+        double r = exp(-pi * bws[k] / (double)sr);
+        double w = 2.0 * pi * fmts[k] / (double)sr;
+        a1[k] = -2.0 * r * cos(w);
+        a2[k] = r * r;
+        b0[k] = (1.0 - r) * 2.0 * sin(w); /* Peak-normalized Klatt parallel formant resonator */
+    }
+
+    /* Highpass-excited turbulent sibilant resonator (models alveolar constriction ahead of teeth) */
+    double sr_r = exp(-pi * 1200.0 / (double)sr);
+    double sr_w = 2.0 * pi * sib_freq_hz / (double)sr;
+    double sa1 = -2.0 * sr_r * cos(sr_w), sa2 = sr_r * sr_r, sb0 = (1.0 - sr_r);
+    double sy1 = 0.0, sy2 = 0.0, prev_w = 0.0;
+
+    uint32_t rng = 0x12345678U;
+    double phase = 0.0;
+    double h_amp[52];
+    int max_h = (int)(11500.0 / f0_hz);
+    if (max_h > 48) max_h = 48;
+    if (max_h < 6) max_h = 6;
+    double h_norm = 0.0;
+    for (int h = 1; h <= max_h; ++h) {
+        h_amp[h] = pow((double)h, -glottal_tilt);
+        h_norm += h_amp[h];
+    }
+
+    for (int i = 0; i < n; ++i) {
+        double t = (double)i / (double)sr;
+        rng = rng * 1664525U + 1013904223U;
+        double white = ((double)(rng >> 8) / 8388608.0) - 1.0;
+
+        /* Alternate 0.44s voiced vowel syllables, 0.13s sibilant bursts, and 0.18s natural breath pauses */
+        double cyc = fmod(t, 0.75);
+        if (sib_freq_hz > 2000.0 && cyc >= 0.44 && cyc < 0.57) {
+            double hp_w = white - prev_w;
+            prev_w = white;
+            double s_out = sb0 * hp_w - sa1 * sy1 - sa2 * sy2;
+            sy2 = sy1;
+            sy1 = s_out;
+            pcm[i] = (float)vga_clamp((s_out * 2.4 + hp_w * 0.08) * amp, -0.90, 0.90);
+            continue;
+        }
+        if (cyc >= 0.57) {
+            pcm[i] = (float)(white * 0.0004);
+            continue;
+        }
+
+        double vibrato = 1.0 + 0.018 * sin(2.0 * pi * 5.2 * t) + 0.025 * sin(2.0 * pi * 1.3 * t);
+        double inst_f0 = f0_hz * vibrato;
+        phase += inst_f0 / (double)sr;
+        if (phase >= 1.0) phase -= 1.0;
+
+        /* Multi-harmonic glottal source up to 5.2 kHz with controllable spectral tilt */
+        double exc = white * 0.008;
+        double w0 = 2.0 * pi * phase;
+        for (int h = 1; h <= max_h; ++h) {
+            exc += h_amp[h] * sin(w0 * (double)h + (double)(h * h) * 0.17);
+        }
+        exc /= h_norm;
+
+        double sig = exc * 0.45;
+        for (int k = 0; k < 4; ++k) {
+            double out = b0[k] * exc - a1[k] * y1[k] - a2[k] * y2[k];
+            y2[k] = y1[k];
+            y1[k] = out;
+            sig += p_wt[k] * out;
+        }
+        pcm[i] = (float)vga_clamp(sig * amp * 2.2, -0.95, 0.95);
+    }
+    return pcm;
+}
+
+static void analyze_synth(
+    const char *name, const float *pcm, int n, int sr, double gate, VgaResult *out_r, VgaAudioData *out_ad
+) {
+    char err[256] = "";
+    VgaAudioData ad;
+    memset(&ad, 0, sizeof(ad));
+    int ok = vga_prepare_audio_from_pcm(pcm, n, sr, 1, sr * 16, (double)n / (double)sr,
+                                        "wav", "pcm_s16le", &ad, err, sizeof(err));
+    CHECK(ok == 1, "prepare_audio failed for %s: %s", name, err);
+    memset(out_r, 0, sizeof(*out_r));
+    ok = vga_analyze_audio(&ad, name, name, gate, out_r, err, sizeof(err));
+    CHECK(ok == 1, "analyze_audio failed for %s: %s", name, err);
+    if (out_ad) *out_ad = ad;
+    else vga_free_audio_data(&ad);
+}
+
+static void test_dsp_coaching_and_cloning(void) {
+    int n = 0;
+    /* 1. Typical Female Voice (220 Hz, short VTL, soft H1-H2, 7800 Hz /s/) */
+    float *fem_pcm = synth_voice_clip(44100, 3.2, 220.0, 820.0, 2050.0, 2980.0, 4050.0, 7800.0, 1.35, 0.22, &n);
+    VgaResult r_fem;
+    VgaAudioData ad_fem;
+    analyze_synth("female_test.wav", fem_pcm, n, 44100, 1.0, &r_fem, &ad_fem);
+    CHECK(r_fem.female_pct > 72.0, "Expected female_pct > 72, got %.2f", r_fem.female_pct);
+    CHECK(r_fem.f0_median >= 208.0 && r_fem.f0_median <= 232.0, "Female F0=%.2f", r_fem.f0_median);
+    CHECK(r_fem.vtl_cm > 12.5 && r_fem.vtl_cm < 15.6, "Female VTL=%.2f", r_fem.vtl_cm);
+    CHECK(r_fem.sibilant_cog_hz > 6700.0, "Female Sib CoG=%.1f (eff_bw=%d sib_frames=%d f0=%.1f vtl=%.2f)",
+          r_fem.sibilant_cog_hz, r_fem.effective_bandwidth_hz, r_fem.sibilant_frames, r_fem.f0_median, r_fem.vtl_cm);
+
+    /* Test playable PCM raw vs auto-boost pair */
+    int16_t *raw16 = NULL, *bst16 = NULL;
+    int out_play_n = 0;
+    CHECK(vga_build_playable_pcm16_pair(&ad_fem, 90, &raw16, &bst16, &out_play_n) == 1, "playable pair");
+    CHECK(out_play_n == ad_fem.n44 && raw16 != NULL && bst16 != NULL, "playable len");
+    int max_raw = 0, max_bst = 0;
+    for (int i = 0; i < out_play_n; ++i) {
+        int ar = abs((int)raw16[i]);
+        int ab = abs((int)bst16[i]);
+        if (ar > max_raw) max_raw = ar;
+        if (ab > max_bst) max_bst = ab;
+    }
+    CHECK(max_bst >= max_raw, "Boosted peak (%d) should be >= raw peak (%d)", max_bst, max_raw);
+    free(raw16);
+    free(bst16);
+
+    /* Test deep-clone helpers */
+    VgaAudioData ad_clone;
+    CHECK(vga_clone_audio_data(&ad_fem, &ad_clone) == 1, "clone audio data");
+    vga_free_audio_data(&ad_fem);
+    CHECK(ad_clone.n16 > 0 && ad_clone.n44 > 0 && ad_clone.x16 != NULL && ad_clone.x44 != NULL, "cloned audio intact");
+    vga_free_audio_data(&ad_clone);
+
+    VgaResult r_clone;
+    CHECK(vga_clone_result(&r_fem, &r_clone) == 1, "clone result");
+    char *js_orig = vga_format_json(&r_fem, "de", "combined", "female", 12.3, 1);
+    vga_free_result(&r_fem);
+    char *js_clone = vga_format_json(&r_clone, "de", "combined", "female", 12.3, 1);
+    CHECK(js_orig && js_clone && strcmp(js_orig, js_clone) == 0, "Cloned VgaResult JSON must match byte-for-byte");
+    free(js_orig);
+    free(js_clone);
+
+    /* Test coaching & Markdown/JSON across all 16 languages and all 3 identities on cloned take */
+    const char *ids[3] = {"female", "male", "nonbinary"};
+    for (int li = 0; li < VGA_NUM_LANGS; ++li) {
+        for (int ii = 0; ii < 3; ++ii) {
+            VgaCoachItem items[6];
+            int nc = vga_build_coaching(&r_clone, ids[ii], VGA_LANG_CODES[li], items, 6);
+            CHECK(nc >= 3 && nc <= 6, "Expected 3..6 coaching items, got %d (lang=%s id=%s)", nc, VGA_LANG_CODES[li], ids[ii]);
+            for (int c = 0; c < nc; ++c) {
+                CHECK(items[c].title[0] != '\0' && items[c].what_to_do[0] != '\0', "Empty coaching fields");
+            }
+        }
+        char *md = vga_format_markdown_ex(&r_clone, VGA_LANG_CODES[li], "combined", "female", 10.0, "2026-12-07 22:00:00");
+        CHECK(md != NULL && strstr(md, "v1.5.0") != NULL && strstr(md, "2026-12-07 22:00:00") != NULL, "Markdown check li=%d", li);
+        free(md);
+    }
+    vga_free_result(&r_clone);
+    free(fem_pcm);
+
+    /* 2. Typical Male Voice (112 Hz, long VTL, modal H1-H2, 5400 Hz /s/) */
+    float *male_pcm = synth_voice_clip(44100, 3.2, 112.0, 520.0, 1380.0, 2420.0, 3350.0, 5400.0, 0.95, 0.35, &n);
+    VgaResult r_male;
+    analyze_synth("male_test.wav", male_pcm, n, 44100, 1.0, &r_male, NULL);
+    CHECK(r_male.male_pct > 72.0, "Expected male_pct > 72, got %.2f", r_male.male_pct);
+    CHECK(r_male.f0_median >= 103.0 && r_male.f0_median <= 121.0, "Male F0=%.2f", r_male.f0_median);
+    CHECK(r_male.vtl_cm > 16.2 && r_male.vtl_cm < 19.5, "Male VTL=%.2f", r_male.vtl_cm);
+    CHECK(r_male.sibilant_cog_hz > 4200.0 && r_male.sibilant_cog_hz < 6400.0, "Male Sib CoG=%.1f", r_male.sibilant_cog_hz);
+    vga_free_result(&r_male);
+    free(male_pcm);
+
+    /* 3. Androgynous / Overlap Voice (162 Hz, balanced VTL ~15.8 cm) */
+    float *nb_pcm = synth_voice_clip(44100, 3.0, 162.0, 650.0, 1640.0, 2690.0, 3680.0, 6500.0, 1.15, 0.35, &n);
+    VgaResult r_nb;
+    analyze_synth("overlap_test.wav", nb_pcm, n, 44100, 1.0, &r_nb, NULL);
+    CHECK(r_nb.f0_median >= 153.0 && r_nb.f0_median <= 171.0, "Overlap F0=%.2f", r_nb.f0_median);
+    CHECK(r_nb.female_pct >= 25.0 && r_nb.female_pct <= 75.0, "Overlap female_pct=%.2f", r_nb.female_pct);
+    vga_free_result(&r_nb);
+    free(nb_pcm);
+
+    /* 4. High-F0 Female (285 Hz) formant separation guard (F1 must not lock onto 285 Hz F0) */
+    float *hi_pcm = synth_voice_clip(44100, 2.6, 285.0, 840.0, 2100.0, 3050.0, 4120.0, 0.0, 1.25, 0.35, &n);
+    VgaResult r_hi;
+    analyze_synth("high_f0_test.wav", hi_pcm, n, 44100, 1.0, &r_hi, NULL);
+    CHECK(r_hi.f0_median >= 270.0 && r_hi.f0_median <= 300.0, "High F0=%.2f", r_hi.f0_median);
+    CHECK(r_hi.f1_median > 550.0, "High-F0 F1 locked onto F0! Got F1=%.1f Hz", r_hi.f1_median);
+    vga_free_result(&r_hi);
+    free(hi_pcm);
+
+    /* 5. 95 Hz Low-Male Live vs Offline Octave Parity + Live Denoiser */
+    float *low_pcm = synth_voice_clip(44100, 2.8, 95.0, 500.0, 1320.0, 2380.0, 3300.0, 0.0, 0.95, 0.35, &n);
+    VgaLiveSnapshot snap;
+    vga_eval_live_buffer(low_pcm, n, 44100, 1.0, &snap);
+    CHECK(snap.f0_median >= 86.0 && snap.f0_median <= 105.0, "Live 95Hz octave jump! Got %.2f Hz", snap.f0_median);
+
+    /* Add stationary noise floor and verify vga_denoise_live_pcm_f32 runs cleanly */
+    uint32_t nrng = 0xCAFEBABEU;
+    for (int i = 0; i < n; ++i) {
+        nrng = nrng * 1664525U + 1013904223U;
+        double hiss = (((double)(nrng >> 8) / 8388608.0) - 1.0) * 0.02;
+        /* First 0.35s pure noise so noise profile estimator engages */
+        if (i < (int)(44100 * 0.35)) low_pcm[i] = (float)hiss;
+        else low_pcm[i] = (float)vga_clamp((double)low_pcm[i] + hiss, -0.98, 0.98);
+    }
+    int dn_applied = vga_denoise_live_pcm_f32(low_pcm, n, 44100);
+    CHECK(dn_applied == 0 || dn_applied == 1, "denoise return");
+    for (int i = 0; i < n; ++i) {
+        CHECK(isfinite(low_pcm[i]), "NaN/Inf after vga_denoise_live_pcm_f32 at %d", i);
+    }
+    VgaResult r_low;
+    analyze_synth("low_95hz.wav", low_pcm, n, 44100, 1.0, &r_low, NULL);
+    CHECK(r_low.f0_median >= 86.0 && r_low.f0_median <= 105.0, "Offline 95Hz octave jump! Got %.2f Hz", r_low.f0_median);
+    vga_free_result(&r_low);
+    free(low_pcm);
+
+    /* 6. Dead-room ADC dither (-72 dBFS) and stationary uniform room hum must NEVER hallucinate speech */
+    {
+        int ns = 44100 * 3;
+        float *dither = (float *)calloc((size_t)ns, sizeof(float));
+        CHECK(dither != NULL, "dither alloc");
+        for (int i = 0; i < ns; ++i) {
+            nrng = nrng * 1664525U + 1013904223U;
+            double hum = 0.00018 * sin(2.0 * 3.141592653589793 * 100.0 * (double)i / 44100.0);
+            double lsb = (((double)(nrng >> 8) / 8388608.0) - 1.0) * 0.00006;
+            dither[i] = (float)(hum + lsb);
+        }
+        VgaAudioData ad_sil;
+        char err_sil[256] = "";
+        int sil_loaded = vga_prepare_audio_from_pcm(dither, ns, 44100, 1, 705600, 3.0, "wav", "pcm_s16le", &ad_sil, err_sil, sizeof(err_sil));
+        CHECK(sil_loaded == 0, "Expected -72 dBFS dead-room dither to be rejected as silence!");
+
+        /* Stationary -50 dBFS room noise + faint hum (SNR ~ 0 dB) must also reject phantom speech */
+        for (int i = 0; i < ns; ++i) {
+            nrng = nrng * 1664525U + 1013904223U;
+            double hiss = (((double)(nrng >> 8) / 8388608.0) - 1.0) * 0.0030;
+            double hum = 0.0008 * sin(2.0 * 3.141592653589793 * 100.0 * (double)i / 44100.0);
+            dither[i] = (float)(hiss + hum);
+        }
+        VgaAudioData ad_hum;
+        memset(&ad_hum, 0, sizeof(ad_hum));
+        int hum_loaded = vga_prepare_audio_from_pcm(dither, ns, 44100, 1, 705600, 3.0, "wav", "pcm_s16le", &ad_hum, err_sil, sizeof(err_sil));
+        if (hum_loaded) {
+            CHECK(ad_hum.gain_applied_db <= 34.5, "Gain cap exceeded: %.1f dB", ad_hum.gain_applied_db);
+            VgaResult r_hum;
+            int hum_voiced = vga_analyze_audio(&ad_hum, "hum.wav", "hum.wav", 1.0, &r_hum, err_sil, sizeof(err_sil));
+            CHECK(hum_voiced == 0, "Stationary room noise hallucinated voiced speech! F0=%.1f", r_hum.f0_median);
+            vga_free_result(&r_hum);
+            vga_free_audio_data(&ad_hum);
+        }
+        free(dither);
+    }
+
+    /* 7. Quiet distant-mic legitimate speech (-38 dBFS peak = 0.012) must STILL analyze accurately */
+    {
+        int nq = 0;
+        float *qpcm = synth_voice_clip(44100, 3.0, 215.0, 740.0, 1980.0, 2940.0, 3980.0, 7200.0, 1.30, 0.35, &nq);
+        for (int i = 0; i < nq; ++i) qpcm[i] *= 0.014f; /* ~ -38 dBFS peak */
+        VgaResult r_quiet;
+        analyze_synth("quiet_female.wav", qpcm, nq, 44100, 1.0, &r_quiet, NULL);
+        CHECK(r_quiet.female_pct > 70.0 && r_quiet.f0_median >= 205.0 && r_quiet.f0_median <= 225.0,
+              "Quiet -38 dBFS speech failed! F=%.1f%%, F0=%.1f", r_quiet.female_pct, r_quiet.f0_median);
+        vga_free_result(&r_quiet);
+        free(qpcm);
+    }
+}
+
+/* Allocate exact-sized buffer placed right against an unmapped PROT_NONE guard page */
+static uint8_t *alloc_page_guarded(size_t len, void **out_map, size_t *out_map_sz) {
+    long pg = sysconf(_SC_PAGESIZE);
+    if (pg <= 0) pg = 4096;
+    size_t data_pages = ((len + (size_t)pg - 1U) / (size_t)pg);
+    if (data_pages == 0) data_pages = 1;
+    size_t total = (data_pages + 1U) * (size_t)pg;
+    uint8_t *base = (uint8_t *)mmap(NULL, total, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    CHECK(base != MAP_FAILED, "mmap failed");
+    CHECK(mprotect(base + data_pages * (size_t)pg, (size_t)pg, PROT_NONE) == 0, "mprotect guard failed");
+    *out_map = base;
+    *out_map_sz = total;
+    return base + data_pages * (size_t)pg - len;
+}
+
+static void fuzz_one_buffer(const uint8_t *src, size_t len, const char *hint_name) {
+    void *map_base = NULL;
+    size_t map_sz = 0;
+    uint8_t *guarded = alloc_page_guarded(len, &map_base, &map_sz);
+    if (len > 0 && src) memcpy(guarded, src, len);
+
+    VgaAudioData ad;
+    memset(&ad, 0, sizeof(ad));
+    char err[256] = "";
+    int ok = vga_decode_memory_file(guarded, len, hint_name, &ad, err, sizeof(err));
+    if (ok) {
+        vga_free_audio_data(&ad);
+    }
+    munmap(map_base, map_sz);
+}
+
+static void test_page_guarded_decoders(void) {
+    /* 1. Valid in-memory WAV round-trip inside page-guarded buffer */
+    int16_t pcm[22050];
+    for (int i = 0; i < 22050; ++i) {
+        pcm[i] = (int16_t)(sin(2.0 * 3.1415926535 * 190.0 * i / 44100.0) * 18000.0);
+    }
+    size_t wav_len = 0;
+    uint8_t *wav = vga_encode_wav_pcm16_mem(pcm, 22050, 44100, &wav_len);
+    CHECK(wav != NULL, "encode wav");
+
+    void *map_base = NULL;
+    size_t map_sz = 0;
+    uint8_t *gwav = alloc_page_guarded(wav_len, &map_base, &map_sz);
+    memcpy(gwav, wav, wav_len);
+    VgaAudioData ad;
+    char err[256] = "";
+    CHECK(vga_decode_memory_file(gwav, wav_len, "roundtrip.wav", &ad, err, sizeof(err)) == 1, "WAV decode failed: %s", err);
+    CHECK(ad.n44 == 22050 && ad.orig_sr == 44100, "Decoded WAV n44=%d sr=%d", ad.n44, ad.orig_sr);
+    vga_free_audio_data(&ad);
+    munmap(map_base, map_sz);
+
+    /* 2. Truncated WAV prefixes (0, 1, 4, 12, 35, 43, 44, 45 bytes) */
+    const size_t trunc_lens[] = {0, 1, 2, 4, 8, 12, 16, 24, 35, 43, 44, 45, 127};
+    for (size_t i = 0; i < sizeof(trunc_lens) / sizeof(trunc_lens[0]); ++i) {
+        if (trunc_lens[i] <= wav_len) {
+            fuzz_one_buffer(wav, trunc_lens[i], "trunc.wav");
+        }
+    }
+
+    /* 3. Malformed RIFF chunk size (0xFFFFFFFF) */
+    uint8_t bad_wav[64];
+    memcpy(bad_wav, wav, 64);
+    bad_wav[4] = 0xFF; bad_wav[5] = 0xFF; bad_wav[6] = 0xFF; bad_wav[7] = 0xFF;
+    bad_wav[40] = 0xFF; bad_wav[41] = 0xFF; bad_wav[42] = 0xFF; bad_wav[43] = 0x7F;
+    fuzz_one_buffer(bad_wav, sizeof(bad_wav), "corrupt.wav");
+    free(wav);
+
+    /* 4. Corrupted / truncated MP3, FLAC, OGG headers in page-guarded buffers */
+    const uint8_t fake_mp3_id3[] = {'I', 'D', '3', 4, 0, 0, 0x7F, 0x7F, 0x7F, 0x7F, 0xFF, 0xFB, 0x90, 0x64};
+    const uint8_t fake_mp3_sync[] = {0xFF, 0xFB, 0x90, 0x64, 0x00, 0x01, 0x02, 0x03, 0xFF, 0xFB};
+    const uint8_t fake_flac[] = {'f', 'L', 'a', 'C', 0x80, 0x00, 0x00, 0x22, 0x04, 0x00, 0x10, 0x00, 0xFF};
+    const uint8_t fake_ogg[]  = {'O', 'g', 'g', 'S', 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 30};
+
+    for (size_t l = 0; l <= sizeof(fake_mp3_id3); ++l) fuzz_one_buffer(fake_mp3_id3, l, "fuzz.mp3");
+    for (size_t l = 0; l <= sizeof(fake_mp3_sync); ++l) fuzz_one_buffer(fake_mp3_sync, l, "sync.mp3");
+    for (size_t l = 0; l <= sizeof(fake_flac); ++l) fuzz_one_buffer(fake_flac, l, "fuzz.flac");
+    for (size_t l = 0; l <= sizeof(fake_ogg); ++l) fuzz_one_buffer(fake_ogg, l, "fuzz.ogg");
+
+    /* 5. Pseudo-random fuzz payloads across all container hints */
+    const char *exts[4] = {"rand.wav", "rand.mp3", "rand.flac", "rand.ogg"};
+    uint32_t rng = 0x9E3779B9U;
+    uint8_t rbuf[512];
+    for (int iter = 0; iter < 64; ++iter) {
+        size_t rlen = (size_t)((iter * 7) % sizeof(rbuf));
+        for (size_t b = 0; b < rlen; ++b) {
+            rng = rng * 1664525U + 1013904223U;
+            rbuf[b] = (uint8_t)(rng >> 24);
+        }
+        fuzz_one_buffer(rbuf, rlen, exts[iter & 3]);
+    }
+}
+
+int main(void) {
+    printf("[1/4] Testing 16-language i18n & extended UI catalog format parity...\n");
+    test_i18n_and_ext_catalog();
+    printf("[2/4] Testing session time formatters, WAV encoder & PNG CRC/bounds...\n");
+    test_session_formatters_and_exporters();
+    printf("[3/4] Testing DSP accuracy, high-F0 formants, 95Hz parity, coaching & deep-cloning...\n");
+    test_dsp_coaching_and_cloning();
+    printf("[4/4] Testing PROT_NONE page-guarded multi-format audio decoder fuzzing...\n");
+    test_page_guarded_decoders();
+    printf("SUCCESS: All %d unified core checks passed with 0 sanitizer/guard errors!\n", g_checks_passed);
+    return 0;
+}
