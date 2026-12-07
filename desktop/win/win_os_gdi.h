@@ -51,10 +51,10 @@ int   MSABI memcmp(const void *a, const void *b, size_t n) { return __imp_memcmp
 #define SW_MAXIMIZE 3
 #endif
 #ifndef WM_CREATE
-#define WM_KILLFOCUS   0x0008U
 #define WM_CREATE      0x0001U
 #define WM_DESTROY     0x0002U
 #define WM_SIZE        0x0005U
+#define WM_KILLFOCUS   0x0008U
 #define WM_PAINT       0x000FU
 #define WM_ERASEBKGND  0x0014U
 #define WM_SETCURSOR   0x0020U
@@ -63,38 +63,24 @@ int   MSABI memcmp(const void *a, const void *b, size_t n) { return __imp_memcmp
 #define WM_TIMER       0x0113U
 #define WM_DROPFILES   0x0233U
 #endif
-#ifndef WM_KILLFOCUS
-#define WM_KILLFOCUS   0x0008U
-#endif
-#ifndef WM_KEYUP
-#define WM_KEYUP       0x0101U
-#endif
 #define WM_APP_ANALYSIS_DONE 0x8001U
 #define WM_APP_PLAY_DONE     0x8002U
 #ifndef DT_LEFT
-#define DT_LEFT        0x00000000U
-#define DT_CENTER      0x00000001U
-#define DT_RIGHT       0x00000002U
-#define DT_VCENTER     0x00000004U
-#define DT_WORDBREAK   0x00000010U
-#define DT_SINGLELINE  0x00000020U
-#define DT_CALCRECT    0x00000400U
-#define DT_NOPREFIX    0x00000800U
+#define DT_LEFT         0x00000000U
+#define DT_CENTER       0x00000001U
+#define DT_RIGHT        0x00000002U
+#define DT_VCENTER      0x00000004U
+#define DT_WORDBREAK    0x00000010U
+#define DT_SINGLELINE   0x00000020U
+#define DT_CALCRECT     0x00000400U
+#define DT_NOPREFIX     0x00000800U
 #define DT_END_ELLIPSIS 0x00008000U
 #endif
 #ifndef TRANSPARENT
 #define TRANSPARENT 1
 #endif
-#ifndef PS_SOLID
-#define PS_SOLID 0
-#define PS_DASH  1
-#endif
 #ifndef SRCCOPY
 #define SRCCOPY 0x00CC0020U
-#endif
-#ifndef NULL_BRUSH
-#define NULL_BRUSH 5
-#define NULL_PEN   8
 #endif
 #ifndef CS_VREDRAW
 #define CS_VREDRAW 0x0001U
@@ -106,21 +92,17 @@ int   MSABI memcmp(const void *a, const void *b, size_t n) { return __imp_memcmp
 #define IDC_HAND  ((const char *)32649)
 #endif
 #ifndef VK_ESCAPE
+#define VK_RETURN  0x0DU
 #define VK_CONTROL 0x11U
 #define VK_ESCAPE  0x1BU
 #define VK_SPACE   0x20U
 #endif
-#ifndef VK_CONTROL
-#define VK_CONTROL 0x11U
-#endif
 #ifndef WS_EX_APPWINDOW
 #define WS_EX_APPWINDOW 0x00040000U
 #endif
-#ifndef CALLBACK_FUNCTION
+#ifndef CALLBACK_WINDOW
 #define CALLBACK_WINDOW   0x00010000U
-#define CALLBACK_FUNCTION 0x00030000U
 #define WAVE_FORMAT_PCM   1
-#define WIM_DATA          0x03C0U
 #define MM_WIM_DATA       0x03C0U
 #define WAVE_MAPPER       ((uint32_t)-1)
 #define WHDR_DONE         0x00000001U
@@ -129,18 +111,18 @@ int   MSABI memcmp(const void *a, const void *b, size_t n) { return __imp_memcmp
 #define INFINITE 0xFFFFFFFFU
 #endif
 #ifndef FW_NORMAL
-#define FW_NORMAL   400
-#define FW_SEMIBOLD 600
-#define FW_BOLD     700
-#define DEFAULT_CHARSET 1
+#define FW_NORMAL          400
+#define FW_SEMIBOLD        600
+#define FW_BOLD            700
+#define DEFAULT_CHARSET    1
 #define OUT_DEFAULT_PRECIS 0
 #define CLIP_DEFAULT_PRECIS 0
-#define CLEARTYPE_QUALITY 5
-#define DEFAULT_PITCH 0
+#define CLEARTYPE_QUALITY  5
+#define DEFAULT_PITCH      0
 #endif
 
 /* -------------------------------------------------------------------------
-   Helpers: Time, UTF-8/UTF-16, Console I/O, Color Math
+   Helpers: Time, UTF-8 <-> UTF-16LE, Console & Wide File I/O
    ------------------------------------------------------------------------- */
 static int64_t g_qpc_freq = 0;
 
@@ -151,40 +133,25 @@ static double win_now_ms(void) {
     return (g_qpc_freq > 0) ? ((double)c * 1000.0 / (double)g_qpc_freq) : (double)__imp_GetTickCount();
 }
 
-
-static void win_write_handle_or_puts(uint32_t std_id, const char *s, size_t len) {
+static void win_write_handle(uint32_t std_id, const char *s, size_t len) {
     if (!s || len == 0) return;
     HANDLE h = __imp_GetStdHandle(std_id);
-    if (h && h != INVALID_HANDLE_VALUE) {
-        size_t off = 0;
-        int ok = 1;
-        while (off < len) {
-            uint32_t chunk = (len - off > 65536U) ? 65536U : (uint32_t)(len - off);
-            uint32_t wr = 0;
-            if (!__imp_WriteFile(h, s + off, chunk, &wr, NULL) || wr == 0) {
-                ok = 0;
-                break;
-            }
-            off += (size_t)wr;
-        }
-        if (ok) return;
+    if (!h || h == INVALID_HANDLE_VALUE) return;
+    size_t off = 0;
+    while (off < len) {
+        uint32_t chunk = (len - off > 65536U) ? 65536U : (uint32_t)(len - off);
+        uint32_t wr = 0;
+        if (!__imp_WriteFile(h, s + off, chunk, &wr, NULL) || wr == 0) break;
+        off += (size_t)wr;
     }
-    char *tmp = (char *)malloc(len + 1);
-    if (!tmp) return;
-    memcpy(tmp, s, len);
-    if (len > 0 && tmp[len - 1] == '\n') tmp[len - 1] = '\0';
-    else tmp[len] = '\0';
-    __imp_puts(tmp);
-    free(tmp);
 }
 
 static void win_write_console(const char *s, size_t len) {
-    win_write_handle_or_puts(STD_OUTPUT_HANDLE, s, len);
+    win_write_handle(STD_OUTPUT_HANDLE, s, len);
 }
 
 static void win_write_stderr(const char *s) {
-    if (!s || !s[0]) return;
-    win_write_handle_or_puts(STD_ERROR_HANDLE, s, strlen(s));
+    if (s && s[0]) win_write_handle(STD_ERROR_HANDLE, s, strlen(s));
 }
 
 static int win_utf8_to_utf16(const char *src, uint16_t *dst, int cap) {
@@ -220,79 +187,109 @@ static int win_utf8_to_utf16(const char *src, uint16_t *dst, int cap) {
     return di;
 }
 
+static uint16_t *win_utf8_to_utf16_alloc(const char *src) {
+    if (!src) return NULL;
+    int cap = (int)strlen(src) + 4;
+    uint16_t *w = (uint16_t *)malloc((size_t)cap * sizeof(uint16_t));
+    if (!w) return NULL;
+    win_utf8_to_utf16(src, w, cap);
+    return w;
+}
+
+static int win_utf16_to_utf8(const uint16_t *src, char *dst, size_t cap) {
+    if (!dst || cap == 0) return 0;
+    if (!src) { dst[0] = '\0'; return 0; }
+    size_t di = 0, si = 0;
+    while (src[si] != 0 && di + 1 < cap) {
+        uint32_t cp = src[si++];
+        if (cp >= 0xD800U && cp <= 0xDBFFU && src[si] >= 0xDC00U && src[si] <= 0xDFFFU) {
+            cp = 0x10000U + (((cp - 0xD800U) << 10) | ((uint32_t)src[si++] - 0xDC00U));
+        }
+        if (cp < 0x80U) {
+            dst[di++] = (char)cp;
+        } else if (cp < 0x800U) {
+            if (di + 2 >= cap) break;
+            dst[di++] = (char)(0xC0U | (cp >> 6));
+            dst[di++] = (char)(0x80U | (cp & 0x3FU));
+        } else if (cp < 0x10000U) {
+            if (di + 3 >= cap) break;
+            dst[di++] = (char)(0xE0U | (cp >> 12));
+            dst[di++] = (char)(0x80U | ((cp >> 6) & 0x3FU));
+            dst[di++] = (char)(0x80U | (cp & 0x3FU));
+        } else {
+            if (di + 4 >= cap) break;
+            dst[di++] = (char)(0xF0U | (cp >> 18));
+            dst[di++] = (char)(0x80U | ((cp >> 12) & 0x3FU));
+            dst[di++] = (char)(0x80U | ((cp >> 6) & 0x3FU));
+            dst[di++] = (char)(0x80U | (cp & 0x3FU));
+        }
+    }
+    dst[di] = '\0';
+    return (int)di;
+}
+
+static char *win_utf16_to_utf8_alloc(const uint16_t *src) {
+    if (!src) return NULL;
+    size_t wlen = 0;
+    while (src[wlen] != 0) wlen++;
+    size_t cap = wlen * 3U + 4U;
+    char *out = (char *)malloc(cap);
+    if (!out) return NULL;
+    win_utf16_to_utf8(src, out, cap);
+    return out;
+}
+
 static uint8_t *win_read_file_alloc(const char *path, size_t *out_sz) {
     *out_sz = 0;
     if (!path || !path[0]) return NULL;
-    HANDLE hf = __imp_CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+    uint16_t *wpath = win_utf8_to_utf16_alloc(path);
+    if (!wpath) return NULL;
+    HANDLE hf = __imp_CreateFileW(wpath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                   NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
-    if (hf != INVALID_HANDLE_VALUE) {
-        int64_t fsz = 0;
-        if (!__imp_GetFileSizeEx(hf, &fsz) || fsz <= 0 || fsz > 512LL * 1024LL * 1024LL) {
-            __imp_CloseHandle(hf);
-            return NULL;
-        }
-        size_t cap = (size_t)fsz;
-        uint8_t *buf = (uint8_t *)malloc(cap);
-        if (!buf) { __imp_CloseHandle(hf); return NULL; }
-        size_t off = 0;
-        while (off < cap) {
-            uint32_t want = (cap - off > 4U * 1024U * 1024U) ? (4U * 1024U * 1024U) : (uint32_t)(cap - off);
-            uint32_t got = 0;
-            if (!__imp_ReadFile(hf, buf + off, want, &got, NULL) || got == 0) break;
-            off += (size_t)got;
-        }
+    free(wpath);
+    if (hf == INVALID_HANDLE_VALUE) return NULL;
+    int64_t fsz = 0;
+    if (!__imp_GetFileSizeEx(hf, &fsz) || fsz <= 0 || fsz > 512LL * 1024LL * 1024LL) {
         __imp_CloseHandle(hf);
-        if (off == 0) { free(buf); return NULL; }
-        *out_sz = off;
-        return buf;
+        return NULL;
     }
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
-    long fsz = ftell(f);
-    if (fsz <= 0 || fsz > 512L * 1024L * 1024L) { fclose(f); return NULL; }
-    fseek(f, 0, SEEK_SET);
-    uint8_t *buf = (uint8_t *)malloc((size_t)fsz);
-    if (!buf) { fclose(f); return NULL; }
-    size_t got = fread(buf, 1, (size_t)fsz, f);
-    fclose(f);
-    if (got == 0) { free(buf); return NULL; }
-    *out_sz = got;
+    size_t cap = (size_t)fsz;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    if (!buf) { __imp_CloseHandle(hf); return NULL; }
+    size_t off = 0;
+    while (off < cap) {
+        uint32_t want = (cap - off > 4U * 1024U * 1024U) ? (4U * 1024U * 1024U) : (uint32_t)(cap - off);
+        uint32_t got = 0;
+        if (!__imp_ReadFile(hf, buf + off, want, &got, NULL) || got == 0) break;
+        off += (size_t)got;
+    }
+    __imp_CloseHandle(hf);
+    if (off == 0) { free(buf); return NULL; }
+    *out_sz = off;
     return buf;
 }
 
 static int win_write_file_bytes(const char *path, const void *data, size_t len) {
     if (!path || !path[0] || (!data && len > 0)) return 0;
-    HANDLE hf = __imp_CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+    uint16_t *wpath = win_utf8_to_utf16_alloc(path);
+    if (!wpath) return 0;
+    HANDLE hf = __imp_CreateFileW(wpath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                                   FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
-    if (hf != INVALID_HANDLE_VALUE) {
-        const uint8_t *p = (const uint8_t *)data;
-        size_t off = 0;
-        while (off < len) {
-            uint32_t chunk = (len - off > 4U * 1024U * 1024U) ? (4U * 1024U * 1024U) : (uint32_t)(len - off);
-            uint32_t wr = 0;
-            if (!__imp_WriteFile(hf, p + off, chunk, &wr, NULL) || wr == 0) {
-                __imp_CloseHandle(hf);
-                return 0;
-            }
-            off += (size_t)wr;
+    free(wpath);
+    if (hf == INVALID_HANDLE_VALUE) return 0;
+    const uint8_t *p = (const uint8_t *)data;
+    size_t off = 0;
+    while (off < len) {
+        uint32_t chunk = (len - off > 4U * 1024U * 1024U) ? (4U * 1024U * 1024U) : (uint32_t)(len - off);
+        uint32_t wr = 0;
+        if (!__imp_WriteFile(hf, p + off, chunk, &wr, NULL) || wr == 0) {
+            __imp_CloseHandle(hf);
+            return 0;
         }
-        __imp_CloseHandle(hf);
-        return 1;
+        off += (size_t)wr;
     }
-    FILE *f = fopen(path, "wb");
-    if (!f) return 0;
-    size_t wr = fwrite(data, 1, len, f);
-    fclose(f);
-    return (wr == len);
-}
-
-static const char *win_basename(const char *p) {
-    if (!p) return "";
-    const char *a = strrchr(p, '\\');
-    const char *b = strrchr(p, '/');
-    const char *m = (a && b) ? ((a > b) ? a : b) : (a ? a : b);
-    return m ? (m + 1) : p;
+    __imp_CloseHandle(hf);
+    return 1;
 }
 
 typedef HDC   VgaCtx;
@@ -314,7 +311,7 @@ static uint32_t g_in_dev_ids[16];
 static uint32_t g_out_dev_ids[16];
 
 static HFONT g_fnt_title = NULL, g_fnt_hero = NULL, g_fnt_big = NULL, g_fnt_h2 = NULL,
-             g_fnt_prompt = NULL, g_fnt_bold = NULL, g_fnt_body = NULL, g_fnt_small = NULL, g_fnt_mono = NULL;
+             g_fnt_prompt = NULL, g_fnt_bold = NULL, g_fnt_body = NULL, g_fnt_small = NULL;
 static double g_win_font_scale = 0.0;
 static char   g_win_font_lang[8] = "";
 
@@ -324,30 +321,7 @@ static HBITMAP g_mem_bmp     = NULL;
 static HBITMAP g_old_mem_bmp = NULL;
 static int     g_gdi_dirty   = 0;
 
-static inline void ensure_px_ready(void);
-static inline int  vga_clip_push(VgaCtx ctx, int x0, int y0, int x1, int y1);
-static inline void vga_clip_pop(VgaCtx ctx, int tok, int rx0, int ry0, int rx1, int ry1);
-static void gdi_text_w(HDC hdc, int x, int y, const char *utf8, HFONT fnt, uint32_t col);
-static int  gdi_draw_rect_w(HDC hdc, int x, int y, int w, int h, const char *utf8, HFONT fnt, uint32_t col, uint32_t flags);
-static int  gdi_measure_text_w(HDC hdc, const char *utf8, HFONT fnt);
-static int  gdi_measure_wrapped_h(HDC hdc, const char *utf8, int w, HFONT fnt);
-
 #include "vga_desktop_state.h"
-
-/* stb_vorbis.c leaks 1-letter macros L and R */
-#ifdef L
-#undef L
-#endif
-#ifdef R
-#undef R
-#endif
-
-static void set_win_toast_str(const char *msg, int is_err, double dur_ms) {
-    snprintf(g_toast_msg, sizeof(g_toast_msg), "%s", msg ? msg : "");
-    g_toast_is_err = is_err;
-    g_toast_until_ms = (msg && msg[0]) ? (win_now_ms() + dur_ms) : 0.0;
-    if (g_hwnd) __imp_InvalidateRect(g_hwnd, NULL, 0);
-}
 
 static void win_capture_local_datetime(char *date_out, size_t dcap, char *stamp_out, size_t scap) {
     SYSTEMTIME st;
@@ -363,13 +337,24 @@ static void win_capture_local_datetime(char *date_out, size_t dcap, char *stamp_
     }
 }
 
-static void get_win_cfg_path(char *out, int cap) {
-    const char *appd = getenv("APPDATA");
-    if (appd && appd[0] && strlen(appd) < MAX_PATH - 32) {
-        snprintf(out, (size_t)cap, "%s\\VoiceGenderAnalyzer.ini", appd);
-    } else {
-        snprintf(out, (size_t)cap, "VoiceGenderAnalyzer.ini");
+static void get_win_cfg_path(char *out, size_t cap) {
+    static const uint16_t k_appdata_w[8] = {'A', 'P', 'P', 'D', 'A', 'T', 'A', 0};
+    uint16_t *wval = (uint16_t *)calloc(1024, sizeof(uint16_t));
+    if (wval) {
+        uint32_t n = __imp_GetEnvironmentVariableW(k_appdata_w, wval, 1024);
+        if (n > 0 && n < 1020) {
+            char *u8 = win_utf16_to_utf8_alloc(wval);
+            if (u8 && u8[0]) {
+                snprintf(out, cap, "%s\\VoiceGenderAnalyzer.ini", u8);
+                free(u8);
+                free(wval);
+                return;
+            }
+            free(u8);
+        }
+        free(wval);
     }
+    snprintf(out, cap, "VoiceGenderAnalyzer.ini");
 }
 
 static const char *win_ui_font_face(const char *lang) {
@@ -380,11 +365,11 @@ static const char *win_ui_font_face(const char *lang) {
 }
 
 static void destroy_fonts(void) {
-    HFONT *fptrs[9] = {
+    HFONT *fptrs[8] = {
         &g_fnt_hero, &g_fnt_big, &g_fnt_prompt, &g_fnt_h2,
-        &g_fnt_title, &g_fnt_bold, &g_fnt_body, &g_fnt_small, &g_fnt_mono
+        &g_fnt_title, &g_fnt_bold, &g_fnt_body, &g_fnt_small
     };
-    for (int i = 0; i < 9; ++i) {
+    for (int i = 0; i < 8; ++i) {
         if (*fptrs[i]) {
             __imp_DeleteObject(*fptrs[i]);
             *fptrs[i] = NULL;
@@ -399,7 +384,7 @@ static void init_fonts_for_scale(double sc) {
     if (g_fnt_body && fabs(sc - g_win_font_scale) <= 0.001 && strcmp(g_lang, g_win_font_lang) == 0) return;
     destroy_fonts();
     const char *ui_face = win_ui_font_face(g_lang);
-    static const struct { int px, wt; } fspec[9] = {
+    static const struct { int px, wt; } fspec[8] = {
         {34, FW_BOLD},
         {24, FW_BOLD},
         {21, FW_SEMIBOLD},
@@ -407,54 +392,52 @@ static void init_fonts_for_scale(double sc) {
         {14, FW_BOLD},
         {13, FW_SEMIBOLD},
         {13, FW_NORMAL},
-        {11, FW_SEMIBOLD},
-        {13, FW_NORMAL}
+        {11, FW_SEMIBOLD}
     };
-    HFONT *fptrs[9] = {
+    HFONT *fptrs[8] = {
         &g_fnt_hero, &g_fnt_big, &g_fnt_prompt, &g_fnt_h2,
-        &g_fnt_title, &g_fnt_bold, &g_fnt_body, &g_fnt_small, &g_fnt_mono
+        &g_fnt_title, &g_fnt_bold, &g_fnt_body, &g_fnt_small
     };
-    for (int i = 0; i < 9; ++i) {
+    for (int i = 0; i < 8; ++i) {
         int hpx = (int)floor((double)fspec[i].px * sc + 0.5);
         if (hpx < 8) hpx = 8;
-        const char *face = (i == 8) ? "Consolas" : ui_face;
         *fptrs[i] = __imp_CreateFontA(hpx, 0, 0, 0, fspec[i].wt, 0, 0, 0, DEFAULT_CHARSET,
                                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                      DEFAULT_PITCH, face);
+                                      DEFAULT_PITCH, ui_face);
     }
     g_win_font_scale = sc;
     snprintf(g_win_font_lang, sizeof(g_win_font_lang), "%s", g_lang);
 }
 
 static void init_fonts(void) {
-    double sc = (g_draw_scale > 0.5) ? g_draw_scale : 1.0;
-    init_fonts_for_scale(sc);
+    init_fonts_for_scale((g_draw_scale > 0.5) ? g_draw_scale : 1.0);
 }
 
-#include "vga_ui_modals.h"
+#include "vga_canvas.h"
 
-static inline double vga_win_sc(void) { return (g_draw_scale > 0.5) ? g_draw_scale : 1.0; }
 static inline void ensure_px_ready(void) {
     if (g_gdi_dirty) {
         __imp_GdiFlush();
         g_gdi_dirty = 0;
     }
 }
+
 static inline int vga_clip_push(VgaCtx ctx, int x0, int y0, int x1, int y1) {
-    double s = vga_win_sc();
+    double s = vga_sc();
     int sv = __imp_SaveDC(ctx);
     __imp_IntersectClipRect(ctx, (int)floor((double)x0 * s), (int)floor((double)y0 * s),
                             (int)ceil((double)x1 * s), (int)ceil((double)y1 * s));
     set_sw_clip(x0, y0, x1, y1);
     return sv;
 }
+
 static inline void vga_clip_pop(VgaCtx ctx, int tok, int rx0, int ry0, int rx1, int ry1) {
     __imp_RestoreDC(ctx, tok);
     set_sw_clip(rx0, ry0, rx1, ry1);
 }
 
 static void gdi_text_w(HDC hdc, int x, int y, const char *utf8, HFONT fnt, uint32_t col) {
-    double s = vga_win_sc();
+    double s = vga_sc();
     ensure_scratch();
     int wlen = win_utf8_to_utf16(utf8, g_sc->wbuf, 4096);
     HGDIOBJ old_f = __imp_SelectObject(hdc, fnt);
@@ -466,7 +449,7 @@ static void gdi_text_w(HDC hdc, int x, int y, const char *utf8, HFONT fnt, uint3
 
 static int gdi_draw_rect_w(HDC hdc, int x, int y, int w, int h, const char *utf8, HFONT fnt, uint32_t col, uint32_t flags) {
     if (!utf8) return 0;
-    double s = vga_win_sc();
+    double s = vga_sc();
     RECT rc = {
         (int)floor((double)x * s + 0.5),
         (int)floor((double)y * s + 0.5),
@@ -511,7 +494,7 @@ static int gdi_draw_rect_w(HDC hdc, int x, int y, int w, int h, const char *utf8
 
 static int gdi_measure_text_w(HDC hdc, const char *utf8, HFONT fnt) {
     if (!utf8 || !utf8[0]) return 0;
-    double s = vga_win_sc();
+    double s = vga_sc();
     ensure_scratch();
     int wlen = win_utf8_to_utf16(utf8, g_sc->wbuf, 4096);
     RECT rc = {0, 0, 0, 0};
@@ -523,7 +506,7 @@ static int gdi_measure_text_w(HDC hdc, const char *utf8, HFONT fnt) {
 
 static int gdi_measure_wrapped_h(HDC hdc, const char *utf8, int w, HFONT fnt) {
     if (!utf8 || !utf8[0] || w <= 4) return 0;
-    double s = vga_win_sc();
+    double s = vga_sc();
     int sw = (int)floor((double)w * s + 0.5); if (sw < 1) sw = 1;
     size_t slen = strlen(utf8);
     if (slen < 3900) {

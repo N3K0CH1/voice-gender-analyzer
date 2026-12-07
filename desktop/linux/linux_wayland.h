@@ -18,7 +18,6 @@ typedef struct {
     int   (*wl_display_get_fd)(void *);
     int   (*wl_display_flush)(void *);
     int   (*wl_display_roundtrip)(void *);
-    int   (*wl_display_dispatch)(void *);
     int   (*wl_display_dispatch_pending)(void *);
     int   (*wl_display_prepare_read)(void *);
     int   (*wl_display_read_events)(void *);
@@ -33,7 +32,7 @@ typedef struct {
 
     void *dpy, *reg, *comp, *shm, *seat, *pointer, *keyboard;
     void *surf, *xdg_base, *xdg_surf, *xdg_top;
-    uint32_t seat_ver, xdg_ver, last_serial;
+    uint32_t last_serial;
     int configured, pending_w, pending_h;
     int mx, my, ctrl_down, shift_down;
     double last_hdr_click_ms;
@@ -41,7 +40,7 @@ typedef struct {
     void *bufs[2];
     uint32_t *shm_px[2];
     size_t shm_sz[2];
-    int buf_busy[2], buf_w, buf_h, cur_buf;
+    int buf_busy[2], buf_w, buf_h;
 } WlCtx;
 
 static WlCtx g_wl;
@@ -114,37 +113,27 @@ static void wl_on_ptr_enter(void *d, void *p, uint32_t ser, void *s, int32_t sx,
     (void)d; (void)p; (void)s;
     g_wl.last_serial = ser;
     g_wl.mx = sx >> 8; g_wl.my = sy >> 8;
-    int lmx = phys_to_log(g_wl.mx), lmy = phys_to_log(g_wl.my);
+    int lmx = vga_phys_to_log(g_wl.mx), lmy = vga_phys_to_log(g_wl.my);
     g_mouse_x = lmx; g_mouse_y = lmy;
     g_hover_idx = find_hit_at(lmx, lmy);
     g_need_redraw = 1;
 }
 static void wl_on_ptr_leave(void *d, void *p, uint32_t ser, void *s) {
     (void)d; (void)p; (void)ser; (void)s;
-    g_hover_idx = -1; g_mouse_x = -1; g_mouse_y = -1;
-    g_need_redraw = 1;
+    vga_on_pointer_leave();
 }
 static void wl_on_ptr_motion(void *d, void *p, uint32_t t, int32_t sx, int32_t sy) {
     (void)d; (void)p; (void)t;
     g_wl.mx = sx >> 8; g_wl.my = sy >> 8;
-    int lmx = phys_to_log(g_wl.mx), lmy = phys_to_log(g_wl.my);
-    g_mouse_x = lmx; g_mouse_y = lmy;
-    if (g_scrub_act == ACT_SEEK_PITCH_PLOT || g_scrub_act == ACT_SEEK_TRANSPORT) {
-        if (abs(lmx - g_scrub_start_mx) >= 2) g_scrub_dragged = 1;
-        if (g_scrub_dragged) vga_seek_from_mouse_x(g_scrub_act, lmx, 1);
-    }
-    int nh = find_hit_at(lmx, lmy);
-    int over_chart = (g_mode == MODE_RESULT && (g_tab == TAB_OVERVIEW || g_tab == TAB_PITCH || g_tab == TAB_FORMANTS ||
-                      (lmy >= g_header_h + 135 && lmy <= g_header_h + 228)));
-    if (nh != g_hover_idx || over_chart) { g_hover_idx = nh; g_need_redraw = 1; }
+    vga_on_pointer_move(vga_phys_to_log(g_wl.mx), vga_phys_to_log(g_wl.my));
 }
 static void wl_on_ptr_button(void *d, void *p, uint32_t ser, uint32_t t, uint32_t btn, uint32_t st) {
     (void)d; (void)p; (void)t;
     g_wl.last_serial = ser;
     if (btn != 272 /* BTN_LEFT */) return;
-    int lmx = phys_to_log(g_wl.mx), lmy = phys_to_log(g_wl.my);
+    int lmx = vga_phys_to_log(g_wl.mx), lmy = vga_phys_to_log(g_wl.my);
     if (st == 1) {
-        int z = hit_resize_zone(g_wl.mx, g_wl.my);
+        int z = vga_hit_resize_zone(g_wl.mx, g_wl.my);
         if (z > 0 && g_wl.seat) {
             static const uint32_t e_map[9] = {0, 5, 1, 9, 8, 10, 2, 6, 4};
             g_wl.wl_proxy_marshal(g_wl.xdg_top, 6 /* resize */, g_wl.seat, ser, e_map[z]);
@@ -162,32 +151,9 @@ static void wl_on_ptr_button(void *d, void *p, uint32_t ser, uint32_t t, uint32_
             }
             return;
         }
-        if (hidx >= 0 && hidx < g_n_hits &&
-            (g_hits[hidx].act == ACT_SEEK_PITCH_PLOT || g_hits[hidx].act == ACT_SEEK_TRANSPORT)) {
-            g_scrub_act = g_hits[hidx].act;
-            g_scrub_start_mx = lmx;
-            g_scrub_dragged = 0;
-            g_down_idx = -1;
-            vga_close_popovers();
-            vga_seek_from_mouse_x(g_scrub_act, lmx, 0);
-            return;
-        }
-        g_down_idx = hidx;
-        g_need_redraw = 1;
+        vga_on_pointer_down(lmx, lmy, hidx);
     } else {
-        if (g_scrub_act != 0) {
-            int sa = g_scrub_act;
-            int was_drag = g_scrub_dragged;
-            g_scrub_act = 0;
-            g_scrub_dragged = 0;
-            if (was_drag) vga_seek_from_mouse_x(sa, lmx, 0);
-            return;
-        }
-        int up = find_hit_at(lmx, lmy);
-        int dn = g_down_idx;
-        g_down_idx = -1;
-        g_need_redraw = 1;
-        if (dn >= 0 && up == dn && dn < g_n_hits) vga_trigger_action(g_hits[dn].act, g_hits[dn].param);
+        vga_on_pointer_up(lmx, lmy);
     }
 }
 static void wl_on_ptr_axis(void *d, void *p, uint32_t t, uint32_t axis, int32_t val) {
@@ -260,15 +226,15 @@ static const void *wl_xdg_wm_cbs[1] = {(const void *)wl_on_ping};
 
 static void wl_on_top_cfg(void *d, void *top, int32_t w, int32_t h, WlArray *states) {
     (void)d; (void)top;
+    int is_max = 0;
     if (states && states->data) {
-        int is_max = 0;
         size_t n = states->size / sizeof(uint32_t);
         const uint32_t *st = (const uint32_t *)states->data;
         for (size_t i = 0; i < n; ++i) {
             if (st[i] == 1U /* XDG_TOPLEVEL_STATE_MAXIMIZED */) { is_max = 1; break; }
         }
-        g_is_maximized = is_max;
     }
+    g_is_maximized = is_max;
     if (w > 0 && h > 0) { g_wl.pending_w = w; g_wl.pending_h = h; }
 }
 static void wl_on_top_close(void *d, void *top) { (void)d; (void)top; g_running = 0; }
@@ -346,6 +312,10 @@ static int wl_alloc_shm_slot(int slot, int W, int H) {
 
 static void wl_present(void) {
     if (!g_wl.configured) return;
+    if (g_wl.buf_w == g_client_w && g_wl.buf_h == g_client_h && g_wl.buf_busy[0] && g_wl.buf_busy[1]) {
+        g_need_redraw = 1;
+        return;
+    }
     g_need_redraw = 0;
     paint_frame_to_buf(g_client_w, g_client_h);
     if (!g_px || !g_mem_w || !g_mem_h) return;
@@ -354,8 +324,11 @@ static void wl_present(void) {
         if (!wl_alloc_shm_slot(0, g_mem_w, g_mem_h) || !wl_alloc_shm_slot(1, g_mem_w, g_mem_h)) return;
         g_wl.buf_w = g_mem_w; g_wl.buf_h = g_mem_h;
     }
-    int slot = g_wl.buf_busy[0] ? (g_wl.buf_busy[1] ? 0 : 1) : 0;
-    if (!g_wl.bufs[slot] || !g_wl.shm_px[slot]) return;
+    int slot = !g_wl.buf_busy[0] ? 0 : (!g_wl.buf_busy[1] ? 1 : -1);
+    if (slot < 0 || !g_wl.bufs[slot] || !g_wl.shm_px[slot]) {
+        g_need_redraw = 1;
+        return;
+    }
     memcpy(g_wl.shm_px[slot], g_px, (size_t)g_mem_w * (size_t)g_mem_h * 4U);
     g_wl.buf_busy[slot] = 1;
 
@@ -372,7 +345,6 @@ static void wl_toggle_max(void) {
     if (!g_wl.xdg_top) return;
     if (g_is_maximized) g_wl.wl_proxy_marshal(g_wl.xdg_top, 10 /* unset_maximized */);
     else g_wl.wl_proxy_marshal(g_wl.xdg_top, 9 /* set_maximized */);
-    g_is_maximized = !g_is_maximized;
 }
 static void wl_close(void) { g_running = 0; }
 
@@ -383,7 +355,7 @@ static int run_wayland_gui(const char *initial_audio, int self_test, const char 
 
     #define WSYM(s) *(void **)(&g_wl.s) = dlsym(g_wl.h, #s)
     WSYM(wl_display_connect); WSYM(wl_display_disconnect); WSYM(wl_display_get_fd);
-    WSYM(wl_display_flush); WSYM(wl_display_roundtrip); WSYM(wl_display_dispatch);
+    WSYM(wl_display_flush); WSYM(wl_display_roundtrip);
     WSYM(wl_display_dispatch_pending); WSYM(wl_display_prepare_read);
     WSYM(wl_display_read_events); WSYM(wl_display_cancel_read);
     WSYM(wl_proxy_marshal); WSYM(wl_proxy_marshal_constructor);
@@ -499,9 +471,16 @@ static int run_wayland_gui(const char *initial_audio, int self_test, const char 
         if (g_wl.bufs[i]) g_wl.wl_proxy_destroy(g_wl.bufs[i]);
         if (g_wl.shm_px[i]) munmap(g_wl.shm_px[i], g_wl.shm_sz[i]);
     }
+    if (g_wl.pointer)  g_wl.wl_proxy_destroy(g_wl.pointer);
+    if (g_wl.keyboard) g_wl.wl_proxy_destroy(g_wl.keyboard);
     if (g_wl.xdg_top)  g_wl.wl_proxy_destroy(g_wl.xdg_top);
     if (g_wl.xdg_surf) g_wl.wl_proxy_destroy(g_wl.xdg_surf);
     if (g_wl.surf)     g_wl.wl_proxy_destroy(g_wl.surf);
+    if (g_wl.xdg_base) g_wl.wl_proxy_destroy(g_wl.xdg_base);
+    if (g_wl.seat)     g_wl.wl_proxy_destroy(g_wl.seat);
+    if (g_wl.shm)      g_wl.wl_proxy_destroy(g_wl.shm);
+    if (g_wl.comp)     g_wl.wl_proxy_destroy(g_wl.comp);
+    if (g_wl.reg)      g_wl.wl_proxy_destroy(g_wl.reg);
     if (g_wl.dpy)      g_wl.wl_display_disconnect(g_wl.dpy);
     return 0;
 }

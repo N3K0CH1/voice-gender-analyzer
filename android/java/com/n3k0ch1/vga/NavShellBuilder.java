@@ -45,13 +45,13 @@ final class NavShellBuilder {
         bar.addView(brand);
 
         bar.addView(makeButton(act, pal, ui[NativeBridge.U_OPEN_AUDIO], VgaIcons.ICON_FOLDER,
-            pal.primaryBg, pal.primaryHov, Color.WHITE, 0, 10f, true, new View.OnClickListener() {
+            pal.primaryBg, Color.WHITE, 0, 10f, true, new View.OnClickListener() {
                 @Override public void onClick(View v) { act.openFilePicker(); }
             }));
         addVSpace(act, pal, bar, 8);
         bar.addView(makeButton(act, pal, ui[NativeBridge.U_LIVE_RECORD], VgaIcons.ICON_MIC,
             act.screenMode == MainActivity.ScreenMode.LIVE ? pal.tabAct : pal.secBg,
-            pal.secHov, pal.text, pal.cardBorder, 10f, true,
+            pal.text, pal.cardBorder, 10f, true,
             new View.OnClickListener() {
                 @Override public void onClick(View v) { act.enterLiveMode(); }
             }));
@@ -60,13 +60,15 @@ final class NavShellBuilder {
             addVSpace(act, pal, bar, 10);
             LinearLayout mediaRow = new LinearLayout(act);
             mediaRow.setOrientation(LinearLayout.HORIZONTAL);
-            FrameLayout playBtn = makePlayIconButton(act, new View.OnClickListener() {
-                @Override public void onClick(View v) { act.togglePlayback(); }
-            });
-            mediaRow.addView(playBtn);
-            addHSpace(act, pal, mediaRow, 8);
+            if (act.isViewingLatestAudioTake()) {
+                FrameLayout playBtn = makePlayIconButton(act, new View.OnClickListener() {
+                    @Override public void onClick(View v) { act.togglePlayback(); }
+                });
+                mediaRow.addView(playBtn);
+                addHSpace(act, pal, mediaRow, 8);
+            }
             View expBtn = makeButton(act, pal, ui[NativeBridge.U_EXPORT_BTN], VgaIcons.ICON_EXPORT,
-                pal.secBg, pal.secHov, pal.text, pal.cardBorder, 10f, true, new View.OnClickListener() {
+                pal.secBg, pal.text, pal.cardBorder, 10f, true, new View.OnClickListener() {
                     @Override public void onClick(View v) { act.showExportSheet = true; act.rebuildModalOverlay(); }
                 });
             expBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -598,7 +600,6 @@ final class NavShellBuilder {
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, pal.dp(1))));
             botLineArch.setBackgroundColor(pal.headerLine);
             bar.addView(botLineArch);
-            act.playbackBarCard = bar;
             return bar;
         }
 
@@ -680,7 +681,6 @@ final class NavShellBuilder {
         botLine.setBackgroundColor(pal.headerLine);
         bar.addView(botLine);
 
-        act.playbackBarCard = bar;
         return bar;
     }
 
@@ -743,7 +743,7 @@ final class NavShellBuilder {
                     addHSpace(act, pal, subBar, 8);
                 }
                 subBar.addView(makeButton(act, pal, ui[NativeBridge.U_EXPORT_BTN], VgaIcons.ICON_EXPORT,
-                    pal.secBg, pal.secHov, pal.text, pal.cardBorder, 9f, false, new View.OnClickListener() {
+                    pal.secBg, pal.text, pal.cardBorder, 9f, false, new View.OnClickListener() {
                         @Override public void onClick(View v) { act.showExportSheet = true; act.rebuildModalOverlay(); }
                     }));
             }
@@ -817,11 +817,11 @@ final class NavShellBuilder {
         outer.setOrientation(LinearLayout.VERTICAL);
 
         View openBtn = makeButton(act, pal, ui[NativeBridge.U_OPEN_AUDIO], VgaIcons.ICON_FOLDER,
-            pal.primaryBg, pal.primaryHov, Color.WHITE, 0, 12f, true, new View.OnClickListener() {
+            pal.primaryBg, Color.WHITE, 0, 12f, true, new View.OnClickListener() {
                 @Override public void onClick(View v) { act.openFilePicker(); }
             });
         View liveBtn = makeButton(act, pal, ui[NativeBridge.U_LIVE_RECORD], VgaIcons.ICON_MIC,
-            pal.secBg, pal.secHov, pal.text, pal.cardBorder, 12f, true, new View.OnClickListener() {
+            pal.secBg, pal.text, pal.cardBorder, 12f, true, new View.OnClickListener() {
                 @Override public void onClick(View v) { act.enterLiveMode(); }
             });
 

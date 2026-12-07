@@ -123,7 +123,7 @@ static void draw_pitch_timeline(VgaCtx hdc, int x, int y, int w, int h, const Vg
             if (f0 < f_lo || f0 > f_hi) { pv = 0; continue; }
             double px = (double)px0 + (double)pw * (t / t_max);
             double py = (double)py0 + (double)ph * (1.0 - (f0 - f_lo) / (f_hi - f_lo));
-            uint32_t col = (f0 >= 170.0) ? pal->female : ((f0 <= 150.0) ? pal->male : pal->overlap);
+            uint32_t col = (f0 >= VGA_PITCH_BAND_FEMALE_LO) ? pal->female : ((f0 <= VGA_PITCH_BAND_MALE_HI) ? pal->male : pal->overlap);
             if (pv && (t - pt_t) <= 0.045 && fabs(f0 - pt_f) < 60.0) {
                 gdi_line_aa(lx, ly, px, py, col, lw, la);
             } else if (pass == 1) {
@@ -189,7 +189,7 @@ static void draw_pitch_timeline(VgaCtx hdc, int x, int y, int w, int h, const Vg
         }
         if (cur_f0 >= f_lo && cur_f0 <= f_hi) {
             double pyf = (double)py0 + (double)ph * (1.0 - (cur_f0 - f_lo) / (f_hi - f_lo));
-            uint32_t dcol = (cur_f0 >= 170.0) ? pal->female : ((cur_f0 <= 150.0) ? pal->male : pal->overlap);
+            uint32_t dcol = (cur_f0 >= VGA_PITCH_BAND_FEMALE_LO) ? pal->female : ((cur_f0 <= VGA_PITCH_BAND_MALE_HI) ? pal->male : pal->overlap);
             gdi_circle_f(pxf, pyf, 7.5, dcol, dcol, 0.0, 0.34);
             gdi_circle_f(pxf, pyf, 4.2, pal->needle, dcol, 2.0, 1.0);
         }
@@ -294,7 +294,7 @@ static void draw_pitch_histogram(VgaCtx hdc, int x, int y, int w, int h, const V
     for (int i = 0; i < n_bins; ++i) {
         if (counts[i] == 0 && i != hv_bin) continue;
         double fc = f_min + (i + 0.5) * bw_hz;
-        uint32_t col = (fc >= 170.0) ? pal->female : ((fc <= 150.0) ? pal->male : pal->overlap);
+        uint32_t col = (fc >= VGA_PITCH_BAND_FEMALE_LO) ? pal->female : ((fc <= VGA_PITCH_BAND_MALE_HI) ? pal->male : pal->overlap);
         uint32_t fill = blend_rgb(pal->chart_bg, col, (i == hv_bin) ? 0.85 : 0.52);
         int bx1 = px0 + (int)(pw * ((i * bw_hz) / (f_max - f_min))) + 1;
         int bx2 = px0 + (int)(pw * (((i + 1) * bw_hz) / (f_max - f_min))) - 1;

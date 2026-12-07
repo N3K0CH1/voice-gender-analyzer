@@ -476,12 +476,12 @@ static __attribute__((noinline)) void paint_live_mode(VgaCtx hdc, int W, int H, 
         cw = (mw >= 400) ? (mw - 260) : (mw - 48);
         cx = mx + (mw - cw) / 2;
     }
-    int el_m = (int)(g_live_snap.elapsed_s / 60.0);
-    double el_sec = g_live_snap.elapsed_s - (double)el_m * 60.0;
+    char el_str[24];
+    vga_fmt_mm2_ss_tenths(g_live_snap.elapsed_s, el_str, sizeof(el_str));
     char lmeta[224];
     snprintf(lmeta, sizeof(lmeta),
-             "%s: %02d:%04.1f   %s: %.1fs   %s: %.28s",
-             vga_ui(li, U_ELAPSED_WORD), el_m, el_sec,
+             "%s: %s   %s: %.1fs   %s: %.28s",
+             vga_ui(li, U_ELAPSED_WORD), el_str,
              vga_ui(li, U_VOICED_WORD), g_live_snap.voiced_s,
              vga_ui(li, U_INPUT_WORD), g_in_dev_names[g_mic_dev_idx]);
     gdi_draw_rect_w(hdc, cx, y + 14, cw, 18, lmeta, g_fnt_small, pal->muted, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
@@ -590,9 +590,9 @@ static __attribute__((noinline)) void paint_live_mode(VgaCtx hdc, int W, int H, 
                 : ((strcmp(g_identity, "male") == 0) ? 2
                 : ((strcmp(g_identity, "nonbinary") == 0) ? 3 : 0));
     const struct { double lo, hi; uint32_t col; int k; } lbands[3] = {
-        {175.0, 260.0, pal->female,  U_BAND_F},
-        {150.0, 175.0, pal->overlap, U_BAND_N},
-        {85.0,  150.0, pal->male,    U_BAND_M}
+        {VGA_PITCH_BAND_FEMALE_LO, VGA_PITCH_BAND_FEMALE_HI, pal->female,  U_BAND_F},
+        {VGA_PITCH_BAND_MALE_HI,   VGA_PITCH_BAND_FEMALE_LO, pal->overlap, U_BAND_N},
+        {VGA_PITCH_BAND_MALE_LO,   VGA_PITCH_BAND_MALE_HI,   pal->male,    U_BAND_M}
     };
     for (int b = 0; b < 3; ++b) {
         int by1 = py1 + (int)(ph1 * (1.0 - (lbands[b].hi - f_lo) / (f_hi - f_lo)));
@@ -617,8 +617,8 @@ static __attribute__((noinline)) void paint_live_mode(VgaCtx hdc, int W, int H, 
     }
 
     if (goal_id > 0) {
-        double tgt_lo = (goal_id == 1) ? 175.0 : ((goal_id == 2) ? 90.0 : 145.0);
-        double tgt_hi = (goal_id == 1) ? 255.0 : ((goal_id == 2) ? 145.0 : 180.0);
+        double tgt_lo = (goal_id == 1) ? VGA_LIVE_TARGET_FEMALE_LO : ((goal_id == 2) ? VGA_LIVE_TARGET_MALE_LO : VGA_LIVE_TARGET_NB_LO);
+        double tgt_hi = (goal_id == 1) ? VGA_LIVE_TARGET_FEMALE_HI : ((goal_id == 2) ? VGA_LIVE_TARGET_MALE_HI : VGA_LIVE_TARGET_NB_HI);
         uint32_t tgt_col = (goal_id == 1) ? pal->female : ((goal_id == 2) ? pal->male : (dark ? pal->purple_txt : rgb(124, 58, 237)));
         uint32_t tgt_bg  = (goal_id == 1) ? pal->female_bg : ((goal_id == 2) ? pal->male_bg : pal->purple_bg);
         const char *tgt_nm = vga_desk_str(li, (goal_id == 1) ? DS_ONB_FEMALE : ((goal_id == 2) ? DS_ONB_MALE : DS_ONB_NB));
@@ -665,7 +665,7 @@ static __attribute__((noinline)) void paint_live_mode(VgaCtx hdc, int W, int H, 
         double f0 = g_live_hist[i].f0;
         if (f0 >= 60.0 && f0 <= 340.0) {
             double yy = (double)py1 + (double)ph1 * (1.0 - (f0 - f_lo) / 280.0);
-            uint32_t col = (f0 >= 170.0) ? pal->female : ((f0 <= 150.0) ? pal->male : pal->overlap);
+            uint32_t col = (f0 >= VGA_PITCH_BAND_FEMALE_LO) ? pal->female : ((f0 <= VGA_PITCH_BAND_MALE_HI) ? pal->male : pal->overlap);
             if (has_prev && (g_live_hist[i].t - t_prev) <= 0.35 && fabs(f0 - f_prev) < 60.0) {
                 gdi_line_aa(px_prev, py_prev, xx, yy, col, 2.3, 0.96);
             } else {
@@ -1016,7 +1016,7 @@ static void build_observations_text(int li, char *out, int cap) {
         append_bullet(out, cap, tmp);
     }
     if (g_res.has_bimodal) {
-        snprintf(tmp, sizeof(tmp), "Bimodal F0 (D=%.2f): %.0f%% @ %.0f Hz / %.0f%% @ %.0f Hz",
+        snprintf(tmp, sizeof(tmp), VGA_WARN_TBL[2][li],
                  g_res.bimodal_d, g_res.bimodal_pct1, g_res.bimodal_hz1, g_res.bimodal_pct2, g_res.bimodal_hz2);
         append_bullet(out, cap, tmp);
     }
@@ -1342,7 +1342,7 @@ static void paint_studio_transport_strip(VgaCtx hdc, int x, int y, int w, const 
             }
             int bh = 3 + (int)(vga_clamp(r_val, 0.0, 1.0) * 17.0);
             int played = (u0 <= frac && (g_playing || pos_s > 0.015));
-            uint32_t act_c = (f_val >= 170.0) ? pal->female : ((f_val > 0.0 && f_val <= 150.0) ? pal->male : (f_val > 0.0 ? pal->overlap : pal->mint));
+            uint32_t act_c = (f_val >= VGA_PITCH_BAND_FEMALE_LO) ? pal->female : ((f_val > 0.0 && f_val <= VGA_PITCH_BAND_MALE_HI) ? pal->male : (f_val > 0.0 ? pal->overlap : pal->mint));
             uint32_t idle_c = blend_rgb(pal->chart_bg, f_val > 0.0 ? act_c : pal->muted, 0.36);
             uint32_t col = played ? act_c : idle_c;
             gdi_round_rect(hdc, bx, mid_y - bh / 2, bw_b, bh, 2, col, col, 0);
@@ -1970,7 +1970,7 @@ static __attribute__((noinline)) void paint_result_views(VgaCtx hdc, int W, int 
         snprintf(k2, sizeof(k2), "±%.1f Hz (%.2f st)", g_res.f0_std_hz, g_res.f0_std_st);
         snprintf(k3, sizeof(k3), "%.0f – %.0f Hz", g_res.f0_p10, g_res.f0_p90);
         snprintf(k4, sizeof(k4), "%.2f%% / %.1f%%", g_res.jitter_local_pct, g_res.vocal_fry_pct);
-        const char *lbls[4] = {vga_ui(li, U_AX_PITCH), vga_det_key_str(li, 6), "P10–P90", "Jitter / Fry"};
+        const char *lbls[4] = {vga_ui(li, U_AX_PITCH), vga_det_key_str(li, 6), "P10–P90", vga_ext_str(li, X_AND_METRIC_JITTER_FRY)};
         const char *vals[4] = {k1, k2, k3, k4};
         paint_kpi_strip(hdc, mx, mw, y, pal, lbls, vals);
         y += (mw >= 700) ? 74 : 148;

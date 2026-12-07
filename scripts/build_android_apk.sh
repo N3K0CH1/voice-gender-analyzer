@@ -49,7 +49,7 @@ mkdir -p "$BUILD_DIR/gen" "$BUILD_DIR/classes" "$BUILD_DIR/dex" \
          "$BUILD_DIR/apk_stage/lib/x86_64"
 
 # 2. Cross-compile libvga_native.so for 3 ABIs in parallel with 16KB ELF segment alignment
-COMMON_CFLAGS="-O2 -std=c99 -Wall -Wextra -Wno-unused-function -fPIC -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64"
+COMMON_CFLAGS="-O2 -std=c99 -Wall -Wextra -fPIC -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64"
 COMMON_INCLUDES=("-I$ROOT_DIR/core" "-I$ROOT_DIR/core/third_party" "-I$AND_DIR/jni")
 COMMON_LDFLAGS="-shared -pthread -lm -llog -Wl,-z,max-page-size=16384 -Wl,--build-id=none"
 
@@ -102,7 +102,7 @@ echo "=== Linking Resources (aapt2) ==="
 # 4. Compile Java sources -> classes -> classes.dex
 echo "=== Compiling Java & D8 Dexing ==="
 JAVA_SRCS=$(find "$AND_DIR/java" "$BUILD_DIR/gen" -name "*.java" | sort)
-javac -encoding UTF-8 -source 1.8 -target 1.8 -Xlint:none \
+javac -encoding UTF-8 -source 1.8 -target 1.8 -Xlint:all,-serial,-options \
     -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
     -proc:none -d "$BUILD_DIR/classes" $JAVA_SRCS
 

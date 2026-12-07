@@ -5,18 +5,10 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
-import android.media.AudioManager;
-import android.media.AudioRecord;
-import android.media.AudioTrack;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
-import android.media.MediaRecorder;
-import android.media.audiofx.AcousticEchoCanceler;
-import android.media.audiofx.NoiseSuppressor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -40,8 +32,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Locale;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 public final class AudioMediaHelper {
     public static final int IO_BUFFER_BYTES = 131072; // 128 KB buffered I/O (>= 64 KB)
@@ -404,14 +394,6 @@ public final class AudioMediaHelper {
         }
     }
 
-    public static boolean isNativeContainer(Context ctx, Uri uri) {
-        try {
-            return probeNativeContainer(ctx, uri);
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
     public static byte[] readUriBytes(Context ctx, Uri uri) throws IOException {
         int sizeHint = Math.max(65536, Math.min(MAX_FILE_BYTES, queryUriSizeHint(ctx, uri)));
         try (InputStream raw = openUriInputStream(ctx, uri);
@@ -429,10 +411,6 @@ public final class AudioMediaHelper {
             }
             return bos.toByteArray();
         }
-    }
-
-    public static DecodedPcm decodeWithMediaCodec(Context ctx, Uri uri, String extHint) throws Exception {
-        return decodeWithMediaCodec(ctx, uri, extHint, "en");
     }
 
     public static DecodedPcm decodeWithMediaCodec(Context ctx, Uri uri, String extHint, String langCode) throws Exception {
@@ -512,7 +490,7 @@ public final class AudioMediaHelper {
                     idleIters = 0;
                     MediaFormat of = codec.getOutputFormat();
                     if (of.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                        sampleRate = Math.max(8000, of.getInteger(MediaFormat.KEY_SAMPLE_RATE));
+                        sampleRate = Math.max(4000, of.getInteger(MediaFormat.KEY_SAMPLE_RATE));
                         maxSamples = Math.max(44100, sampleRate * MAX_ANALYZE_SECONDS);
                     }
                     if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {

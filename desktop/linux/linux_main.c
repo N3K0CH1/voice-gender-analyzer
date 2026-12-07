@@ -4,12 +4,6 @@
 #include "linux_wayland.h"
 
 int main(int argc, char **argv) {
-    int pre_self_test = 0;
-    for (int i = 1; i < argc; ++i) {
-        if (strcmp(argv[i], "--self-test-gui") == 0) pre_self_test = 1;
-    }
-    if (!pre_self_test) load_linux_settings();
-
     VgaCliArgs args;
     vga_parse_cli_args(argc, argv, &args);
     if (args.invalid_err) return 1;
@@ -22,9 +16,12 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (args.cli_mode || args.json_mode) {
+        vga_apply_cli_overrides(&args);
         return vga_run_cli_mode(&args);
     }
 
+    if (!args.self_test) load_linux_settings();
+    vga_apply_cli_overrides(&args);
     enumerate_linux_audio_devices();
     if (!g_identity_confirmed && !args.self_test) {
         g_show_onboarding = 1;
@@ -51,6 +48,8 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    destroy_pangocairo();
+    vga_free_studio_icon_cache();
     free(g_px);
     free(g_clip_text);
     free(g_fdlg.pending_export);

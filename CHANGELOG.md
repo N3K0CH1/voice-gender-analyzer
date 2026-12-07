@@ -4,6 +4,30 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux (`mai
 
 ---
 
+## [v1.5.1](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.5.1) — 2026-12-08
+
+### Cross-Platform Unification Completion & Verified Dead-Code Pruning
+- **Unified Native Report Card, Voiced-Speech Counter & Playable PCM Pair**:
+  - Routed Android `1400x1540` PNG Studio Report Card encoding directly through `core/vga_export.h` (`vga_encode_png_bgra_mem` via `NativeBridge.nativeEncodePngArgb`), eliminating the duplicate Java PNG encoder and duplicated Canvas helpers in `ReportCardRenderer.java`.
+  - Extracted the rolling live voiced-duration analyzer into `core/vga_dsp.h` (`vga_count_voiced_sec_i16`), replacing the 125-line copy-pasted JNI copy in `vga_android_jni.c`.
+  - Unified desktop and Android `44.1 kHz` raw/boosted playback buffer generation onto `vga_build_playable_pcm16_pair` (`core/vga_session.h`), unified Linux & Win32 pointer/resize/DPI-coordinate/offscreen report-card rendering into `desktop/ui/`, and auto-derived Windows `VS_VERSION_INFO` (`1.5.1.0`) directly from `VGA_APP_VERSION` in `core/vga_i18n.h`.
+- **Deduplicated 16-Language Extended Catalog & Compiler-Enforced Pruning**:
+  - Merged 29 identical desktop/Android extended UI entries (`544` redundant localized strings) in `core/vga_i18n_ext.h`, removed zero-caller UI/extended keys, and upgraded `UiStrings.java` with pure-Java volatile-cached locale resolution (`0` JNI calls during `onDraw()`).
+  - Enabled strict `-Wunused-function` across GCC Linux, freestanding MS-ABI Win64, and 3-ABI Clang NDK builds plus `javac -Xlint:all` across all 19 Android Java classes (`0` compiler warnings), pruning verified dead functions, write-only fields, unused Linux `--wrap`/stub symbols, and `31` unused Win32 `.idata` DLL imports (`158 -> 127` imports).
+
+### Edge-Case Bug Fixes, Unicode/Locale Hardening & QA Expansion
+- **Android Multi-Take, Live Pause & Accessibility Fixes**:
+  - Guarded **Settings -> Room Noise Gate** re-analysis when viewing an archived session take so changing room sensitivity saves the preference without overwriting the latest take's metadata.
+  - Held last voiced live metrics (`%F / %M`, median `F0`, `VTL`) smoothly across brief speech pauses (`>3s` breaths) instead of snapping the live spectrum gauge back to `50% / 50%`.
+  - Routed Android UI typography through `COMPLEX_UNIT_DIP` scaled by `ThemePalette.fontScale` (`0.85x–1.50x` clamp) so OS `200%` accessibility font scale never clips cards or controls, disabled automatic cloud preference backup (`android:allowBackup="false"`), and cleaned up empty orphan SAF files on write errors.
+- **Win32 Full UTF-16 Wide I/O, Dynamic CLI Tokenizer & HiDPI Startup**:
+  - Replaced fixed-buffer Win32 command-line tokenization with dynamic `GetCommandLineW` UTF-16 -> UTF-8 allocation and switched file I/O, Open/Save dialogs, Explorer drag-and-drop, and WinMM device names to Wide (`*W`) APIs so arbitrary Unicode paths work regardless of Windows ANSI codepage.
+  - Added startup `GetDeviceCaps(LOGPIXELSX)` HiDPI scale auto-detection, fixed numpad `1..5` tab double-dispatch, and joined background Win32 threads cleanly before `DeleteCriticalSection`.
+- **Linux Wayland/X11, `ffmpeg` Pipe & Core Sanitizer Hardening**:
+  - Fixed Linux `>90s` `ffmpeg` fallback false failures on intentional `90s` pipe close (`SIGPIPE`), added Wayland unmaximize dimension restoration and double-busy `wl_shm` buffer protection, tracked X11 `_NET_WM_STATE` maximize changes, hardened `vga_hz_to_note(NaN/Inf)` and `VgaStrBuf` OOM/comma-decimal locale safety (`vga_sb_printf_json`), sanitized Markdown filenames, and expanded `make test` with C <-> Java enum parity and `de_DE.UTF-8` RFC 8259 JSON skeleton verification.
+
+---
+
 ## [v1.5.0](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.5.0) — 2026-12-07
 
 ### Unified Cross-Platform Architecture ("Approach A" Monorepo & Modular Refactor)

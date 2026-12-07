@@ -533,10 +533,6 @@ public final class ChartViews {
             this.seekListener = listener;
         }
 
-        public void setPlayhead(double sec, boolean visible) {
-            setPlayhead(sec, visible, true);
-        }
-
         public void setPlayhead(double sec, boolean visible, boolean playingNow) {
             if (Math.abs(sec - this.playheadSec) > 0.008 || visible != this.showPlayhead || playingNow != this.activePlaying) {
                 this.playheadSec = sec;
@@ -658,11 +654,6 @@ public final class ChartViews {
     }
 
     public static void drawPitchTimeline(Canvas c, float x, float y, float w, float h, ThemePalette pal,
-                                         AnalysisResult res, String[] ui, float touchX, float touchY) {
-        drawPitchTimeline(c, x, y, w, h, pal, res, ui, touchX, touchY, -1.0, false, "en");
-    }
-
-    public static void drawPitchTimeline(Canvas c, float x, float y, float w, float h, ThemePalette pal,
                                          AnalysisResult res, String[] ui, float touchX, float touchY,
                                          double playheadSec, boolean showPlayhead, String lang) {
         drawPitchTimelineBase(c, x, y, w, h, pal, res, ui);
@@ -775,7 +766,7 @@ public final class ChartViews {
             float t = res.pitchT[i];
             float cxp = px0 + pw * clamp(t / tMax, 0f, 1f);
             float cyp = py0 + ph * (1f - (f0 - fLo) / (fHi - fLo));
-            int col = (f0 >= 170f) ? pal.female : ((f0 <= 150f) ? pal.male : pal.overlap);
+            int col = (f0 >= 175f) ? pal.female : ((f0 <= 150f) ? pal.male : pal.overlap);
             if (hasPrev && (t - prevT) < 0.20f) {
                 glowP.setColor(ThemePalette.withAlpha(col, 52));
                 c.drawLine(prevX, prevY, cxp, cyp, glowP);
@@ -906,10 +897,6 @@ public final class ChartViews {
         private String lang = "en";
         private final ChartTouchTracker touch = new ChartTouchTracker();
 
-        public PitchHistogramView(Context ctx, ThemePalette pal, AnalysisResult res, String[] ui) {
-            this(ctx, pal, res, ui, "en");
-        }
-
         public PitchHistogramView(Context ctx, ThemePalette pal, AnalysisResult res, String[] ui, String lang) {
             super(ctx);
             this.pal = pal;
@@ -933,11 +920,6 @@ public final class ChartViews {
         protected void onDraw(Canvas c) {
             drawPitchHistogram(c, 0f, 0f, getWidth(), getHeight(), pal, res, ui, touch.x, touch.y, lang);
         }
-    }
-
-    public static void drawPitchHistogram(Canvas c, float x, float y, float w, float h, ThemePalette pal,
-                                          AnalysisResult res, String[] ui, float touchX, float touchY) {
-        drawPitchHistogram(c, x, y, w, h, pal, res, ui, touchX, touchY, "en");
     }
 
     public static void drawPitchHistogram(Canvas c, float x, float y, float w, float h, ThemePalette pal,
@@ -988,7 +970,7 @@ public final class ChartViews {
         for (int i = 0; i < nBins; ++i) {
             if (counts[i] == 0 && i != hvBin) continue;
             float fc = fMin + (i + 0.5f) * bwHz;
-            int col = (fc >= 170f) ? pal.female : ((fc <= 150f) ? pal.male : pal.overlap);
+            int col = (fc >= 175f) ? pal.female : ((fc <= 150f) ? pal.male : pal.overlap);
             bp.setColor(ThemePalette.blend(pal.chartBg, col, (i == hvBin) ? 0.85f : 0.50f));
             float bx1 = px0 + pw * ((i * bwHz) / (fMax - fMin)) + 1f * s;
             float bx2 = px0 + pw * (((i + 1) * bwHz) / (fMax - fMin)) - 1f * s;
@@ -1055,10 +1037,6 @@ public final class ChartViews {
         private String lang = "en";
         private final ChartTouchTracker touch = new ChartTouchTracker();
 
-        public VowelSpaceView(Context ctx, ThemePalette pal, AnalysisResult res, String[] ui) {
-            this(ctx, pal, res, ui, "en");
-        }
-
         public VowelSpaceView(Context ctx, ThemePalette pal, AnalysisResult res, String[] ui, String lang) {
             super(ctx);
             this.pal = pal;
@@ -1082,11 +1060,6 @@ public final class ChartViews {
         protected void onDraw(Canvas c) {
             drawVowelSpace(c, 0f, 0f, getWidth(), getHeight(), pal, res, ui, touch.x, touch.y, lang);
         }
-    }
-
-    public static void drawVowelSpace(Canvas c, float x, float y, float w, float h, ThemePalette pal,
-                                      AnalysisResult res, String[] ui, float touchX, float touchY) {
-        drawVowelSpace(c, x, y, w, h, pal, res, ui, touchX, touchY, "en");
     }
 
     public static void drawVowelSpace(Canvas c, float x, float y, float w, float h, ThemePalette pal,
@@ -1155,8 +1128,8 @@ public final class ChartViews {
         Paint vpLbl = textPaint(pal.text, 10f * s * fs, true, Paint.Align.CENTER);
         Paint.FontMetrics vpFm = vpLbl.getFontMetrics();
         final String[] vGlyphs = { "/i/", "/a/", "/u/" };
-        final float[] vF2s = { 2460f, 1420f, 980f };
-        final float[] vF1s = { 255f, 790f, 330f };
+        final float[] vF2s = { 2540f, 1340f, 860f };
+        final float[] vF1s = { 250f, 845f, 310f };
         Paint pillBgP = fillPaint(ThemePalette.withAlpha(pal.cardBg, 228));
         Paint pillBrP = strokePaint(pal.cardBorder, 1f * s);
         for (int k = 0; k < 3; ++k) {

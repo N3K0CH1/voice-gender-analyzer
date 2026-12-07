@@ -2,9 +2,15 @@
 #define VGA_LINUX_FDLG_H
 
 #include "linux_audio.h"
+#include "vga_ui_modals.h"
 
+static void vga_set_toast(const char *msg, int is_err, double dur_ms);
 static void vga_launch_async_file_analysis(const char *path);
 static uint8_t *vga_build_export_wav_mem(size_t *out_len);
+static int vga_render_report_card_locked(
+    VgaCtx rep_ctx, uint32_t *rep_px, int rw, int rh,
+    void (*prepare_fonts_fn)(double), char *stamp_out, size_t stamp_cap
+);
 static void vga_trigger_action(int act, int param);
 
 static void copy_report_to_clipboard(void) {
@@ -163,7 +169,7 @@ static void toast_export_result(int save_fmt, int ok) {
         else if (save_fmt == 1) key = U_TOAST_SAVED_JSON;
         else key = U_TOAST_SAVED_TXT;
     }
-    set_linux_toast_str(vga_ui(li, key), !ok, 3200.0);
+    vga_set_toast(vga_ui(li, key), !ok, 3200.0);
 }
 
 static void open_builtin_fdlg(int save_mode, int save_fmt, void *export_buf, size_t export_len, const char *def_name) {
@@ -295,14 +301,18 @@ static int run_native_picker_cmd(char *const argv[], char *out_path, size_t cap)
     size_t pos = 0;
     while (pos + 1 < cap) {
         ssize_t r = read(pfd[0], out_path + pos, cap - 1 - pos);
-        if (r <= 0) break;
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (r == 0) break;
         pos += (size_t)r;
     }
     out_path[pos] = '\0';
     close(pfd[0]);
     while (pos > 0 && (out_path[pos - 1] == '\n' || out_path[pos - 1] == '\r')) out_path[--pos] = '\0';
     int st = 1;
-    waitpid(pid, &st, 0);
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
     if (!WIFEXITED(st)) return 0;
     if (WEXITSTATUS(st) == 127) return -1;
     return (WEXITSTATUS(st) == 0 && out_path[0]) ? 1 : 0; /* 1=selected, 0=cancelled */
@@ -424,18 +434,9 @@ static uint8_t *export_image_to_png_mem(size_t *out_len) {
         free(rep_px);
         return NULL;
     }
-    uint32_t *sv_px = g_px;
-    int sv_w = g_mem_w, sv_h = g_mem_h, sv_hits = g_n_hits;
-    int sv_mx = g_mouse_x, sv_my = g_mouse_y, sv_hov = g_hover_idx;
-    double sv_at = g_anim_result_t, sv_ds = g_draw_scale;
     void *sv_surf = g_pc.surf, *sv_cr = g_pc.cr;
     int sv_cd = g_cairo_dirty;
-
-    g_draw_scale = 1.0;
-    ensure_pangocairo_fonts_for_scale(1.0);
-    g_px = rep_px;
-    g_mem_w = rw; g_mem_h = rh;
-    g_mouse_x = -1; g_mouse_y = -1; g_hover_idx = -1; g_anim_result_t = 1.0; g_cairo_dirty = 0;
+    g_cairo_dirty = 0;
 
     void *rep_surf = NULL, *rep_cr = NULL;
     if (g_pc.ready) {
@@ -445,26 +446,16 @@ static uint8_t *export_image_to_png_mem(size_t *out_len) {
     g_pc.surf = rep_surf;
     g_pc.cr = rep_cr;
 
-    ThemePal pal = get_theme_pal();
-    int li = vga_lang_idx(g_lang);
-    paint_report_image(NULL, rw, rh, &pal, li, g_analysis_date);
-    ensure_px_ready();
+    int rendered_ok = vga_render_report_card_locked(NULL, rep_px, rw, rh, ensure_pangocairo_fonts_for_scale, NULL, 0);
 
     if (rep_cr)   g_pc.cairo_destroy(rep_cr);
     if (rep_surf) g_pc.cairo_surface_destroy(rep_surf);
-
     g_pc.surf = sv_surf;
     g_pc.cr = sv_cr;
     g_cairo_dirty = sv_cd;
-    g_px = sv_px;
-    g_mem_w = sv_w; g_mem_h = sv_h; g_n_hits = sv_hits;
-    g_mouse_x = sv_mx; g_mouse_y = sv_my; g_hover_idx = sv_hov; g_anim_result_t = sv_at;
-    g_draw_scale = sv_ds;
-    ensure_pangocairo_fonts_for_scale(sv_ds);
-    set_sw_clip_phys(0, 0, g_mem_w, g_mem_h);
     VGA_UNLOCK();
 
-    uint8_t *png = vga_encode_png_bgra_mem((const uint32_t *)rep_px, rw, rh, out_len);
+    uint8_t *png = rendered_ok ? vga_encode_png_bgra_mem((const uint32_t *)rep_px, rw, rh, out_len) : NULL;
     free(rep_px);
     return png;
 }
@@ -506,13 +497,11 @@ static void save_linux_settings(void);
 static void load_linux_settings(void);
 
 static uint8_t    *vga_plat_read_file_alloc(const char *path, size_t *out_sz) { return linux_read_file_alloc(path, out_sz); }
-static const char *vga_plat_basename(const char *path) { return linux_basename(path); }
 static int         vga_plat_decode_fallback(const char *path, VgaAudioData *audio, char *err, int err_cap) {
     return linux_decode_with_optional_ffmpeg(path, audio, err, err_cap);
 }
 static void        vga_plat_capture_datetime(char *d, size_t dc, char *s, size_t sc) { linux_capture_local_datetime(d, dc, s, sc); }
 static void        vga_plat_request_redraw(void) { request_redraw(); }
-static void        vga_plat_set_toast(const char *msg, int is_err, double dur_ms) { set_linux_toast_str(msg, is_err, dur_ms); }
 static void        vga_plat_enumerate_devices(void) { enumerate_linux_audio_devices(); }
 static int         vga_plat_start_capture(int dev_idx) { return start_linux_capture(dev_idx); }
 static void        vga_plat_stop_capture(void) { stop_linux_capture(); }
@@ -547,9 +536,11 @@ static void vga_plat_spawn_analyze_job(AnalyzeJob *job) {
 
 static void vga_plat_on_analysis_finished(int ok) {
     if (!ok) {
+        char emsg[256] = "";
         VGA_LOCK();
-        if (g_error_msg[0]) set_linux_toast_str(g_error_msg, 1, 4500.0);
+        if (g_error_msg[0]) snprintf(emsg, sizeof(emsg), "%s", g_error_msg);
         VGA_UNLOCK();
+        if (emsg[0]) vga_set_toast(emsg, 1, 4500.0);
     }
     request_redraw();
 }
@@ -726,23 +717,6 @@ static void tick_periodic(double *last_anim_ms, double *last_live_ms) {
         *last_live_ms = now;
         vga_tick_live_100ms();
     }
-}
-
-/* Allow resizing frameless Linux window even while a modal is open! */
-static int hit_resize_zone(int mx, int my) {
-    if (g_is_maximized) return 0;
-    const int b = 6;
-    int l = (mx >= 0 && mx < b), r = (mx >= g_client_w - b && mx < g_client_w);
-    int t = (my >= 0 && my < b), bo = (my >= g_client_h - b && my < g_client_h);
-    if (t && l) return 1;
-    if (t && r) return 3;
-    if (bo && r) return 5;
-    if (bo && l) return 7;
-    if (t) return 2;
-    if (r) return 4;
-    if (bo) return 6;
-    if (l) return 8;
-    return 0;
 }
 
 static int linux_keysym_to_vkey(uint32_t ks) {

@@ -220,8 +220,6 @@ static int16_t        *g_play_pcm_boost    = NULL;
 static int             g_play_n            = 0;
 static int             g_play_sr           = 44100;
 static volatile int    g_playing           = 0;
-static double          g_play_t0_ms        = 0.0;
-static double          g_play_dur_s        = 0.0;
 static volatile double g_play_pos_s        = 0.0;
 static volatile double g_play_anchor_pos_s = 0.0;
 static volatile double g_play_anchor_ms    = 0.0;
@@ -499,6 +497,46 @@ static inline double vga_get_play_pos_s(void) {
 
 static inline void fmt_mm_ss_tenths(double sec, char *out, size_t cap) {
     vga_fmt_mm_ss_tenths(sec, out, cap);
+}
+
+static inline const char *vga_path_basename(const char *p) {
+    if (!p) return "";
+    const char *a = strrchr(p, '/');
+    const char *b = strrchr(p, '\\');
+    const char *m = (a && b) ? ((a > b) ? a : b) : (a ? a : b);
+    return m ? (m + 1) : p;
+}
+
+static inline int vga_phys_to_log(int v) {
+    double sc = (g_ui_scale_pct > 50) ? ((double)g_ui_scale_pct / 100.0) : 1.0;
+    return (int)floor((double)v / sc);
+}
+
+static inline int vga_log_client_w(void) {
+    double sc = (g_draw_scale > 0.5) ? g_draw_scale : 1.0;
+    int lw = (int)floor((double)g_client_w / sc + 0.5);
+    return (lw > 320) ? lw : 320;
+}
+
+/* Frameless window border resize hit-test (1=TL, 2=T, 3=TR, 4=R, 5=BR, 6=B, 7=BL, 8=L), scaled for HiDPI */
+static inline int vga_hit_resize_zone(int phys_x, int phys_y) {
+    if (g_is_maximized) return 0;
+    double sc = (g_ui_scale_pct > 50) ? ((double)g_ui_scale_pct / 100.0) : 1.0;
+    int b = (int)floor(6.0 * sc + 0.5);
+    if (b < 6) b = 6;
+    int l  = (phys_x >= 0 && phys_x < b);
+    int r  = (phys_x >= g_client_w - b && phys_x < g_client_w);
+    int t  = (phys_y >= 0 && phys_y < b);
+    int bo = (phys_y >= g_client_h - b && phys_y < g_client_h);
+    if (t && l)  return 1;
+    if (t && r)  return 3;
+    if (bo && r) return 5;
+    if (bo && l) return 7;
+    if (t)       return 2;
+    if (r)       return 4;
+    if (bo)      return 6;
+    if (l)       return 8;
+    return 0;
 }
 
 static void fmt_filename_compact(const char *fn, char *out, size_t cap) {

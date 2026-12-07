@@ -2,6 +2,10 @@
 #define VGA_COACHING_H
 
 #include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
 #include "vga_dsp.h"
 #include "vga_i18n.h"
 
@@ -17,7 +21,8 @@ typedef struct {
 } VgaCoachItem;
 
 static void vga_hz_to_note(double hz, char *out, int cap) {
-    if (hz <= 16.0) {
+    if (!out || cap <= 0) return;
+    if (!isfinite(hz) || hz <= 16.0 || hz > 25000.0) {
         snprintf(out, (size_t)cap, "--");
         return;
     }
@@ -32,6 +37,7 @@ static void vga_hz_to_note(double hz, char *out, int cap) {
 
 static const char *vga_tr_verdict(const char *code, const char *lang) {
     int li = vga_lang_idx(lang);
+    if (!code) return VGA_VERDICT_TBL[4][li];
     if (strcmp(code, "v_likely_f") == 0) return VGA_VERDICT_TBL[0][li];
     if (strcmp(code, "v_leaning_f") == 0) return VGA_VERDICT_TBL[1][li];
     if (strcmp(code, "v_likely_m") == 0) return VGA_VERDICT_TBL[2][li];
@@ -41,6 +47,7 @@ static const char *vga_tr_verdict(const char *code, const char *lang) {
 
 static const char *vga_tr_conf(const char *code, const char *lang) {
     int li = vga_lang_idx(lang);
+    if (!code) return VGA_CONF_TBL[2][li];
     if (strcmp(code, "c_high") == 0) return VGA_CONF_TBL[0][li];
     if (strcmp(code, "c_mod") == 0) return VGA_CONF_TBL[1][li];
     return VGA_CONF_TBL[2][li];
@@ -980,32 +987,45 @@ typedef struct {
     char *data;
     size_t len;
     size_t cap;
+    int failed;
 } VgaStrBuf;
 
 static void vga_sb_init(VgaStrBuf *sb, size_t init_cap) {
     sb->cap = init_cap > 256 ? init_cap : 256;
     sb->data = (char *)malloc(sb->cap);
     sb->len = 0;
+    sb->failed = (sb->data == NULL) ? 1 : 0;
     if (sb->data) sb->data[0] = '\0';
 }
 
+static char *vga_sb_finish(VgaStrBuf *sb) {
+    if (sb->failed) {
+        free(sb->data);
+        sb->data = NULL;
+        sb->len = 0;
+        sb->cap = 0;
+        return NULL;
+    }
+    return sb->data;
+}
+
 static int vga_sb_reserve(VgaStrBuf *sb, size_t extra) {
-    if (!sb->data) return 0;
+    if (!sb->data || sb->failed) return 0;
     if (sb->len < sb->cap && extra < sb->cap - sb->len) return 1;
     size_t nc = sb->cap * 2;
     while (nc - sb->len <= extra) {
-        if (nc > ((size_t)-1) / 2U) return 0;
+        if (nc > ((size_t)-1) / 2U) { sb->failed = 1; return 0; }
         nc *= 2;
     }
     char *nb = (char *)realloc(sb->data, nc);
-    if (!nb) return 0;
+    if (!nb) { sb->failed = 1; return 0; }
     sb->data = nb;
     sb->cap = nc;
     return 1;
 }
 
 static void vga_sb_append_len(VgaStrBuf *sb, const char *s, size_t add) {
-    if (!sb->data || !s || add == 0) return;
+    if (!sb->data || sb->failed || !s || add == 0) return;
     if (!vga_sb_reserve(sb, add)) return;
     memcpy(sb->data + sb->len, s, add);
     sb->len += add;
@@ -1016,18 +1036,60 @@ static void vga_sb_append(VgaStrBuf *sb, const char *s) {
     if (s) vga_sb_append_len(sb, s, strlen(s));
 }
 
-static void vga_sb_printf(VgaStrBuf *sb, const char *fmt, ...) {
-    if (!sb->data || !fmt) return;
-    if (!vga_sb_reserve(sb, 2048)) return;
+static size_t vga_sb_vprintf_impl(VgaStrBuf *sb, const char *fmt, va_list ap) {
+    if (!sb->data || sb->failed || !fmt) return 0;
+    if (!vga_sb_reserve(sb, 2048)) return 0;
     size_t avail = sb->cap - sb->len;
+    va_list ap_copy;
+    va_copy(ap_copy, ap);
+    int n = vsnprintf(sb->data + sb->len, avail, fmt, ap_copy);
+    va_end(ap_copy);
+    if (n < 0) {
+        sb->data[sb->len] = '\0';
+        return 0;
+    }
+    if ((size_t)n >= avail) {
+        if (!vga_sb_reserve(sb, (size_t)n + 1U)) {
+            sb->data[sb->len] = '\0';
+            return 0;
+        }
+        avail = sb->cap - sb->len;
+        va_copy(ap_copy, ap);
+        n = vsnprintf(sb->data + sb->len, avail, fmt, ap_copy);
+        va_end(ap_copy);
+        if (n < 0 || (size_t)n >= avail) {
+            sb->data[sb->len] = '\0';
+            return 0;
+        }
+    }
+    size_t adv = (size_t)n;
+    sb->len += adv;
+    sb->data[sb->len] = '\0';
+    return adv;
+}
+
+static void vga_sb_printf(VgaStrBuf *sb, const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    int n = vsnprintf(sb->data + sb->len, avail, fmt, ap);
+    (void)vga_sb_vprintf_impl(sb, fmt, ap);
     va_end(ap);
-    if (n > 0) {
-        size_t adv = ((size_t)n < avail) ? (size_t)n : (avail - 1);
-        sb->len += adv;
-        sb->data[sb->len] = '\0';
+}
+
+/* Locale-independent numeric JSON printf: normalizes any LC_NUMERIC decimal comma (digit,digit)
+   to '.' (all JSON delimiter commas in format strings are followed by whitespace/newline). */
+static void vga_sb_printf_json(VgaStrBuf *sb, const char *fmt, ...) {
+    size_t start = sb->len;
+    va_list ap;
+    va_start(ap, fmt);
+    size_t adv = vga_sb_vprintf_impl(sb, fmt, ap);
+    va_end(ap);
+    if (adv >= 3 && sb->data && !sb->failed) {
+        char *p = sb->data + start;
+        for (size_t i = 1; i + 1 < adv; ++i) {
+            if (p[i] == ',' && p[i - 1] >= '0' && p[i - 1] <= '9' && p[i + 1] >= '0' && p[i + 1] <= '9') {
+                p[i] = '.';
+            }
+        }
     }
 }
 
@@ -1060,6 +1122,10 @@ static void vga_build_pillar_text(
     char *out_status, int st_cap, char *out_meas, int m_cap,
     char *out_norms, int nr_cap, char *out_interp, int i_cap
 ) {
+    if (!r || idx < 0 || idx >= 5 || !out_name || n_cap <= 0 || !out_short || s_cap <= 0 ||
+        !out_status || st_cap <= 0 || !out_meas || m_cap <= 0 || !out_norms || nr_cap <= 0 || !out_interp || i_cap <= 0) {
+        return;
+    }
     int li = vga_lang_idx(lang);
     int beg = (expl_mode && strcmp(expl_mode, "beginner") == 0);
     int exp_only = (expl_mode && strcmp(expl_mode, "expert") == 0);
@@ -1142,6 +1208,7 @@ static void vga_strip_end_punct(const char *src, char *dst, size_t cap) {
 static void vga_build_beginner_summary(const VgaResult *r, const char *lang, char *bsum, int cap) {
     if (!bsum || cap <= 0) return;
     bsum[0] = '\0';
+    if (!r) return;
     int li = vga_lang_idx(lang);
     const char *verdict = vga_tr_verdict(r->scores.verdict_code, lang);
     const char *conf = vga_tr_conf(r->scores.conf_code, lang);
@@ -1193,6 +1260,7 @@ static char *vga_format_json(
     const VgaResult *r, const char *lang, const char *expl_mode,
     const char *identity, double proc_ms, int include_arrays
 ) {
+    if (!r) return NULL;
     VgaStrBuf sb;
     vga_sb_init(&sb, 16384);
     int li = vga_lang_idx(lang);
@@ -1205,46 +1273,46 @@ static char *vga_format_json(
     vga_sb_append(&sb, "    \"filename\": "); vga_sb_json_str(&sb, r->filename); vga_sb_append(&sb, ",\n");
     vga_sb_append(&sb, "    \"format_name\": "); vga_sb_json_str(&sb, r->format_name); vga_sb_append(&sb, ",\n");
     vga_sb_append(&sb, "    \"codec\": "); vga_sb_json_str(&sb, r->codec); vga_sb_append(&sb, ",\n");
-    vga_sb_printf(&sb, "    \"total_duration_s\": %.2f,\n    \"analyzed_duration_s\": %.2f,\n", r->total_duration_s, r->analyzed_duration_s);
-    vga_sb_printf(&sb, "    \"orig_sample_rate\": %d,\n    \"orig_channels\": %d,\n    \"bit_rate\": %d,\n", r->orig_sr, r->orig_ch, r->bit_rate);
-    vga_sb_printf(&sb, "    \"orig_peak_dbfs\": %.1f,\n    \"orig_rms_dbfs\": %.1f,\n    \"clipped_pct\": %.3f,\n", r->orig_peak_dbfs, r->orig_rms_dbfs, r->clipped_pct);
-    vga_sb_printf(&sb, "    \"snr_db\": %.1f,\n    \"effective_bandwidth_hz\": %d,\n    \"gain_applied_db\": %.1f,\n    \"noise_reduced\": %s\n  },\n",
+    vga_sb_printf_json(&sb, "    \"total_duration_s\": %.2f,\n    \"analyzed_duration_s\": %.2f,\n", r->total_duration_s, r->analyzed_duration_s);
+    vga_sb_printf_json(&sb, "    \"orig_sample_rate\": %d,\n    \"orig_channels\": %d,\n    \"bit_rate\": %d,\n", r->orig_sr, r->orig_ch, r->bit_rate);
+    vga_sb_printf_json(&sb, "    \"orig_peak_dbfs\": %.1f,\n    \"orig_rms_dbfs\": %.1f,\n    \"clipped_pct\": %.3f,\n", r->orig_peak_dbfs, r->orig_rms_dbfs, r->clipped_pct);
+    vga_sb_printf_json(&sb, "    \"snr_db\": %.1f,\n    \"effective_bandwidth_hz\": %d,\n    \"gain_applied_db\": %.1f,\n    \"noise_reduced\": %s\n  },\n",
                   r->snr_db, r->effective_bandwidth_hz, r->gain_applied_db, r->noise_reduced ? "true" : "false");
 
     vga_sb_append(&sb, "  \"verdict_code\": "); vga_sb_json_str(&sb, r->scores.verdict_code); vga_sb_append(&sb, ",\n");
     vga_sb_append(&sb, "  \"confidence_code\": "); vga_sb_json_str(&sb, r->scores.conf_code); vga_sb_append(&sb, ",\n");
     vga_sb_append(&sb, "  \"verdict\": "); vga_sb_json_str(&sb, verdict); vga_sb_append(&sb, ",\n");
     vga_sb_append(&sb, "  \"confidence_label\": "); vga_sb_json_str(&sb, conf); vga_sb_append(&sb, ",\n");
-    vga_sb_printf(&sb, "  \"female_pct\": %.1f,\n  \"male_pct\": %.1f,\n", r->female_pct, r->male_pct);
-    vga_sb_printf(&sb, "  \"voiced_frames_total\": %d,\n  \"modal_voiced_frames\": %d,\n  \"clean_vowel_frames\": %d,\n", r->voiced_frames_total, r->modal_voiced_frames, r->clean_vowel_frames);
-    vga_sb_printf(&sb, "  \"voiced_duration_s\": %.2f,\n  \"vocal_fry_pct\": %.1f,\n  \"octave_corrections_count\": %d,\n", r->voiced_duration_s, r->vocal_fry_pct, r->octave_corrections_count);
+    vga_sb_printf_json(&sb, "  \"female_pct\": %.1f,\n  \"male_pct\": %.1f,\n", r->female_pct, r->male_pct);
+    vga_sb_printf_json(&sb, "  \"voiced_frames_total\": %d,\n  \"modal_voiced_frames\": %d,\n  \"clean_vowel_frames\": %d,\n", r->voiced_frames_total, r->modal_voiced_frames, r->clean_vowel_frames);
+    vga_sb_printf_json(&sb, "  \"voiced_duration_s\": %.2f,\n  \"vocal_fry_pct\": %.1f,\n  \"octave_corrections_count\": %d,\n", r->voiced_duration_s, r->vocal_fry_pct, r->octave_corrections_count);
 
-    vga_sb_printf(&sb, "  \"f0_median\": %.1f,\n  \"f0_note\": \"%s\",\n  \"f0_mean\": %.1f,\n  \"f0_std_hz\": %.1f,\n  \"f0_std_st\": %.2f,\n",
+    vga_sb_printf_json(&sb, "  \"f0_median\": %.1f,\n  \"f0_note\": \"%s\",\n  \"f0_mean\": %.1f,\n  \"f0_std_hz\": %.1f,\n  \"f0_std_st\": %.2f,\n",
                   r->f0_median, f0_note, r->f0_mean, r->f0_std_hz, r->f0_std_st);
-    vga_sb_printf(&sb, "  \"f0_p10\": %.1f,\n  \"f0_p25\": %.1f,\n  \"f0_p75\": %.1f,\n  \"f0_p90\": %.1f,\n  \"f0_min\": %.1f,\n  \"f0_max\": %.1f,\n",
+    vga_sb_printf_json(&sb, "  \"f0_p10\": %.1f,\n  \"f0_p25\": %.1f,\n  \"f0_p75\": %.1f,\n  \"f0_p90\": %.1f,\n  \"f0_min\": %.1f,\n  \"f0_max\": %.1f,\n",
                   r->f0_p10, r->f0_p25, r->f0_p75, r->f0_p90, r->f0_min, r->f0_max);
-    vga_sb_printf(&sb, "  \"jitter_local_pct\": %.2f,\n  \"shimmer_local_pct\": %.2f,\n", r->jitter_local_pct, r->shimmer_local_pct);
+    vga_sb_printf_json(&sb, "  \"jitter_local_pct\": %.2f,\n  \"shimmer_local_pct\": %.2f,\n", r->jitter_local_pct, r->shimmer_local_pct);
 
-    if (r->f1_median > 0) vga_sb_printf(&sb, "  \"f1_median\": %.1f,\n", r->f1_median); else vga_sb_append(&sb, "  \"f1_median\": null,\n");
-    if (r->f2_median > 0) vga_sb_printf(&sb, "  \"f2_median\": %.1f,\n", r->f2_median); else vga_sb_append(&sb, "  \"f2_median\": null,\n");
-    if (r->f3_median > 0) vga_sb_printf(&sb, "  \"f3_median\": %.1f,\n", r->f3_median); else vga_sb_append(&sb, "  \"f3_median\": null,\n");
-    if (r->f4_median > 0) vga_sb_printf(&sb, "  \"f4_median\": %.1f,\n", r->f4_median); else vga_sb_append(&sb, "  \"f4_median\": null,\n");
-    if (r->delta_f_hz > 0) vga_sb_printf(&sb, "  \"delta_f_hz\": %.1f,\n", r->delta_f_hz); else vga_sb_append(&sb, "  \"delta_f_hz\": null,\n");
-    if (r->vtl_cm > 0) vga_sb_printf(&sb, "  \"vtl_cm\": %.2f,\n", r->vtl_cm); else vga_sb_append(&sb, "  \"vtl_cm\": null,\n");
-    if (r->f1_open_median > 0) vga_sb_printf(&sb, "  \"f1_open_median\": %.1f,\n", r->f1_open_median); else vga_sb_append(&sb, "  \"f1_open_median\": null,\n");
-    if (r->f2_front_median > 0) vga_sb_printf(&sb, "  \"f2_front_median\": %.1f,\n", r->f2_front_median); else vga_sb_append(&sb, "  \"f2_front_median\": null,\n");
-    if (r->f2_p75 > 0) vga_sb_printf(&sb, "  \"f2_p75\": %.1f,\n", r->f2_p75); else vga_sb_append(&sb, "  \"f2_p75\": null,\n");
+    if (r->f1_median > 0) vga_sb_printf_json(&sb, "  \"f1_median\": %.1f,\n", r->f1_median); else vga_sb_append(&sb, "  \"f1_median\": null,\n");
+    if (r->f2_median > 0) vga_sb_printf_json(&sb, "  \"f2_median\": %.1f,\n", r->f2_median); else vga_sb_append(&sb, "  \"f2_median\": null,\n");
+    if (r->f3_median > 0) vga_sb_printf_json(&sb, "  \"f3_median\": %.1f,\n", r->f3_median); else vga_sb_append(&sb, "  \"f3_median\": null,\n");
+    if (r->f4_median > 0) vga_sb_printf_json(&sb, "  \"f4_median\": %.1f,\n", r->f4_median); else vga_sb_append(&sb, "  \"f4_median\": null,\n");
+    if (r->delta_f_hz > 0) vga_sb_printf_json(&sb, "  \"delta_f_hz\": %.1f,\n", r->delta_f_hz); else vga_sb_append(&sb, "  \"delta_f_hz\": null,\n");
+    if (r->vtl_cm > 0) vga_sb_printf_json(&sb, "  \"vtl_cm\": %.2f,\n", r->vtl_cm); else vga_sb_append(&sb, "  \"vtl_cm\": null,\n");
+    if (r->f1_open_median > 0) vga_sb_printf_json(&sb, "  \"f1_open_median\": %.1f,\n", r->f1_open_median); else vga_sb_append(&sb, "  \"f1_open_median\": null,\n");
+    if (r->f2_front_median > 0) vga_sb_printf_json(&sb, "  \"f2_front_median\": %.1f,\n", r->f2_front_median); else vga_sb_append(&sb, "  \"f2_front_median\": null,\n");
+    if (r->f2_p75 > 0) vga_sb_printf_json(&sb, "  \"f2_p75\": %.1f,\n", r->f2_p75); else vga_sb_append(&sb, "  \"f2_p75\": null,\n");
 
-    if (r->has_h1_h2) vga_sb_printf(&sb, "  \"h1_h2_median_db\": %.2f,\n  \"h1_h2_mean_db\": %.2f,\n", r->h1_h2_median_db, r->h1_h2_mean_db);
+    if (r->has_h1_h2) vga_sb_printf_json(&sb, "  \"h1_h2_median_db\": %.2f,\n  \"h1_h2_mean_db\": %.2f,\n", r->h1_h2_median_db, r->h1_h2_mean_db);
     else vga_sb_append(&sb, "  \"h1_h2_median_db\": null,\n  \"h1_h2_mean_db\": null,\n");
-    if (r->has_h1_a3) vga_sb_printf(&sb, "  \"h1_a3_median_db\": %.2f,\n", r->h1_a3_median_db);
+    if (r->has_h1_a3) vga_sb_printf_json(&sb, "  \"h1_a3_median_db\": %.2f,\n", r->h1_a3_median_db);
     else vga_sb_append(&sb, "  \"h1_a3_median_db\": null,\n");
-    if (r->hnr_median_db > -90.0) vga_sb_printf(&sb, "  \"hnr_median_db\": %.1f,\n", r->hnr_median_db);
+    if (r->hnr_median_db > -90.0) vga_sb_printf_json(&sb, "  \"hnr_median_db\": %.1f,\n", r->hnr_median_db);
     else vga_sb_append(&sb, "  \"hnr_median_db\": null,\n");
-    vga_sb_printf(&sb, "  \"sibilant_frames\": %d,\n", r->sibilant_frames);
-    if (r->sibilant_cog_hz > 0) vga_sb_printf(&sb, "  \"sibilant_cog_hz\": %.0f,\n  \"sibilant_peak_hz\": %.0f,\n", r->sibilant_cog_hz, r->sibilant_peak_hz);
+    vga_sb_printf_json(&sb, "  \"sibilant_frames\": %d,\n", r->sibilant_frames);
+    if (r->sibilant_cog_hz > 0) vga_sb_printf_json(&sb, "  \"sibilant_cog_hz\": %.0f,\n  \"sibilant_peak_hz\": %.0f,\n", r->sibilant_cog_hz, r->sibilant_peak_hz);
     else vga_sb_append(&sb, "  \"sibilant_cog_hz\": null,\n  \"sibilant_peak_hz\": null,\n");
-    vga_sb_printf(&sb, "  \"processing_time_ms\": %.1f,\n  \"dsp_backend_mode\": \"Native Compiled C (Standalone)\",\n", proc_ms);
+    vga_sb_printf_json(&sb, "  \"processing_time_ms\": %.1f,\n  \"dsp_backend_mode\": \"Native Compiled C (Standalone)\",\n", proc_ms);
 
     /* Heap scratch block keeps MS-ABI stack frame well below 1 KB */
     typedef struct {
@@ -1268,9 +1336,9 @@ static char *vga_format_json(
         vga_sb_append(&sb, "    {\n      \"pillar_id\": "); vga_sb_json_str(&sb, pids[i]);
         vga_sb_append(&sb, ",\n      \"name\": "); vga_sb_json_str(&sb, jw->pn);
         vga_sb_append(&sb, ",\n      \"short_name\": "); vga_sb_json_str(&sb, jw->ps);
-        if (r->scores.has_prob[i]) vga_sb_printf(&sb, ",\n      \"score_female_pct\": %.1f", round(r->scores.probs[i] * 1000.0) / 10.0);
+        if (r->scores.has_prob[i]) vga_sb_printf_json(&sb, ",\n      \"score_female_pct\": %.1f", round(r->scores.probs[i] * 1000.0) / 10.0);
         else vga_sb_append(&sb, ",\n      \"score_female_pct\": null");
-        vga_sb_printf(&sb, ",\n      \"weight_pct\": %.1f", round(r->scores.norm_weights[i] * 1000.0) / 10.0);
+        vga_sb_printf_json(&sb, ",\n      \"weight_pct\": %.1f", round(r->scores.norm_weights[i] * 1000.0) / 10.0);
         vga_sb_append(&sb, ",\n      \"status\": "); vga_sb_json_str(&sb, jw->pst);
         vga_sb_append(&sb, ",\n      \"measured_summary\": "); vga_sb_json_str(&sb, jw->pm);
         vga_sb_append(&sb, ",\n      \"reference_norms\": "); vga_sb_json_str(&sb, jw->pnr);
@@ -1359,14 +1427,14 @@ static char *vga_format_json(
     vga_sb_append(&sb, "  \"timeline_segments\": [\n");
     for (int i = 0; i < r->n_segments; ++i) {
         const VgaTimelineSeg *s = &r->segments[i];
-        vga_sb_printf(&sb, "    {\"t_start\": %.2f, \"t_end\": %.2f, \"rms\": %.4f, ", s->t_start, s->t_end, s->rms);
-        if (s->f0_median > 0) vga_sb_printf(&sb, "\"f0_median\": %.1f, ", s->f0_median); else vga_sb_append(&sb, "\"f0_median\": null, ");
-        if (s->hnr_median > -90.0) vga_sb_printf(&sb, "\"hnr_median\": %.1f, ", s->hnr_median); else vga_sb_append(&sb, "\"hnr_median\": null, ");
-        if (s->f1 > 0) vga_sb_printf(&sb, "\"f1\": %.0f, ", s->f1); else vga_sb_append(&sb, "\"f1\": null, ");
-        if (s->f2 > 0) vga_sb_printf(&sb, "\"f2\": %.0f, ", s->f2); else vga_sb_append(&sb, "\"f2\": null, ");
-        if (s->f3 > 0) vga_sb_printf(&sb, "\"f3\": %.0f, ", s->f3); else vga_sb_append(&sb, "\"f3\": null, ");
-        if (s->f4 > 0) vga_sb_printf(&sb, "\"f4\": %.0f, ", s->f4); else vga_sb_append(&sb, "\"f4\": null, ");
-        if (s->local_female_pct >= 0) vga_sb_printf(&sb, "\"local_female_pct\": %.1f}%s\n", s->local_female_pct, (i < r->n_segments - 1) ? "," : "");
+        vga_sb_printf_json(&sb, "    {\"t_start\": %.2f, \"t_end\": %.2f, \"rms\": %.4f, ", s->t_start, s->t_end, s->rms);
+        if (s->f0_median > 0) vga_sb_printf_json(&sb, "\"f0_median\": %.1f, ", s->f0_median); else vga_sb_append(&sb, "\"f0_median\": null, ");
+        if (s->hnr_median > -90.0) vga_sb_printf_json(&sb, "\"hnr_median\": %.1f, ", s->hnr_median); else vga_sb_append(&sb, "\"hnr_median\": null, ");
+        if (s->f1 > 0) vga_sb_printf_json(&sb, "\"f1\": %.0f, ", s->f1); else vga_sb_append(&sb, "\"f1\": null, ");
+        if (s->f2 > 0) vga_sb_printf_json(&sb, "\"f2\": %.0f, ", s->f2); else vga_sb_append(&sb, "\"f2\": null, ");
+        if (s->f3 > 0) vga_sb_printf_json(&sb, "\"f3\": %.0f, ", s->f3); else vga_sb_append(&sb, "\"f3\": null, ");
+        if (s->f4 > 0) vga_sb_printf_json(&sb, "\"f4\": %.0f, ", s->f4); else vga_sb_append(&sb, "\"f4\": null, ");
+        if (s->local_female_pct >= 0) vga_sb_printf_json(&sb, "\"local_female_pct\": %.1f}%s\n", s->local_female_pct, (i < r->n_segments - 1) ? "," : "");
         else vga_sb_printf(&sb, "\"local_female_pct\": null}%s\n", (i < r->n_segments - 1) ? "," : "");
     }
     vga_sb_append(&sb, "  ]");
@@ -1378,8 +1446,8 @@ static char *vga_format_json(
         for (int i = 0; i < r->n_pitch_curve; i += step) {
             if (!first_p) vga_sb_append(&sb, ",");
             first_p = 0;
-            if (r->pitch_curve[i].f0 > 0) vga_sb_printf(&sb, "[%.2f,%.1f,%.3f]", r->pitch_curve[i].t, r->pitch_curve[i].f0, r->pitch_curve[i].rms);
-            else vga_sb_printf(&sb, "[%.2f,null,%.3f]", r->pitch_curve[i].t, r->pitch_curve[i].rms);
+            if (r->pitch_curve[i].f0 > 0) vga_sb_printf_json(&sb, "[%.2f, %.1f, %.3f]", r->pitch_curve[i].t, r->pitch_curve[i].f0, r->pitch_curve[i].rms);
+            else vga_sb_printf_json(&sb, "[%.2f, null, %.3f]", r->pitch_curve[i].t, r->pitch_curve[i].rms);
         }
         vga_sb_append(&sb, "],\n  \"vowel_points\": [");
         int vstep = (r->n_vowel_points > 400) ? (r->n_vowel_points / 400) : 1;
@@ -1387,7 +1455,7 @@ static char *vga_format_json(
         for (int i = 0; i < r->n_vowel_points; i += vstep) {
             if (!first_vp) vga_sb_append(&sb, ",");
             first_vp = 0;
-            vga_sb_printf(&sb, "[%.0f,%.0f]", r->vowel_points[i].f1, r->vowel_points[i].f2);
+            vga_sb_printf_json(&sb, "[%.0f, %.0f]", r->vowel_points[i].f1, r->vowel_points[i].f2);
         }
         vga_sb_append(&sb, "],\n  \"modal_f0_values\": [");
         int mstep = (r->n_modal_f0 > 600) ? (r->n_modal_f0 / 600) : 1;
@@ -1395,28 +1463,43 @@ static char *vga_format_json(
         for (int i = 0; i < r->n_modal_f0; i += mstep) {
             if (!first_m) vga_sb_append(&sb, ",");
             first_m = 0;
-            vga_sb_printf(&sb, "%.1f", r->modal_f0_values[i]);
+            vga_sb_printf_json(&sb, "%.1f", r->modal_f0_values[i]);
         }
         vga_sb_append(&sb, "]");
     }
 
     vga_sb_append(&sb, "\n}\n");
-    return sb.data;
+    return vga_sb_finish(&sb);
+}
+
+static void vga_sanitize_md_inline(const char *src, char *dst, size_t cap) {
+    if (!dst || cap == 0) return;
+    size_t o = 0;
+    if (src) {
+        for (size_t i = 0; src[i] && o + 1 < cap; ++i) {
+            char c = src[i];
+            if (c == '`' || c == '|' || c == '\r' || c == '\n') c = '_';
+            dst[o++] = c;
+        }
+    }
+    dst[o] = '\0';
 }
 
 static char *vga_format_markdown_dated(
     const VgaResult *r, const char *lang, const char *expl_mode, double proc_ms, const char *date_str
 ) {
+    if (!r) return NULL;
     VgaStrBuf sb;
     vga_sb_init(&sb, 8192);
     int li = vga_lang_idx(lang);
     const char *na_s = vga_ui(li, U_NA);
     const char *verdict = vga_tr_verdict(r->scores.verdict_code, lang);
     const char *conf = vga_tr_conf(r->scores.conf_code, lang);
-    char f0_note[16];
+    char f0_note[16], safe_fn[260];
     vga_hz_to_note(r->f0_median, f0_note, sizeof(f0_note));
+    vga_sanitize_md_inline(r->filename, safe_fn, sizeof(safe_fn));
 
-    vga_sb_printf(&sb, "# %s (%s)\n**%s:** `%s`\n", vga_ui(li, U_APP_TITLE), VGA_APP_VERSION, VGA_MD_LBL[0][li], r->filename);
+    vga_sb_printf(&sb, "# %s (%s)\n**%s:** `%s`\n", vga_ui(li, U_APP_TITLE), VGA_APP_VERSION, VGA_MD_LBL[0][li], safe_fn);
     if (date_str && date_str[0]) {
         vga_sb_printf(&sb, "**%s:** %s\n", vga_ui(li, U_RPT_DATE), date_str);
     }
@@ -1445,6 +1528,10 @@ static char *vga_format_markdown_dated(
         for (int i = 0; i < 5; ++i) {
             vga_build_pillar_text(r, i, lang, expl_mode, mw->pn, sizeof(mw->pn), mw->ps, sizeof(mw->ps),
                                   mw->pst, sizeof(mw->pst), mw->pm, sizeof(mw->pm), mw->pnr, sizeof(mw->pnr), mw->pi, sizeof(mw->pi));
+            vga_sanitize_md_inline(mw->pn, mw->pn, sizeof(mw->pn));
+            vga_sanitize_md_inline(mw->pst, mw->pst, sizeof(mw->pst));
+            vga_sanitize_md_inline(mw->pm, mw->pm, sizeof(mw->pm));
+            vga_sanitize_md_inline(mw->pi, mw->pi, sizeof(mw->pi));
             char pct[24];
             if (r->scores.has_prob[i]) snprintf(pct, sizeof(pct), "%.1f%%", round(r->scores.probs[i] * 1000.0) / 10.0);
             else snprintf(pct, sizeof(pct), "%s", na_s);
@@ -1472,7 +1559,7 @@ static char *vga_format_markdown_dated(
                   vga_ui(li, U_AX_VOWEL), r->clean_vowel_frames,
                   s_f1, s_f2, s_f3, s_f4, s_vtl, s_hh, s_hnr, vga_ui(li, U_AX_SIB), s_sib);
 
-    return sb.data;
+    return vga_sb_finish(&sb);
 }
 
 static char *vga_format_markdown_ex(
@@ -1512,11 +1599,7 @@ static char *vga_format_markdown_ex(
         free(items);
     }
     vga_sb_printf(&sb, "\n---\n*%s*\n", vga_ui(li, U_RPT_FOOTER));
-    return sb.data;
-}
-
-static char *vga_format_markdown(const VgaResult *r, const char *lang, const char *expl_mode, double proc_ms) {
-    return vga_format_markdown_ex(r, lang, expl_mode, NULL, proc_ms, NULL);
+    return vga_sb_finish(&sb);
 }
 
 #endif

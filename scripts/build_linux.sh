@@ -9,32 +9,27 @@ STUBDIR="$(mktemp -d)"
 trap 'rm -rf "$STUBDIR"' EXIT
 
 cat > "${STUBDIR}/dl.map" << 'EOF'
-GLIBC_2.2.5 { global: dlopen; dlsym; dlclose; dlerror; local: *; };
+GLIBC_2.2.5 { global: dlopen; dlsym; local: *; };
 EOF
 cat > "${STUBDIR}/pt.map" << 'EOF'
-GLIBC_2.2.5 { global: pthread_create; pthread_join; pthread_detach; pthread_mutex_init; pthread_mutex_lock; pthread_mutex_unlock; pthread_mutex_destroy; local: *; };
+GLIBC_2.2.5 { global: pthread_create; pthread_join; pthread_mutex_lock; pthread_mutex_unlock; local: *; };
 EOF
 cat > "${STUBDIR}/dl.c" << 'EOF'
 void *dlopen(const char *f, int m) { (void)f; (void)m; return 0; }
 void *dlsym(void *h, const char *s) { (void)h; (void)s; return 0; }
-int dlclose(void *h) { (void)h; return 0; }
-char *dlerror(void) { return 0; }
 EOF
 cat > "${STUBDIR}/pt.c" << 'EOF'
 int pthread_create(void *a, void *b, void *(*c)(void *), void *d) { (void)a;(void)b;(void)c;(void)d; return 0; }
 int pthread_join(unsigned long t, void **r) { (void)t;(void)r; return 0; }
-int pthread_detach(unsigned long t) { (void)t; return 0; }
-int pthread_mutex_init(void *m, void *a) { (void)m;(void)a; return 0; }
 int pthread_mutex_lock(void *m) { (void)m; return 0; }
 int pthread_mutex_unlock(void *m) { (void)m; return 0; }
-int pthread_mutex_destroy(void *m) { (void)m; return 0; }
 EOF
 
 gcc -shared -fPIC -Wl,-soname,libdl.so.2 -Wl,--version-script="${STUBDIR}/dl.map" "${STUBDIR}/dl.c" -o "${STUBDIR}/libdl.so"
 gcc -shared -fPIC -Wl,-soname,libpthread.so.0 -Wl,--version-script="${STUBDIR}/pt.map" "${STUBDIR}/pt.c" -o "${STUBDIR}/libpthread.so"
 
 gcc -std=gnu11 -O2 -no-pie -s \
-    -Wall -Wextra -Wno-unused-function -Wno-unused-parameter \
+    -Wall -Wextra -Wno-unused-parameter \
     -Wframe-larger-than=2048 -Werror=frame-larger-than=2048 \
     -DVGA_LINUX_SYMVERS \
     -I"${ROOT_DIR}/core" \
@@ -44,11 +39,7 @@ gcc -std=gnu11 -O2 -no-pie -s \
     "${ROOT_DIR}/desktop/linux/linux_main.c" \
     -o "${OUT}" \
     -Wl,--wrap=__libc_start_main \
-    -Wl,--wrap=exp -Wl,--wrap=exp2 -Wl,--wrap=log -Wl,--wrap=log2 \
-    -Wl,--wrap=cosh -Wl,--wrap=sinh -Wl,--wrap=pow -Wl,--wrap=fmod -Wl,--wrap=hypot \
-    -Wl,--wrap=acosf -Wl,--wrap=asinf -Wl,--wrap=coshf -Wl,--wrap=sinhf \
-    -Wl,--wrap=expf -Wl,--wrap=exp2f -Wl,--wrap=logf -Wl,--wrap=log2f -Wl,--wrap=log10f \
-    -Wl,--wrap=sqrtf -Wl,--wrap=atan2f -Wl,--wrap=powf -Wl,--wrap=fmodf -Wl,--wrap=hypotf \
+    -Wl,--wrap=exp -Wl,--wrap=log -Wl,--wrap=log2 -Wl,--wrap=pow \
     -L"${STUBDIR}" -Wl,--no-as-needed -ldl -lpthread -lm
 
 chmod 755 "${OUT}"

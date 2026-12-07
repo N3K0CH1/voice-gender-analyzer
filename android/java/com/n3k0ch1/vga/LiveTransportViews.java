@@ -57,13 +57,6 @@ public final class LiveTransportViews {
             glowP.setStyle(Paint.Style.FILL);
         }
 
-        public void setPalette(ThemePalette pal) {
-            this.pal = pal;
-            cachedBgBmp = null;
-            cachedBgW = -1;
-            invalidate();
-        }
-
         private void updateAnimationState() {
             boolean shouldRun = isAttachedToWindow()
                 && getVisibility() == View.VISIBLE
@@ -200,6 +193,7 @@ public final class LiveTransportViews {
         private AnalysisResult res;
         private SeekListener seekListener;
         private float progressFrac = 0f;
+        private double totalSec = 0.0;
         private boolean hasProgress = false;
         private float downX = -1f, downY = -1f;
         private boolean scrubbing = false;
@@ -222,6 +216,7 @@ public final class LiveTransportViews {
         }
 
         public void setProgress(double posSec, double totalSec, boolean activeOrPaused) {
+            this.totalSec = totalSec;
             float f = (totalSec > 0.01) ? clamp((float) (posSec / totalSec), 0f, 1f) : 0f;
             boolean vis = activeOrPaused || posSec > 0.015;
             if (Math.abs(f - progressFrac) > 0.0005f || vis != hasProgress) {
@@ -242,7 +237,7 @@ public final class LiveTransportViews {
             float s = pal.density;
             float padX = 6f * s;
             float w = Math.max(12f, getWidth() - 2f * padX);
-            float tMax = computePitchTMax(res);
+            float tMax = (totalSec > 0.05) ? (float) totalSec : computePitchTMax(res);
             if (act == MotionEvent.ACTION_DOWN) {
                 downX = ev.getX();
                 downY = ev.getY();
@@ -320,7 +315,7 @@ public final class LiveTransportViews {
                 }
                 float bh = (3.5f + clamp(rVal, 0f, 1f) * 18.5f) * s;
                 boolean played = hasProgress && (u0 <= progressFrac);
-                int actC = (fVal >= 170f) ? pal.female
+                int actC = (fVal >= 175f) ? pal.female
                     : ((fVal > 0f && fVal <= 150f) ? pal.male : (fVal > 0f ? pal.overlap : pal.mint));
                 int idleC = ThemePalette.blend(pal.chartBg, fVal > 0f ? actC : pal.muted, 0.36f);
                 barP.setColor(played ? actC : idleC);
@@ -486,10 +481,6 @@ public final class LiveTransportViews {
         private int nHist = 0;
         private double curF0 = -1.0, medF0 = -1.0, vtlCm = -1.0;
 
-        public LiveChartsView(Context ctx, ThemePalette pal, String[] ui) {
-            this(ctx, pal, ui, "", "en");
-        }
-
         public LiveChartsView(Context ctx, ThemePalette pal, String[] ui, String identity, String lang) {
             super(ctx);
             this.pal = pal;
@@ -600,7 +591,7 @@ public final class LiveTransportViews {
             // Highlight active Voice Goal target pitch band
             if (goalMode >= 0) {
                 float tLoHz = (goalMode == 2) ? 175f : ((goalMode == 0) ? 85f : 145f);
-                float tHiHz = (goalMode == 2) ? 260f : ((goalMode == 0) ? 150f : 185f);
+                float tHiHz = (goalMode == 2) ? 255f : ((goalMode == 0) ? 145f : 180f);
                 int tCol = (goalMode == 2) ? pal.female : ((goalMode == 0) ? pal.male : pal.purpleTxt);
                 String rangeStr = String.format(Locale.US, "%.0f–%.0f", tLoHz, tHiHz);
 
@@ -658,7 +649,7 @@ public final class LiveTransportViews {
                     }
                     float gx = px0 + pw * ((float) i / denom);
                     float gy = py0 + ph * (1f - ((float) f0 - fLo) / (fHi - fLo));
-                    int col = (f0 >= 170.0) ? pal.female : ((f0 <= 150.0) ? pal.male : pal.overlap);
+                    int col = (f0 >= 175.0) ? pal.female : ((f0 <= 150.0) ? pal.male : pal.overlap);
                     if (hasPrev) {
                         glowLp.setColor(ThemePalette.withAlpha(col, 52));
                         c.drawLine(ox, oy, gx, gy, glowLp);

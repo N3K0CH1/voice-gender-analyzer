@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.SystemClock;
+import android.provider.DocumentsContract;
 import android.widget.Toast;
 
 import java.io.File;
@@ -39,12 +40,11 @@ final class ExportController {
         final String dateStr;
         final boolean isLatestNativeTake;
         final int nativeTakeId;
-        final String archivedRawJson;
 
         ExportSnapshot(int kind, String mime, String safeName, boolean autoBoost, AnalysisResult result,
                        boolean darkTheme, String identity, String lang, String explMode,
                        String[] uiCopy, String dateStr, boolean isLatestNativeTake,
-                       int nativeTakeId, String archivedRawJson) {
+                       int nativeTakeId) {
             this.kind = kind;
             this.mime = mime;
             this.safeName = safeName;
@@ -58,7 +58,6 @@ final class ExportController {
             this.dateStr = dateStr;
             this.isLatestNativeTake = isLatestNativeTake;
             this.nativeTakeId = nativeTakeId;
-            this.archivedRawJson = archivedRawJson;
         }
     }
 
@@ -121,6 +120,21 @@ final class ExportController {
         return sb.toString();
     }
 
+    static String buildMarkdownReport(int nativeTakeId, boolean isLatestNativeTake,
+                                      String lang, String explMode, String identity, String dateStr,
+                                      AnalysisResult fallbackRes, String[] fallbackUi) {
+        String md = null;
+        if (nativeTakeId > 0) {
+            md = NativeBridge.nativeFormatTakeMarkdown(nativeTakeId, lang, explMode, identity, dateStr);
+        } else if (isLatestNativeTake) {
+            md = NativeBridge.nativeFormatMarkdown(lang, explMode, identity, dateStr);
+        }
+        if (md == null || md.isEmpty()) {
+            md = formatFallbackMarkdown(fallbackRes, fallbackUi, dateStr);
+        }
+        return md;
+    }
+
     static ExportSnapshot captureExportSnapshot(MainActivity act, int kind, String mime, String ext) {
         final String suffix = (kind == REQ_SAVE_WAV) ? "_audio" : "_report";
         final String safeName = act.baseExportStem() + suffix + ext;
@@ -129,16 +143,13 @@ final class ExportController {
             : new String[NativeBridge.U_KEY_COUNT];
         final boolean isLatest = act.isViewingLatestAudioTake();
         int takeId = 0;
-        String rawJs = null;
         if (act.activeTakeIdx >= 0 && act.activeTakeIdx < act.sessionTakes.size()) {
-            MainActivity.SessionTake st = act.sessionTakes.get(act.activeTakeIdx);
-            takeId = st.nativeTakeId;
-            rawJs = st.rawJson;
+            takeId = act.sessionTakes.get(act.activeTakeIdx).nativeTakeId;
         }
         return new ExportSnapshot(
             kind, mime, safeName, act.autoBoost, act.currentResult,
             act.darkTheme, act.identity, act.lang, act.explMode,
-            uiSnap, act.formattedDateStr(), isLatest, takeId, rawJs
+            uiSnap, act.formattedDateStr(), isLatest, takeId
         );
     }
 
@@ -149,16 +160,9 @@ final class ExportController {
         } else if (s.kind == REQ_SAVE_PNG && s.result != null) {
             return ReportCardRenderer.renderPng(s.result, s.darkTheme, s.identity, s.lang, s.uiCopy, s.dateStr);
         } else if (s.kind == REQ_SAVE_MD && s.result != null) {
-            String md = null;
-            if (s.nativeTakeId > 0) {
-                md = NativeBridge.nativeFormatTakeMarkdown(s.nativeTakeId, s.lang, s.explMode, s.identity, s.dateStr);
-            } else if (s.isLatestNativeTake) {
-                md = NativeBridge.nativeFormatMarkdown(s.lang, s.explMode, s.identity, s.dateStr);
-            }
-            if (md == null || md.isEmpty()) {
-                md = formatFallbackMarkdown(s.result, s.uiCopy, s.dateStr);
-            }
-            return md != null ? md.getBytes(StandardCharsets.UTF_8) : null;
+            String md = buildMarkdownReport(s.nativeTakeId, s.isLatestNativeTake,
+                s.lang, s.explMode, s.identity, s.dateStr, s.result, s.uiCopy);
+            return (md != null && !md.isEmpty()) ? md.getBytes(StandardCharsets.UTF_8) : null;
         } else if (s.kind == REQ_SAVE_JSON && s.result != null) {
             String js = null;
             if (s.nativeTakeId > 0) {
@@ -166,10 +170,7 @@ final class ExportController {
             } else if (s.isLatestNativeTake) {
                 js = NativeBridge.nativeFormatJson(s.lang, s.explMode, s.identity);
             }
-            if (js == null || js.isEmpty()) {
-                js = s.archivedRawJson;
-            }
-            return js != null ? js.getBytes(StandardCharsets.UTF_8) : null;
+            return (js != null && !js.isEmpty()) ? js.getBytes(StandardCharsets.UTF_8) : null;
         }
         return null;
     }
@@ -268,6 +269,9 @@ final class ExportController {
 
     static void triggerShareExport(final MainActivity act, final int kind, final String mime, final String ext) {
         long nowMs = SystemClock.elapsedRealtime();
+        if (act.safPickerOpen && (nowMs - act.lastExportLaunchMs) > 120_000L) {
+            act.safPickerOpen = false;
+        }
         if (act.exportBusy || act.safPickerOpen || (nowMs - act.lastExportLaunchMs) < 500L) return;
         act.lastExportLaunchMs = nowMs;
         final ExportSnapshot snap = captureExportSnapshot(act, kind, mime, ext);
@@ -358,6 +362,9 @@ final class ExportController {
                     AudioMediaHelper.writeBytesToUri(act, uri, payload);
                     ok = true;
                 } catch (Exception ignored) {
+                    if (uri != null) {
+                        try { DocumentsContract.deleteDocument(act.getContentResolver(), uri); } catch (Throwable ignoredDel) {}
+                    }
                 }
                 final boolean success = ok;
                 act.runOnUiThread(new Runnable() {

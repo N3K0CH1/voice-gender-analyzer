@@ -24,7 +24,7 @@ elif echo "int main(void){return 0;}" | gcc -x c - -fsanitize=undefined -fsaniti
 fi
 rm -f "$TMP_QA/probe_san"
 echo "Compiling tests/test_core_suite.c with: $SAN_FLAGS"
-gcc -O1 -g -std=gnu11 -Wall -Wextra -Wno-unused-function $SAN_FLAGS \
+gcc -O1 -g -std=gnu11 -Wall -Wextra $SAN_FLAGS \
     -I"$ROOT_DIR/core" -I"$ROOT_DIR/core/third_party" \
     "$ROOT_DIR/tests/test_core_suite.c" \
     -o "$ROOT_DIR/tests/build/test_core_suite" -lm -lpthread
@@ -53,11 +53,19 @@ fi
 
 VER_OUT="$("$LINUX_BIN" --version)"
 echo "Version output: $VER_OUT"
-echo "$VER_OUT" | grep -q "v1.5.0"
+echo "$VER_OUT" | grep -q "v1.5.1"
 
-"$LINUX_BIN" --help | grep -q "v1.5.0"
+"$LINUX_BIN" --help | grep -q "v1.5.1"
 if "$LINUX_BIN" --cli /dev/null --identity invalid_goal >/dev/null 2>&1; then
     echo "FAIL: Invalid --identity should fail with exit code 1" >&2
+    exit 1
+fi
+if "$LINUX_BIN" --bogus-unknown-flag >/dev/null 2>&1; then
+    echo "FAIL: Unknown flag should fail with exit code 1" >&2
+    exit 1
+fi
+if "$LINUX_BIN" --cli /dev/null --lang >/dev/null 2>&1; then
+    echo "FAIL: Missing --lang value should fail with exit code 1" >&2
     exit 1
 fi
 
@@ -133,7 +141,7 @@ PYEOF
 
 for L in en de zh ko tr uk sv id; do
     MD_OUT="$("$LINUX_BIN" --cli "$TMP_QA/female_220hz.wav" --lang "$L" --expl combined --identity female)"
-    echo "$MD_OUT" | grep -q "v1.5.0"
+    echo "$MD_OUT" | grep -q "v1.5.1"
 done
 
 JSON_F="$("$LINUX_BIN" --json "$TMP_QA/female_220hz.wav" --arrays --lang de --expl combined --identity female)"
@@ -201,12 +209,12 @@ acc = ((acc & 0xFFFF) + (acc >> 16)) & 0xFFFF
 calc_csum = acc + len(data)
 assert stored_csum == calc_csum, f"PE CheckSum mismatch: stored={hex(stored_csum)} vs calc={hex(calc_csum)}"
 
-# Verify VS_FIXEDFILEINFO signature 0xFEEF04BD and version 1.5.0.0 (0x00010005, 0x00000000)
+# Verify VS_FIXEDFILEINFO signature 0xFEEF04BD and version 1.5.1.0 (0x00010005, 0x00010000)
 vs_idx = data.find(struct.pack("<I", 0xFEEF04BD))
 assert vs_idx > 0, "Missing VS_FIXEDFILEINFO"
 file_ver_ms, file_ver_ls = struct.unpack_from("<II", data, vs_idx + 8)
-assert file_ver_ms == 0x00010005 and file_ver_ls == 0x00000000, f"Unexpected PE file version: {hex(file_ver_ms)} {hex(file_ver_ls)}"
-assert b"1.5.0.0\x00" or "1.5.0".encode("utf-16le") in data, "Missing UTF-16LE 1.5.0 version string"
+assert file_ver_ms == 0x00010005 and file_ver_ls == 0x00010000, f"Unexpected PE file version: {hex(file_ver_ms)} {hex(file_ver_ls)}"
+assert "1.5.1.0".encode("utf-16le") in data, "Missing UTF-16LE 1.5.1.0 version string"
 
 # Disassembly audit: 0 chkstk calls, hardware SSE2 sqrtsd & andpd present
 dis = subprocess.check_output(["objdump", "-d", path], text=True, errors="replace")
@@ -214,7 +222,7 @@ assert "chkstk" not in dis.lower(), "FAIL: Found chkstk stack probe in freestand
 sqrtsd_n = dis.count("sqrtsd")
 andpd_n  = dis.count("andpd")
 assert sqrtsd_n >= 10 and andpd_n >= 50, f"Expected inline SSE2 sqrtsd/andpd, got sqrtsd={sqrtsd_n}, andpd={andpd_n}"
-print(f"Windows PE32+ verified: 1.5.0.0, CheckSum={hex(stored_csum)}, 0 chkstk, sqrtsd={sqrtsd_n}, andpd={andpd_n}")
+print(f"Windows PE32+ verified: 1.5.1.0, CheckSum={hex(stored_csum)}, 0 chkstk, sqrtsd={sqrtsd_n}, andpd={andpd_n}")
 PYEOF
 
 echo ""
@@ -231,14 +239,50 @@ if [ -x "$BT_DIR/apksigner" ] && [ -x "$BT_DIR/aapt2" ]; then
     JAVA_HOME="$TOOLCHAIN_ROOT/jdk-17" "$BT_DIR/apksigner" verify "$APK_PATH"
     BADGING="$("$BT_DIR/aapt2" dump badging "$APK_PATH")"
     echo "$BADGING" | awk 'NR<=2'
-    echo "$BADGING" | grep -q "versionCode='150'"
-    echo "$BADGING" | grep -q "versionName='1.5.0'"
+    echo "$BADGING" | grep -q "versionCode='151'"
+    echo "$BADGING" | grep -q "versionName='1.5.1'"
 fi
 
-python3 - "$APK_PATH" <<'PYEOF'
-import struct, subprocess, sys, zipfile
+python3 - "$APK_PATH" "$ROOT_DIR" <<'PYEOF'
+import re, struct, sys, zipfile
 
 apk = sys.argv[1]
+root = sys.argv[2]
+
+# 1. Verify C <-> Java enum index parity (core/vga_i18n.h <-> NativeBridge.java & core/vga_i18n_ext.h <-> UiStrings.java)
+def parse_c_enum_containing(text, marker_key):
+    for m in re.finditer(r"enum(?:\s+[A-Za-z0-9_]+)?\s*\{([^}]+)\}", text, re.S):
+        if marker_key in m.group(1):
+            vals = {}
+            cur = 0
+            for raw in m.group(1).split(","):
+                line = re.sub(r"/\*.*?\*/", "", raw, flags=re.S).strip()
+                line = re.sub(r"//.*", "", line).strip()
+                if not line:
+                    continue
+                if "=" in line:
+                    k, rhs = [x.strip() for x in line.split("=", 1)]
+                    cur = vals[rhs] if rhs in vals else int(rhs, 0)
+                    vals[k] = cur
+                else:
+                    vals[line] = cur
+                cur += 1
+            return vals
+    raise AssertionError(f"Missing enum containing {marker_key}")
+
+c_ui = parse_c_enum_containing(open(f"{root}/core/vga_i18n.h").read(), "U_KEY_COUNT")
+c_ext = parse_c_enum_containing(open(f"{root}/core/vga_i18n_ext.h").read(), "X_EXT_COUNT")
+nb_txt = open(f"{root}/android/java/com/n3k0ch1/vga/NativeBridge.java").read()
+for k, v in re.findall(r"public static final int (U_[A-Z0-9_]+)\s*=\s*(\d+);", nb_txt):
+    assert k in c_ui and c_ui[k] == int(v), f"NativeBridge {k}={v} != C {c_ui.get(k)}"
+
+ui_java = open(f"{root}/android/java/com/n3k0ch1/vga/UiStrings.java").read()
+ext_pairs = re.findall(r"return get\(lang,\s*(\d+)\);\s*\}\s*//\s*([A-Z0-9_]+)", ui_java)
+assert len(ext_pairs) >= 80, f"Expected >=80 UiStrings getters, found {len(ext_pairs)}"
+for idx_s, c_name in ext_pairs:
+    assert c_name in c_ext and c_ext[c_name] == int(idx_s), f"UiStrings {c_name}={idx_s} != C {c_ext.get(c_name)}"
+
+# 2. Verify APK 3-ABI uncompressed 16 KB page alignment & v1.5.1 string
 expected_abis = {"lib/arm64-v8a/libvga_native.so", "lib/armeabi-v7a/libvga_native.so", "lib/x86_64/libvga_native.so"}
 with zipfile.ZipFile(apk, "r") as zf:
     names = set(zf.namelist())
@@ -247,17 +291,16 @@ with zipfile.ZipFile(apk, "r") as zf:
     for abi in sorted(expected_abis):
         zi = zf.getinfo(abi)
         assert zi.compress_type == zipfile.ZIP_STORED, f"{abi} must be uncompressed (ZIP_STORED)"
-        # Compute exact data offset in ZIP local header and verify 16 KB alignment
         lh_off = zi.header_offset
         fn_len, ex_len = struct.unpack_from("<HH", raw_apk, lh_off + 26)
         data_off = lh_off + 30 + fn_len + ex_len
         assert data_off % 16384 == 0, f"{abi} data offset {data_off} is not 16 KB aligned!"
         so_bytes = zf.read(abi)
-        assert b"v1.5.0" in so_bytes, f"{abi} missing v1.5.0 version string"
-print("Android Universal APK verified: versionCode=150, versionName=1.5.0, 3 ABIs uncompressed & 16 KB aligned!")
+        assert b"v1.5.1" in so_bytes, f"{abi} missing v1.5.1 version string"
+print(f"Android Universal APK verified: versionCode=151, versionName=1.5.1, C<->Java i18n parity OK, 3 ABIs uncompressed & 16 KB aligned!")
 PYEOF
 
 echo ""
 echo "==================================================================="
-echo " ALL 4 UNIFIED QA PHASES PASSED SUCCESSFULLY (v1.5.0)"
+echo " ALL 4 UNIFIED QA PHASES PASSED SUCCESSFULLY (v1.5.1)"
 echo "==================================================================="

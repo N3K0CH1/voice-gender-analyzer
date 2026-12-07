@@ -2,27 +2,75 @@
 #define VGA_WIN_IO_DIALOGS_H
 
 #include "win_audio.h"
+#include "vga_ui_modals.h"
 
+static void vga_set_toast(const char *msg, int is_err, double dur_ms);
 static void vga_launch_async_file_analysis(const char *path);
 static uint8_t *vga_build_export_wav_mem(size_t *out_len);
+static int vga_render_report_card_locked(
+    VgaCtx rep_ctx, uint32_t *rep_px, int rw, int rh,
+    void (*prepare_fonts_fn)(double), char *stamp_out, size_t stamp_cap
+);
+
+typedef struct {
+    OPENFILENAMEW ofn;
+    uint16_t file_w[1024];
+    uint16_t filter_w[256];
+    uint16_t title_w[128];
+    uint16_t defext_w[16];
+} WinOfnScratch;
+
+/* Converts a '|'-delimited filter spec into a double-NUL-terminated UTF-16LE OPENFILENAMEW filter */
+static void win_build_ofn_filter_w(const char *pipe_spec, uint16_t *dst, int cap) {
+    int n = win_utf8_to_utf16(pipe_spec, dst, cap - 1);
+    for (int i = 0; i < n; ++i) {
+        if (dst[i] == (uint16_t)'|') dst[i] = 0;
+    }
+    dst[n] = 0;
+    if (n + 1 < cap) dst[n + 1] = 0;
+}
+
+static char *win_run_file_dialog_alloc(
+    int is_save, const char *pipe_filter, const char *title_utf8,
+    const char *def_name_utf8, const char *def_ext_utf8
+) {
+    WinOfnScratch *s = (WinOfnScratch *)calloc(1, sizeof(WinOfnScratch));
+    if (!s) return NULL;
+    win_build_ofn_filter_w(pipe_filter, s->filter_w, 256);
+    if (def_name_utf8 && def_name_utf8[0]) win_utf8_to_utf16(def_name_utf8, s->file_w, 1024);
+    if (title_utf8 && title_utf8[0])       win_utf8_to_utf16(title_utf8, s->title_w, 128);
+    if (def_ext_utf8 && def_ext_utf8[0])   win_utf8_to_utf16(def_ext_utf8, s->defext_w, 16);
+
+    s->ofn.lStructSize = sizeof(s->ofn);
+    s->ofn.hwndOwner   = g_hwnd;
+    s->ofn.lpstrFilter = s->filter_w;
+    s->ofn.lpstrFile   = s->file_w;
+    s->ofn.nMaxFile    = 1024;
+    s->ofn.lpstrTitle  = s->title_w[0] ? s->title_w : NULL;
+    s->ofn.lpstrDefExt = s->defext_w[0] ? s->defext_w : NULL;
+    s->ofn.Flags       = is_save
+        ? (OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR)
+        : (OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR);
+
+    BOOL ok = is_save ? __imp_GetSaveFileNameW(&s->ofn) : __imp_GetOpenFileNameW(&s->ofn);
+    char *res = (ok && s->file_w[0]) ? win_utf16_to_utf8_alloc(s->file_w) : NULL;
+    free(s);
+    return res;
+}
 
 static void open_audio_file_dialog(void) {
-    char *path = (char *)calloc(1, 512);
-    if (!path) return;
-    OPENFILENAMEA *ofn = (OPENFILENAMEA *)calloc(1, sizeof(OPENFILENAMEA));
-    if (!ofn) { free(path); return; }
-    ofn->lStructSize = sizeof(*ofn);
-    ofn->hwndOwner = g_hwnd;
-    ofn->lpstrFilter = "Audio Files (*.wav;*.mp3;*.flac;*.ogg;*.oga)\0*.wav;*.mp3;*.flac;*.ogg;*.oga\0All Files (*.*)\0*.*\0";
-    ofn->lpstrFile = path;
-    ofn->nMaxFile = 512;
-    ofn->lpstrTitle = vga_ui(vga_lang_idx(g_lang), U_OPEN_AUDIO);
-    ofn->Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    if (__imp_GetOpenFileNameA(ofn)) {
+    int li = vga_lang_idx(g_lang);
+    char *path = win_run_file_dialog_alloc(
+        0,
+        "Audio Files (*.wav;*.mp3;*.flac;*.ogg;*.oga)|*.wav;*.mp3;*.flac;*.ogg;*.oga|All Files (*.*)|*.*|",
+        vga_ui(li, U_OPEN_AUDIO),
+        NULL,
+        NULL
+    );
+    if (path) {
         vga_launch_async_file_analysis(path);
+        free(path);
     }
-    free(ofn);
-    free(path);
 }
 
 static void export_report_dialog(int is_json) {
@@ -40,23 +88,20 @@ static void export_report_dialog(int is_json) {
     VGA_UNLOCK();
     if (!has || !out) { free(out); return; }
 
-    char *path = (char *)calloc(1, 512);
-    OPENFILENAMEA *ofn = (OPENFILENAMEA *)calloc(1, sizeof(OPENFILENAMEA));
-    if (!path || !ofn) { free(path); free(ofn); free(out); return; }
-    snprintf(path, 512, is_json ? "voice_data_%s.json" : "voice_report_%s.md", st_copy);
-    ofn->lStructSize = sizeof(*ofn);
-    ofn->hwndOwner = g_hwnd;
-    ofn->lpstrFilter = is_json ? "JSON Data (*.json)\0*.json\0" : "Markdown Text Report (*.md)\0*.md\0";
-    ofn->lpstrDefExt = is_json ? "json" : "md";
-    ofn->lpstrFile = path;
-    ofn->nMaxFile = 512;
-    ofn->Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
-    if (__imp_GetSaveFileNameA(ofn)) {
+    char def_name[96];
+    snprintf(def_name, sizeof(def_name), is_json ? "voice_data_%s.json" : "voice_report_%s.md", st_copy);
+    char *path = win_run_file_dialog_alloc(
+        1,
+        is_json ? "JSON Data (*.json)|*.json|" : "Markdown Text Report (*.md)|*.md|",
+        vga_ui(li, is_json ? U_EXP_JSON_T : U_EXP_TXT_T),
+        def_name,
+        is_json ? "json" : "md"
+    );
+    if (path) {
         int ok = win_write_file_bytes(path, out, strlen(out));
-        set_win_toast_str(vga_ui(li, ok ? (is_json ? U_TOAST_SAVED_JSON : U_TOAST_SAVED_TXT) : U_TOAST_SAVE_ERR), !ok, 3200.0);
+        vga_set_toast(vga_ui(li, ok ? (is_json ? U_TOAST_SAVED_JSON : U_TOAST_SAVED_TXT) : U_TOAST_SAVE_ERR), !ok, 3200.0);
+        free(path);
     }
-    free(ofn);
-    free(path);
     free(out);
 }
 
@@ -66,29 +111,25 @@ static void export_audio_dialog(void) {
     uint8_t *wav = vga_build_export_wav_mem(&wav_len);
     if (!wav || wav_len == 0) { free(wav); return; }
 
-    char *path = (char *)calloc(1, 512);
-    OPENFILENAMEA *ofn = (OPENFILENAMEA *)calloc(1, sizeof(OPENFILENAMEA));
-    if (!path || !ofn) { free(path); free(ofn); free(wav); return; }
-    char ts[24] = "";
+    char ts[24] = "", def_name[96];
     VGA_LOCK();
     if (g_analysis_stamp[0]) snprintf(ts, sizeof(ts), "%s", g_analysis_stamp);
     VGA_UNLOCK();
     if (!ts[0]) win_capture_local_datetime(NULL, 0, ts, sizeof(ts));
-    snprintf(path, 512, "voice_recording_%s.wav", ts);
+    snprintf(def_name, sizeof(def_name), "voice_recording_%s.wav", ts);
 
-    ofn->lStructSize = sizeof(*ofn);
-    ofn->hwndOwner = g_hwnd;
-    ofn->lpstrFilter = "WAV Audio Recording (*.wav)\0*.wav\0";
-    ofn->lpstrDefExt = "wav";
-    ofn->lpstrFile = path;
-    ofn->nMaxFile = 512;
-    ofn->Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
-    if (__imp_GetSaveFileNameA(ofn)) {
+    char *path = win_run_file_dialog_alloc(
+        1,
+        "WAV Audio Recording (*.wav)|*.wav|",
+        vga_ui(li, U_EXP_AUDIO_T),
+        def_name,
+        "wav"
+    );
+    if (path) {
         int ok = win_write_file_bytes(path, wav, wav_len);
-        set_win_toast_str(vga_ui(li, ok ? U_TOAST_SAVED_AUD : U_TOAST_SAVE_ERR), !ok, 3200.0);
+        vga_set_toast(vga_ui(li, ok ? U_TOAST_SAVED_AUD : U_TOAST_SAVE_ERR), !ok, 3200.0);
+        free(path);
     }
-    free(ofn);
-    free(path);
     free(wav);
 }
 
@@ -119,32 +160,12 @@ static void export_image_dialog(HDC ref_dc) {
     init_fonts();
     ensure_scratch();
 
-    uint32_t *sv_px = g_px;
-    int sv_w = g_mem_w, sv_h = g_mem_h, sv_hits = g_n_hits;
-    int sv_mx = g_mouse_x, sv_my = g_mouse_y, sv_hov = g_hover_idx;
-    double sv_at = g_anim_result_t, sv_ds = g_draw_scale;
-
-    int rendered_ok = 0;
     char st_copy[24] = "";
     VGA_LOCK();
-    if (g_has_result) {
-        snprintf(st_copy, sizeof(st_copy), "%s", g_analysis_stamp[0] ? g_analysis_stamp : "latest");
-        g_draw_scale = 1.0;
-        init_fonts_for_scale(1.0);
-        g_px = (uint32_t *)bits;
-        g_mem_w = rw; g_mem_h = rh;
-        g_mouse_x = -1; g_mouse_y = -1; g_hover_idx = -1; g_anim_result_t = 1.0;
-        ThemePal pal = get_theme_pal();
-        paint_report_image(rep_dc, rw, rh, &pal, li, g_analysis_date);
-        __imp_GdiFlush();
-        rendered_ok = 1;
-        g_px = sv_px;
-        g_mem_w = sv_w; g_mem_h = sv_h; g_n_hits = sv_hits;
-        g_mouse_x = sv_mx; g_mouse_y = sv_my; g_hover_idx = sv_hov; g_anim_result_t = sv_at;
-        g_draw_scale = sv_ds;
-        init_fonts_for_scale(sv_ds);
-        set_sw_clip_phys(0, 0, g_mem_w, g_mem_h);
-    }
+    int sv_gd = g_gdi_dirty;
+    g_gdi_dirty = 0;
+    int rendered_ok = vga_render_report_card_locked(rep_dc, (uint32_t *)bits, rw, rh, init_fonts_for_scale, st_copy, sizeof(st_copy));
+    g_gdi_dirty = sv_gd;
     VGA_UNLOCK();
 
     size_t png_len = 0;
@@ -156,24 +177,20 @@ static void export_image_dialog(HDC ref_dc) {
 
     if (!png || png_len == 0) { free(png); return; }
 
-    char *path = (char *)calloc(1, 512);
-    OPENFILENAMEA *ofn = (OPENFILENAMEA *)calloc(1, sizeof(OPENFILENAMEA));
-    if (!path || !ofn) { free(path); free(ofn); free(png); return; }
-    snprintf(path, 512, "voice_report_%s.png", st_copy);
-
-    ofn->lStructSize = sizeof(*ofn);
-    ofn->hwndOwner = g_hwnd;
-    ofn->lpstrFilter = "PNG Report Image (*.png)\0*.png\0";
-    ofn->lpstrDefExt = "png";
-    ofn->lpstrFile = path;
-    ofn->nMaxFile = 512;
-    ofn->Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
-    if (__imp_GetSaveFileNameA(ofn)) {
+    char def_name[96];
+    snprintf(def_name, sizeof(def_name), "voice_report_%s.png", st_copy);
+    char *path = win_run_file_dialog_alloc(
+        1,
+        "PNG Report Image (*.png)|*.png|",
+        vga_ui(li, U_EXP_IMG_T),
+        def_name,
+        "png"
+    );
+    if (path) {
         int ok = win_write_file_bytes(path, png, png_len);
-        set_win_toast_str(vga_ui(li, ok ? U_TOAST_SAVED_IMG : U_TOAST_SAVE_ERR), !ok, 3200.0);
+        vga_set_toast(vga_ui(li, ok ? U_TOAST_SAVED_IMG : U_TOAST_SAVE_ERR), !ok, 3200.0);
+        free(path);
     }
-    free(ofn);
-    free(path);
     free(png);
 }
 
@@ -208,35 +225,33 @@ static void copy_report_to_clipboard(void) {
 static void save_win_settings(void);
 static void load_win_settings(void);
 
-static uint8_t    *vga_plat_read_file_alloc(const char *path, size_t *out_sz) { return win_read_file_alloc(path, out_sz); }
-static const char *vga_plat_basename(const char *path) { return win_basename(path); }
-static int         vga_plat_decode_fallback(const char *path, VgaAudioData *audio, char *err, int err_cap) {
+static uint8_t *vga_plat_read_file_alloc(const char *path, size_t *out_sz) { return win_read_file_alloc(path, out_sz); }
+static int      vga_plat_decode_fallback(const char *path, VgaAudioData *audio, char *err, int err_cap) {
     (void)path; (void)audio; (void)err; (void)err_cap;
     return 0;
 }
-static void        vga_plat_capture_datetime(char *d, size_t dc, char *s, size_t sc) { win_capture_local_datetime(d, dc, s, sc); }
-static void        vga_plat_request_redraw(void) { if (g_hwnd) __imp_InvalidateRect(g_hwnd, NULL, 0); }
-static void        vga_plat_set_toast(const char *msg, int is_err, double dur_ms) { set_win_toast_str(msg, is_err, dur_ms); }
-static void        vga_plat_save_settings(void) { save_win_settings(); }
-static void        vga_plat_enumerate_devices(void) { enumerate_winmm_devices(); }
-static int         vga_plat_start_capture(int dev_idx) { return start_winmm_capture(dev_idx); }
-static void        vga_plat_stop_capture(void) { stop_winmm_capture(); }
-static void        vga_plat_start_playback_at(double start_sec) { start_audio_playback_at(start_sec); }
-static void        vga_plat_stop_playback(void) { stop_audio_playback(); }
-static void        vga_plat_open_file_dialog(void) { open_audio_file_dialog(); }
-static void        vga_plat_export_audio_dialog(void) { export_audio_dialog(); }
-static void        vga_plat_export_image_dialog(void) { export_image_dialog(g_mem_dc); }
-static void        vga_plat_export_report_dialog(int is_json) { export_report_dialog(is_json); }
-static void        vga_plat_copy_clipboard(void) { copy_report_to_clipboard(); }
-static void        vga_plat_win_minimize(void) { if (g_hwnd) __imp_ShowWindow(g_hwnd, SW_MINIMIZE); }
-static void        vga_plat_win_toggle_max(void) { if (g_hwnd) __imp_ShowWindow(g_hwnd, __imp_IsZoomed(g_hwnd) ? SW_RESTORE : SW_MAXIMIZE); }
-static void        vga_plat_win_close(void) { if (g_hwnd) __imp_DestroyWindow(g_hwnd); }
-static void        vga_plat_handle_fdlg_action(int act, int param) { (void)act; (void)param; }
-static void        vga_plat_handle_fdlg_scroll(double dy_notches) { (void)dy_notches; }
-static int         vga_plat_handle_fdlg_key(int vkey) { (void)vkey; return 0; }
-static void        vga_plat_paint_extra_modal(VgaCtx ctx, int LW, int LH, const ThemePal *pal) { (void)ctx; (void)LW; (void)LH; (void)pal; }
-static void        vga_plat_write_stdout(const char *s, size_t len) { win_write_console(s, len); }
-static void        vga_plat_write_stderr(const char *s) { win_write_stderr(s); }
+static void     vga_plat_capture_datetime(char *d, size_t dc, char *s, size_t sc) { win_capture_local_datetime(d, dc, s, sc); }
+static void     vga_plat_request_redraw(void) { if (g_hwnd) __imp_InvalidateRect(g_hwnd, NULL, 0); }
+static void     vga_plat_save_settings(void) { save_win_settings(); }
+static void     vga_plat_enumerate_devices(void) { enumerate_winmm_devices(); }
+static int      vga_plat_start_capture(int dev_idx) { return start_winmm_capture(dev_idx); }
+static void     vga_plat_stop_capture(void) { stop_winmm_capture(); }
+static void     vga_plat_start_playback_at(double start_sec) { start_audio_playback_at(start_sec); }
+static void     vga_plat_stop_playback(void) { stop_audio_playback(); }
+static void     vga_plat_open_file_dialog(void) { open_audio_file_dialog(); }
+static void     vga_plat_export_audio_dialog(void) { export_audio_dialog(); }
+static void     vga_plat_export_image_dialog(void) { export_image_dialog(g_mem_dc); }
+static void     vga_plat_export_report_dialog(int is_json) { export_report_dialog(is_json); }
+static void     vga_plat_copy_clipboard(void) { copy_report_to_clipboard(); }
+static void     vga_plat_win_minimize(void) { if (g_hwnd) __imp_ShowWindow(g_hwnd, SW_MINIMIZE); }
+static void     vga_plat_win_toggle_max(void) { if (g_hwnd) __imp_ShowWindow(g_hwnd, __imp_IsZoomed(g_hwnd) ? SW_RESTORE : SW_MAXIMIZE); }
+static void     vga_plat_win_close(void) { if (g_hwnd) __imp_DestroyWindow(g_hwnd); }
+static void     vga_plat_handle_fdlg_action(int act, int param) { (void)act; (void)param; }
+static void     vga_plat_handle_fdlg_scroll(double dy_notches) { (void)dy_notches; }
+static int      vga_plat_handle_fdlg_key(int vkey) { (void)vkey; return 0; }
+static void     vga_plat_paint_extra_modal(VgaCtx ctx, int LW, int LH, const ThemePal *pal) { (void)ctx; (void)LW; (void)LH; (void)pal; }
+static void     vga_plat_write_stdout(const char *s, size_t len) { win_write_console(s, len); }
+static void     vga_plat_write_stderr(const char *s) { win_write_stderr(s); }
 
 static int vga_execute_analyze_job(AnalyzeJob *job);
 static uint32_t MSABI win_analyze_thread_entry(void *arg) {
@@ -257,17 +272,22 @@ static void vga_plat_on_analysis_finished(int ok) {
 #include "vga_desktop_ctrl.h"
 
 static void save_win_settings(void) {
-    char path[MAX_PATH + 32], buf[320];
-    get_win_cfg_path(path, sizeof(path));
+    char *path = (char *)calloc(1, 1088);
+    if (!path) return;
+    char buf[320];
+    get_win_cfg_path(path, 1088);
     int n = vga_serialize_desktop_prefs(buf, sizeof(buf));
     if (n > 0) win_write_file_bytes(path, buf, (size_t)n);
+    free(path);
 }
 
 static void load_win_settings(void) {
-    char path[MAX_PATH + 32];
-    get_win_cfg_path(path, sizeof(path));
+    char *path = (char *)calloc(1, 1088);
+    if (!path) return;
+    get_win_cfg_path(path, 1088);
     size_t sz = 0;
     uint8_t *raw = win_read_file_alloc(path, &sz);
+    free(path);
     if (!raw) return;
     if (sz > 1024) sz = 1024;
     char *txt = (char *)calloc(1, sz + 1);

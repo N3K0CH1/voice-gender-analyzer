@@ -354,7 +354,7 @@ static uint8_t *vga_encode_png_bgra_mem(const uint32_t *bgra, int w, int h, size
                 bitbuf |= ((uint64_t)hc << bitcnt);
                 bitcnt += 9;
             }
-            if (bitcnt >= 32) VGA_FLUSH_BITS();
+            if (bitcnt >= 24) VGA_FLUSH_BITS();
             ip++;
         }
     }
@@ -387,14 +387,6 @@ static uint8_t *vga_encode_png_bgra_mem(const uint32_t *bgra, int w, int h, size
     free(raw); free(work); free(head); free(chain);
     if (out_len) *out_len = pos;
     return out;
-}
-
-static inline uint8_t *vga_fast_encode_png_bgra_mem(const uint32_t *bgra, int w, int h, size_t *out_len) {
-    return vga_encode_png_bgra_mem(bgra, w, h, out_len);
-}
-
-static inline uint8_t *vga_fast_encode_wav_pcm16_mem(const int16_t *pcm, int n_samples, int sr, size_t *out_len) {
-    return vga_encode_wav_pcm16_mem(pcm, n_samples, sr, out_len);
 }
 
 #endif /* VGA_EXPORT_H */

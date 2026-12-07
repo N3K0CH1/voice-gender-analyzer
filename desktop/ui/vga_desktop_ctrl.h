@@ -12,11 +12,9 @@
 
 /* Platform callbacks implemented by desktop/linux/ and desktop/win/ */
 static uint8_t    *vga_plat_read_file_alloc(const char *path, size_t *out_sz);
-static const char *vga_plat_basename(const char *path);
 static int         vga_plat_decode_fallback(const char *path, VgaAudioData *audio, char *err, int err_cap);
 static void        vga_plat_capture_datetime(char *date_out, size_t dcap, char *stamp_out, size_t scap);
 static void        vga_plat_request_redraw(void);
-static void        vga_plat_set_toast(const char *msg, int is_err, double dur_ms);
 static void        vga_plat_save_settings(void);
 static void        vga_plat_enumerate_devices(void);
 static int         vga_plat_start_capture(int dev_idx);
@@ -39,6 +37,13 @@ static int         vga_plat_handle_fdlg_key(int vkey);
 static void        vga_plat_paint_extra_modal(VgaCtx ctx, int LW, int LH, const ThemePal *pal);
 static void        vga_plat_write_stdout(const char *s, size_t len);
 static void        vga_plat_write_stderr(const char *s);
+
+static void vga_set_toast(const char *msg, int is_err, double dur_ms) {
+    snprintf(g_toast_msg, sizeof(g_toast_msg), "%s", msg ? msg : "");
+    g_toast_is_err = is_err;
+    g_toast_until_ms = (msg && msg[0]) ? (vga_now_ms() + dur_ms) : 0.0;
+    vga_plat_request_redraw();
+}
 
 /* 1. Unified Line-by-Line INI Preferences Serializer & Parser */
 static int vga_serialize_desktop_prefs(char *buf, size_t cap) {
@@ -121,34 +126,13 @@ static void vga_parse_desktop_prefs(const char *txt) {
 }
 
 /* 2. Playable PCM & WAV Export Memory Builders */
-static void vga_build_playable_pcm_from_mono(const double *pcm, int ns, int sr, double gain_applied_db) {
-    if (g_play_pcm_raw)   { free(g_play_pcm_raw);   g_play_pcm_raw = NULL; }
-    if (g_play_pcm_boost) { free(g_play_pcm_boost); g_play_pcm_boost = NULL; }
+static void vga_update_playable_pcm_from_audio_locked(const VgaAudioData *audio) {
+    free(g_play_pcm_raw);   g_play_pcm_raw = NULL;
+    free(g_play_pcm_boost); g_play_pcm_boost = NULL;
     g_play_n = 0;
-    if (!pcm || ns <= 0 || sr <= 0) return;
-
-    int out_sr = sr;
-    int max_s = out_sr * 90;
-    int out_n = (ns > max_s) ? max_s : ns;
-    if (out_n < 100) return;
-
-    double unboost = pow(10.0, -gain_applied_db / 20.0);
-    if (!isfinite(unboost) || unboost <= 0.0 || unboost > 100.0) unboost = 1.0;
-
-    int16_t *raw = (int16_t *)malloc((size_t)out_n * sizeof(int16_t));
-    int16_t *bst = (int16_t *)malloc((size_t)out_n * sizeof(int16_t));
-    if (!raw || !bst) { free(raw); free(bst); return; }
-
-    for (int i = 0; i < out_n; ++i) {
-        double vb = vga_clamp(pcm[i], -1.0, 1.0);
-        double vr = vga_clamp(pcm[i] * unboost, -1.0, 1.0);
-        raw[i] = (int16_t)(vr * 32767.0);
-        bst[i] = (int16_t)(vb * 32767.0);
+    if (audio && vga_build_playable_pcm16_pair(audio, 90, &g_play_pcm_raw, &g_play_pcm_boost, &g_play_n)) {
+        g_play_sr = 44100;
     }
-    g_play_pcm_raw = raw;
-    g_play_pcm_boost = bst;
-    g_play_n = out_n;
-    g_play_sr = out_sr;
     g_play_pos_s = 0.0;
     g_play_anchor_pos_s = 0.0;
     g_play_anchor_ms = 0.0;
@@ -347,7 +331,7 @@ static int vga_execute_analyze_job(AnalyzeJob *job) {
         if (!buf) {
             snprintf(ws->err, sizeof(ws->err), "Could not open file: %.180s", job->path);
         } else {
-            ok = vga_decode_memory_file(buf, sz, vga_plat_basename(job->path), &ws->audio, ws->err, sizeof(ws->err));
+            ok = vga_decode_memory_file(buf, sz, vga_path_basename(job->path), &ws->audio, ws->err, sizeof(ws->err));
             free(buf);
             if (!ok) ok = vga_plat_decode_fallback(job->path, &ws->audio, ws->err, sizeof(ws->err));
         }
@@ -356,7 +340,7 @@ static int vga_execute_analyze_job(AnalyzeJob *job) {
     if (ok) {
         vga_plat_capture_datetime(ws->dstr, sizeof(ws->dstr), ws->tstamp, sizeof(ws->tstamp));
         snprintf(ws->live_name, sizeof(ws->live_name), "live_recording_%s.wav", ws->tstamp);
-        const char *fname = (job->is_live == 2) ? ws->cached_nm : (job->is_live ? ws->live_name : vga_plat_basename(job->path));
+        const char *fname = (job->is_live == 2) ? ws->cached_nm : (job->is_live ? ws->live_name : vga_path_basename(job->path));
         const char *fpath = (job->is_live == 2) ? ws->cached_pt : (job->is_live ? ws->live_name : job->path);
         if (!vga_analyze_audio(&ws->audio, fname, fpath, job->gate, &ws->r, ws->err, sizeof(ws->err))) {
             vga_free_audio_data(&ws->audio);
@@ -368,7 +352,7 @@ static int vga_execute_analyze_job(AnalyzeJob *job) {
             double el = vga_now_ms() - t0;
             VGA_LOCK();
             if (job->is_live != 2) {
-                vga_build_playable_pcm_from_mono(ws->audio.x44, ws->audio.n44, 44100, ws->audio.gain_applied_db);
+                vga_update_playable_pcm_from_audio_locked(&ws->audio);
                 vga_free_audio_data(&g_cached_audio);
                 g_has_cached_audio = vga_clone_audio_data(&ws->audio, &g_cached_audio);
                 snprintf(g_cached_name, sizeof(g_cached_name), "%.127s", fname ? fname : "audio");
@@ -430,7 +414,7 @@ static void vga_launch_async_file_analysis(const char *path) {
     VGA_LOCK();
     if (g_analyzing) {
         VGA_UNLOCK();
-        vga_plat_set_toast(vga_ui(vga_lang_idx(g_lang), U_ANALYZING), 0, 1500.0);
+        vga_set_toast(vga_ui(vga_lang_idx(g_lang), U_ANALYZING), 0, 1500.0);
         return;
     }
     AnalyzeJob *job = (AnalyzeJob *)calloc(1, sizeof(AnalyzeJob));
@@ -479,7 +463,7 @@ static void vga_launch_reanalysis_with_gate(void) {
     g_error_msg[0] = '\0';
     VGA_UNLOCK();
 
-    vga_plat_set_toast(vga_ui(vga_lang_idx(g_lang), U_TOAST_REANALYZING), 0, 2100.0);
+    vga_set_toast(vga_ui(vga_lang_idx(g_lang), U_TOAST_REANALYZING), 0, 2100.0);
     vga_plat_request_redraw();
     vga_plat_spawn_analyze_job(job);
 }
@@ -499,7 +483,7 @@ static int vga_sync_load_and_analyze_path(const char *path, double gate, char *e
 
     size_t sz = 0;
     uint8_t *buf = vga_plat_read_file_alloc(path, &sz);
-    const char *base = vga_plat_basename(path);
+    const char *base = vga_path_basename(path);
     int ok = 0;
     if (buf) {
         ok = vga_decode_memory_file(buf, sz, base, &ss->audio, ss->err, sizeof(ss->err));
@@ -522,7 +506,7 @@ static int vga_sync_load_and_analyze_path(const char *path, double gate, char *e
 
     double el = vga_now_ms() - t0;
     VGA_LOCK();
-    vga_build_playable_pcm_from_mono(ss->audio.x44, ss->audio.n44, 44100, ss->audio.gain_applied_db);
+    vga_update_playable_pcm_from_audio_locked(&ss->audio);
     vga_free_audio_data(&g_cached_audio);
     g_has_cached_audio = vga_clone_audio_data(&ss->audio, &g_cached_audio);
     snprintf(g_cached_name, sizeof(g_cached_name), "%.127s", base ? base : "audio");
@@ -639,6 +623,48 @@ static __attribute__((noinline)) void vga_paint_desktop_scene(
     g_draw_scale = sc;
 }
 
+/* Shared offscreen 1400x1540 PNG Report Card compositor (called under VGA_LOCK) */
+static int vga_render_report_card_locked(
+    VgaCtx rep_ctx, uint32_t *rep_px, int rw, int rh,
+    void (*prepare_fonts_fn)(double), char *stamp_out, size_t stamp_cap
+) {
+    if (!g_has_result || !rep_px || rw <= 0 || rh <= 0) return 0;
+    if (stamp_out && stamp_cap > 0) {
+        snprintf(stamp_out, stamp_cap, "%s", g_analysis_stamp[0] ? g_analysis_stamp : "latest");
+    }
+    uint32_t *sv_px = g_px;
+    int sv_w = g_mem_w, sv_h = g_mem_h, sv_hits = g_n_hits;
+    int sv_mx = g_mouse_x, sv_my = g_mouse_y, sv_hov = g_hover_idx;
+    double sv_at = g_anim_result_t, sv_ds = g_draw_scale;
+
+    g_draw_scale = 1.0;
+    if (prepare_fonts_fn) prepare_fonts_fn(1.0);
+    g_px = rep_px;
+    g_mem_w = rw;
+    g_mem_h = rh;
+    g_mouse_x = -1;
+    g_mouse_y = -1;
+    g_hover_idx = -1;
+    g_anim_result_t = 1.0;
+
+    ThemePal pal = get_theme_pal();
+    paint_report_image(rep_ctx, rw, rh, &pal, vga_lang_idx(g_lang), g_analysis_date);
+    ensure_px_ready();
+
+    g_px = sv_px;
+    g_mem_w = sv_w;
+    g_mem_h = sv_h;
+    g_n_hits = sv_hits;
+    g_mouse_x = sv_mx;
+    g_mouse_y = sv_my;
+    g_hover_idx = sv_hov;
+    g_anim_result_t = sv_at;
+    g_draw_scale = sv_ds;
+    if (prepare_fonts_fn) prepare_fonts_fn(sv_ds);
+    set_sw_clip_phys(0, 0, g_mem_w, g_mem_h);
+    return 1;
+}
+
 /* 6. Unified Action Dispatcher, Tickers, Scale, Scroll & Keyboard Handler */
 static inline void vga_close_popovers(void) {
     g_show_export_menu = 0;
@@ -669,7 +695,7 @@ static void vga_select_session_take_ui(int target_idx) {
         int li_t = vga_lang_idx(g_lang);
         char tmsg[128];
         snprintf(tmsg, sizeof(tmsg), vga_desk_str(li_t, DS_TAKE_TOAST_FMT), cur_n, tot_n, fn_short);
-        vga_plat_set_toast(tmsg, 0, 1800.0);
+        vga_set_toast(tmsg, 0, 1800.0);
         vga_plat_request_redraw();
     }
 }
@@ -834,7 +860,7 @@ static __attribute__((noinline)) void vga_trigger_action(int act, int param) {
                     g_mode = MODE_RESULT;
                     g_scroll_y = 0.0;
                 } else {
-                    vga_plat_set_toast(vga_ui(vga_lang_idx(g_lang), U_TOAST_NEED_AUDIO), 1, 2800.0);
+                    vga_set_toast(vga_ui(vga_lang_idx(g_lang), U_TOAST_NEED_AUDIO), 1, 2800.0);
                 }
             }
             break;
@@ -861,7 +887,7 @@ static __attribute__((noinline)) void vga_trigger_action(int act, int param) {
                    : ((strcmp(g_identity, "male") == 0) ? DS_ONB_MALE : DS_ONB_NB);
             char gmsg[128];
             snprintf(gmsg, sizeof(gmsg), vga_desk_str(li_g, DS_GOAL_TOAST_FMT), vga_desk_str(li_g, gk));
-            vga_plat_set_toast(gmsg, 0, 1800.0);
+            vga_set_toast(gmsg, 0, 1800.0);
             break;
         }
         case ACT_OPEN_ONBOARDING:
@@ -1034,7 +1060,7 @@ static __attribute__((noinline)) void vga_trigger_action(int act, int param) {
                    : ((strcmp(g_expl, "expert") == 0) ? U_EXPL_EXP : U_EXPL_BEG);
             char msg[128];
             snprintf(msg, sizeof(msg), "%s: %s", vga_desk_str(li, DS_MODE_TOAST), vga_ui(li, ek));
-            vga_plat_set_toast(msg, 0, 1800.0);
+            vga_set_toast(msg, 0, 1800.0);
             break;
         }
         case ACT_DISMISS_DRILL:
@@ -1055,7 +1081,7 @@ static __attribute__((noinline)) void vga_trigger_action(int act, int param) {
             g_scroll_y = 0.0;
             invalidate_md_cache();
             vga_plat_save_settings();
-            vga_plat_set_toast(vga_desk_str(vga_lang_idx(g_lang), DS_RESET_TOAST), 0, 2200.0);
+            vga_set_toast(vga_desk_str(vga_lang_idx(g_lang), DS_RESET_TOAST), 0, 2200.0);
             if (gate_changed && g_has_result && (g_has_cached_audio || g_cached_from_take_pcm) && g_mode != MODE_LIVE && !g_live_active) {
                 vga_launch_reanalysis_with_gate();
             }
@@ -1133,6 +1159,65 @@ static void vga_tick_live_100ms(void) {
         VGA_UNLOCK();
         if ((g_auto_stop_s > 0 && elapsed >= (double)g_auto_stop_s) || elapsed >= 90.0) vga_stop_live_and_analyze_gui();
         else vga_plat_request_redraw();
+    }
+}
+
+static void vga_on_pointer_move(int lmx, int lmy) {
+    g_mouse_x = lmx;
+    g_mouse_y = lmy;
+    if (g_scrub_act == ACT_SEEK_PITCH_PLOT || g_scrub_act == ACT_SEEK_TRANSPORT) {
+        if (abs(lmx - g_scrub_start_mx) >= 2) g_scrub_dragged = 1;
+        if (g_scrub_dragged) vga_seek_from_mouse_x(g_scrub_act, lmx, 1);
+    }
+    int nh = find_hit_at(lmx, lmy);
+    int over_chart = (g_mode == MODE_RESULT &&
+                      (g_tab == TAB_OVERVIEW || g_tab == TAB_PITCH || g_tab == TAB_FORMANTS ||
+                       (lmy >= g_header_h + 135 && lmy <= g_header_h + 228)));
+    if (nh != g_hover_idx || over_chart) {
+        g_hover_idx = nh;
+        vga_plat_request_redraw();
+    }
+}
+
+static void vga_on_pointer_leave(void) {
+    g_hover_idx = -1;
+    g_mouse_x = -1;
+    g_mouse_y = -1;
+    vga_plat_request_redraw();
+}
+
+static void vga_on_pointer_down(int lmx, int lmy, int hidx) {
+    g_mouse_x = lmx;
+    g_mouse_y = lmy;
+    if (hidx >= 0 && hidx < g_n_hits &&
+        (g_hits[hidx].act == ACT_SEEK_PITCH_PLOT || g_hits[hidx].act == ACT_SEEK_TRANSPORT)) {
+        g_scrub_act = g_hits[hidx].act;
+        g_scrub_start_mx = lmx;
+        g_scrub_dragged = 0;
+        g_down_idx = -1;
+        vga_close_popovers();
+        vga_seek_from_mouse_x(g_scrub_act, lmx, 0);
+        return;
+    }
+    g_down_idx = hidx;
+    vga_plat_request_redraw();
+}
+
+static void vga_on_pointer_up(int lmx, int lmy) {
+    if (g_scrub_act != 0) {
+        int sa = g_scrub_act;
+        int was_drag = g_scrub_dragged;
+        g_scrub_act = 0;
+        g_scrub_dragged = 0;
+        if (was_drag) vga_seek_from_mouse_x(sa, lmx, 0);
+        return;
+    }
+    int up_idx = find_hit_at(lmx, lmy);
+    int d = g_down_idx;
+    g_down_idx = -1;
+    vga_plat_request_redraw();
+    if (d >= 0 && up_idx == d && d < g_n_hits) {
+        vga_trigger_action(g_hits[d].act, g_hits[d].param);
     }
 }
 
@@ -1251,6 +1336,17 @@ typedef struct {
     int show_version;
     int show_help;
     int invalid_err;
+    int has_lang;
+    int has_expl;
+    int has_scale;
+    int has_identity;
+    int has_gate;
+    char lang[8];
+    char expl[16];
+    char identity[16];
+    int scale_pct;
+    int gate_idx;
+    double gate;
     const char *input_path;
     const char *dump_dir;
 } VgaCliArgs;
@@ -1289,45 +1385,108 @@ static void vga_print_cli_usage(const char *prog, const char *edition_name, int 
 static void vga_parse_cli_args(int argc, char **argv, VgaCliArgs *out) {
     memset(out, 0, sizeof(*out));
     for (int i = 1; i < argc; ++i) {
-        if (strcmp(argv[i], "--cli") == 0) out->cli_mode = 1;
-        else if (strcmp(argv[i], "--json") == 0) out->json_mode = 1;
-        else if (strcmp(argv[i], "--arrays") == 0) out->include_arrays = 1;
-        else if (strcmp(argv[i], "--self-test-gui") == 0) out->self_test = 1;
-        else if (strcmp(argv[i], "--wayland") == 0) out->prefer_wl = 1;
-        else if (strcmp(argv[i], "--dump-screenshots") == 0 && i + 1 < argc) out->dump_dir = argv[++i];
-        else if (strcmp(argv[i], "--lang") == 0 && i + 1 < argc) {
+        const char *a = argv[i];
+        if (!a || !a[0]) continue;
+        if (strcmp(a, "--cli") == 0) out->cli_mode = 1;
+        else if (strcmp(a, "--json") == 0) out->json_mode = 1;
+        else if (strcmp(a, "--arrays") == 0) out->include_arrays = 1;
+        else if (strcmp(a, "--self-test-gui") == 0) out->self_test = 1;
+        else if (strcmp(a, "--wayland") == 0) out->prefer_wl = 1;
+        else if (strcmp(a, "--version") == 0 || strcmp(a, "-v") == 0) {
+            out->show_version = 1;
+            return;
+        } else if (strcmp(a, "--help") == 0 || strcmp(a, "-h") == 0) {
+            out->show_help = 1;
+            return;
+        } else if (strcmp(a, "--dump-screenshots") == 0) {
+            if (i + 1 >= argc) {
+                vga_plat_write_stderr("Error: Missing directory argument after --dump-screenshots.\n");
+                out->invalid_err = 1;
+                return;
+            }
+            out->dump_dir = argv[++i];
+        } else if (strcmp(a, "--lang") == 0) {
+            if (i + 1 >= argc) {
+                vga_plat_write_stderr("Error: Missing language code after --lang.\n");
+                out->invalid_err = 1;
+                return;
+            }
             int li_arg = vga_lang_idx(argv[++i]);
-            snprintf(g_lang, sizeof(g_lang), "%s", VGA_LANG_CODES[li_arg]);
-        } else if (strcmp(argv[i], "--expl") == 0 && i + 1 < argc) {
+            snprintf(out->lang, sizeof(out->lang), "%s", VGA_LANG_CODES[li_arg]);
+            out->has_lang = 1;
+        } else if (strcmp(a, "--expl") == 0) {
+            if (i + 1 >= argc) {
+                vga_plat_write_stderr("Error: Missing mode after --expl (expected beginner, combined, or expert).\n");
+                out->invalid_err = 1;
+                return;
+            }
             const char *ev = argv[++i];
             if (strcmp(ev, "beginner") == 0 || strcmp(ev, "combined") == 0 || strcmp(ev, "expert") == 0) {
-                snprintf(g_expl, sizeof(g_expl), "%s", ev);
+                snprintf(out->expl, sizeof(out->expl), "%s", ev);
+                out->has_expl = 1;
+            } else {
+                vga_plat_write_stderr("Error: Invalid --expl value (expected beginner, combined, or expert).\n");
+                out->invalid_err = 1;
+                return;
             }
-        } else if (strcmp(argv[i], "--scale") == 0 && i + 1 < argc) {
-            g_ui_scale_pct = normalize_scale_pct(atoi(argv[++i]));
-        } else if (strcmp(argv[i], "--identity") == 0 && i + 1 < argc) {
+        } else if (strcmp(a, "--scale") == 0) {
+            if (i + 1 >= argc) {
+                vga_plat_write_stderr("Error: Missing percentage after --scale.\n");
+                out->invalid_err = 1;
+                return;
+            }
+            out->scale_pct = normalize_scale_pct(atoi(argv[++i]));
+            out->has_scale = 1;
+        } else if (strcmp(a, "--identity") == 0) {
+            if (i + 1 >= argc) {
+                vga_plat_write_stderr("Error: Missing value after --identity (expected female, male, or nonbinary).\n");
+                out->invalid_err = 1;
+                return;
+            }
             const char *iv = argv[++i];
             if (strcmp(iv, "female") == 0 || strcmp(iv, "male") == 0 || strcmp(iv, "nonbinary") == 0) {
-                snprintf(g_identity, sizeof(g_identity), "%s", iv);
-                g_identity_confirmed = 1;
+                snprintf(out->identity, sizeof(out->identity), "%s", iv);
+                out->has_identity = 1;
             } else {
                 vga_plat_write_stderr("Error: Invalid --identity value (expected female, male, or nonbinary).\n");
                 out->invalid_err = 1;
                 return;
             }
-        } else if (strcmp(argv[i], "--noise-gate") == 0 && i + 1 < argc) {
-            g_gate = strtod(argv[++i], NULL);
-            if (g_gate <= 0.1) g_gate = 1.0;
-            g_gate_idx = (g_gate < 0.85) ? 0 : ((g_gate > 1.22) ? 2 : 1);
-        } else if (strcmp(argv[i], "--version") == 0 || strcmp(argv[i], "-v") == 0) {
-            out->show_version = 1;
+        } else if (strcmp(a, "--noise-gate") == 0) {
+            if (i + 1 >= argc) {
+                vga_plat_write_stderr("Error: Missing numeric multiplier after --noise-gate.\n");
+                out->invalid_err = 1;
+                return;
+            }
+            double gv = strtod(argv[++i], NULL);
+            if (!isfinite(gv) || gv <= 0.1) gv = 1.0;
+            out->gate = gv;
+            out->gate_idx = (gv < 0.85) ? 0 : ((gv > 1.22) ? 2 : 1);
+            out->has_gate = 1;
+        } else if (a[0] == '-' && a[1] != '\0') {
+            char ubuf[160];
+            snprintf(ubuf, sizeof(ubuf), "Error: Unknown option '%.96s' (see --help).\n", a);
+            vga_plat_write_stderr(ubuf);
+            out->invalid_err = 1;
             return;
-        } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            out->show_help = 1;
-            return;
-        } else if (argv[i][0] != '-') {
-            out->input_path = argv[i];
+        } else {
+            out->input_path = a;
         }
+    }
+}
+
+static void vga_apply_cli_overrides(const VgaCliArgs *args) {
+    if (!args) return;
+    if (args->has_lang)     snprintf(g_lang, sizeof(g_lang), "%s", args->lang);
+    if (args->has_expl)     snprintf(g_expl, sizeof(g_expl), "%s", args->expl);
+    if (args->has_scale)    g_ui_scale_pct = args->scale_pct;
+    if (args->has_identity) {
+        snprintf(g_identity, sizeof(g_identity), "%s", args->identity);
+        g_identity_confirmed = 1;
+    }
+    if (args->has_gate) {
+        g_gate = args->gate;
+        g_gate_idx = args->gate_idx;
     }
 }
 

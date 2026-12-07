@@ -77,6 +77,7 @@ typedef union {
     struct { int type; unsigned long serial; int send_event; void *display; XID window; Atom message_type; int format; union { char b[20]; short s[10]; long l[5]; } data; } xclient;
     struct { int type; unsigned long serial; int send_event; void *display; XID owner; XID requestor; Atom selection; Atom target; Atom property; unsigned long time; } xselectionrequest;
     struct { int type; unsigned long serial; int send_event; void *display; XID requestor; Atom selection; Atom target; Atom property; unsigned long time; } xselection;
+    struct { int type; unsigned long serial; int send_event; void *display; XID window; Atom atom; unsigned long time; int state; } xproperty;
     long pad[24];
 } XEvent;
 
@@ -176,8 +177,27 @@ static void x11_toggle_max(void) {
     ev.xclient.data.l[2] = (long)g_x11.wm_max_v;
     ev.xclient.data.l[3] = 1;
     g_x11.XSendEvent(g_x11.dpy, g_x11.root, 0, (1L << 20) | (1L << 19), &ev);
-    g_is_maximized = !g_is_maximized;
     g_x11.XFlush(g_x11.dpy);
+}
+
+static void x11_sync_maximized_state(void) {
+    if (!g_x11.dpy || !g_x11.win || !g_x11.wm_state || !g_x11.XGetWindowProperty) return;
+    Atom act_t = 0; int act_f = 0; unsigned long ni = 0, ba = 0; unsigned char *data = NULL;
+    if (g_x11.XGetWindowProperty(g_x11.dpy, g_x11.win, g_x11.wm_state, 0, 64, 0, 4 /* XA_ATOM */,
+                                 &act_t, &act_f, &ni, &ba, &data) == 0 && data) {
+        int has_h = 0, has_v = 0;
+        const Atom *atoms = (const Atom *)data;
+        for (unsigned long i = 0; i < ni; ++i) {
+            if (atoms[i] == g_x11.wm_max_h) has_h = 1;
+            else if (atoms[i] == g_x11.wm_max_v) has_v = 1;
+        }
+        int nm = (has_h && has_v) ? 1 : 0;
+        if (nm != g_is_maximized) {
+            g_is_maximized = nm;
+            g_need_redraw = 1;
+        }
+        g_x11.XFree(data);
+    }
 }
 
 static void x11_close(void) { g_running = 0; }
@@ -201,12 +221,12 @@ static void x11_wm_moveresize(int xr, int yr, int dir) {
 
 static void x11_update_cursor(int mx, int my) {
     unsigned long target = g_x11.cur_arrow;
-    int z = hit_resize_zone(mx, my);
+    int z = vga_hit_resize_zone(mx, my);
     if (z == 1 || z == 5) target = g_x11.cur_nwse;
     else if (z == 3 || z == 7) target = g_x11.cur_nesw;
     else if (z == 2 || z == 6) target = g_x11.cur_ns;
     else if (z == 4 || z == 8) target = g_x11.cur_ew;
-    else if (g_hover_idx >= 0 && g_hover_idx < g_n_hits && g_hits[g_hover_idx].act != ACT_NONE && g_hits[g_hover_idx].w < log_client_w() - 4) {
+    else if (g_hover_idx >= 0 && g_hover_idx < g_n_hits && g_hits[g_hover_idx].act != ACT_NONE && g_hits[g_hover_idx].w < vga_log_client_w() - 4) {
         target = g_x11.cur_hand;
     }
     if (target != g_x11.active_cur) {
@@ -556,7 +576,7 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
     g_x11.cur_ns    = g_x11.XCreateFontCursor(g_x11.dpy, 116);
     g_x11.cur_ew    = g_x11.XCreateFontCursor(g_x11.dpy, 108);
 
-    long mask = (1L << 0) | (1L << 2) | (1L << 3) | (1L << 5) | (1L << 6) | (1L << 15) | (1L << 17);
+    long mask = (1L << 0) | (1L << 2) | (1L << 3) | (1L << 5) | (1L << 6) | (1L << 15) | (1L << 17) | (1L << 22);
     g_x11.XSelectInput(g_x11.dpy, g_x11.win, mask);
     g_x11.XMapWindow(g_x11.dpy, g_x11.win);
     x11_present();
@@ -603,41 +623,30 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                         request_redraw();
                     }
                     break;
+                case 28 /* PropertyNotify */:
+                    if (ev.xproperty.atom == g_x11.wm_state) x11_sync_maximized_state();
+                    break;
                 case 6 /* MotionNotify */: {
                     int px = ev.xmotion.x, py = ev.xmotion.y;
-                    int mx = phys_to_log(px), my = phys_to_log(py);
-                    g_mouse_x = mx; g_mouse_y = my;
-                    if (g_scrub_act == ACT_SEEK_PITCH_PLOT || g_scrub_act == ACT_SEEK_TRANSPORT) {
-                        if (abs(mx - g_scrub_start_mx) >= 2) g_scrub_dragged = 1;
-                        if (g_scrub_dragged) vga_seek_from_mouse_x(g_scrub_act, mx, 1);
-                    }
-                    int nh = find_hit_at(mx, my);
-                    int over_chart = (g_mode == MODE_RESULT && (g_tab == TAB_OVERVIEW || g_tab == TAB_PITCH || g_tab == TAB_FORMANTS ||
-                                      (my >= g_header_h + 135 && my <= g_header_h + 228)));
-                    if (nh != g_hover_idx || over_chart) {
-                        g_hover_idx = nh;
-                        g_need_redraw = 1;
-                    }
+                    vga_on_pointer_move(vga_phys_to_log(px), vga_phys_to_log(py));
                     x11_update_cursor(px, py);
                     break;
                 }
                 case 8 /* LeaveNotify */:
-                    g_hover_idx = -1; g_mouse_x = -1; g_mouse_y = -1;
-                    g_need_redraw = 1;
+                    vga_on_pointer_leave();
                     break;
                 case 4 /* ButtonPress */:
                     if (ev.xbutton.button == 4) { vga_handle_scroll_notches(-1.0); break; }
                     if (ev.xbutton.button == 5) { vga_handle_scroll_notches(+1.0); break; }
                     if (ev.xbutton.button == 1) {
                         int px = ev.xbutton.x, py = ev.xbutton.y;
-                        int z = hit_resize_zone(px, py);
+                        int z = vga_hit_resize_zone(px, py);
                         if (z > 0) {
                             static const int mr_dir[9] = {0, 0, 1, 2, 3, 4, 5, 6, 7};
                             x11_wm_moveresize(ev.xbutton.x_root, ev.xbutton.y_root, mr_dir[z]);
                             break;
                         }
-                        int mx = phys_to_log(px), my = phys_to_log(py);
-                        g_mouse_x = mx; g_mouse_y = my;
+                        int mx = vga_phys_to_log(px), my = vga_phys_to_log(py);
                         int hidx = find_hit_at(mx, my);
                         if (!vga_modal_active() && my >= 0 && my < g_header_h && (hidx < 0 || !g_hits[hidx].in_header)) {
                             double now = linux_now_ms();
@@ -650,38 +659,12 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                             }
                             break;
                         }
-                        if (hidx >= 0 && hidx < g_n_hits &&
-                            (g_hits[hidx].act == ACT_SEEK_PITCH_PLOT || g_hits[hidx].act == ACT_SEEK_TRANSPORT)) {
-                            g_scrub_act = g_hits[hidx].act;
-                            g_scrub_start_mx = mx;
-                            g_scrub_dragged = 0;
-                            g_down_idx = -1;
-                            vga_close_popovers();
-                            vga_seek_from_mouse_x(g_scrub_act, mx, 0);
-                            break;
-                        }
-                        g_down_idx = hidx;
-                        g_need_redraw = 1;
+                        vga_on_pointer_down(mx, my, hidx);
                     }
                     break;
                 case 5 /* ButtonRelease */:
                     if (ev.xbutton.button == 1) {
-                        int mx = phys_to_log(ev.xbutton.x), my = phys_to_log(ev.xbutton.y);
-                        if (g_scrub_act != 0) {
-                            int sa = g_scrub_act;
-                            int was_drag = g_scrub_dragged;
-                            g_scrub_act = 0;
-                            g_scrub_dragged = 0;
-                            if (was_drag) vga_seek_from_mouse_x(sa, mx, 0);
-                            break;
-                        }
-                        int up = find_hit_at(mx, my);
-                        int d = g_down_idx;
-                        g_down_idx = -1;
-                        g_need_redraw = 1;
-                        if (d >= 0 && up == d && d < g_n_hits) {
-                            vga_trigger_action(g_hits[d].act, g_hits[d].param);
-                        }
+                        vga_on_pointer_up(vga_phys_to_log(ev.xbutton.x), vga_phys_to_log(ev.xbutton.y));
                     }
                     break;
                 case 2 /* KeyPress */: {
@@ -769,6 +752,14 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
     if (g_x11.ximg) {
         g_x11.ximg->data = NULL;
         if (g_x11.ximg->f.destroy_image) g_x11.ximg->f.destroy_image(g_x11.ximg);
+    }
+    if (g_x11.XFreeCursor) {
+        if (g_x11.cur_arrow) g_x11.XFreeCursor(g_x11.dpy, g_x11.cur_arrow);
+        if (g_x11.cur_hand)  g_x11.XFreeCursor(g_x11.dpy, g_x11.cur_hand);
+        if (g_x11.cur_nwse)  g_x11.XFreeCursor(g_x11.dpy, g_x11.cur_nwse);
+        if (g_x11.cur_nesw)  g_x11.XFreeCursor(g_x11.dpy, g_x11.cur_nesw);
+        if (g_x11.cur_ns)    g_x11.XFreeCursor(g_x11.dpy, g_x11.cur_ns);
+        if (g_x11.cur_ew)    g_x11.XFreeCursor(g_x11.dpy, g_x11.cur_ew);
     }
     if (g_x11.gc) g_x11.XFreeGC(g_x11.dpy, g_x11.gc);
     g_x11.XDestroyWindow(g_x11.dpy, g_x11.win);

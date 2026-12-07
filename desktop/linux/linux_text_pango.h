@@ -25,7 +25,6 @@ typedef struct {
 
     void *(*pango_cairo_create_layout)(void *);
     void  (*pango_cairo_show_layout)(void *, void *);
-    void  (*pango_cairo_update_layout)(void *, void *);
 
     void *(*pango_font_description_new)(void);
     void  (*pango_font_description_free)(void *);
@@ -51,8 +50,8 @@ typedef struct {
 static PangoCairoApi g_pc;
 static int g_fonts_init = 0;
 
-static const double VGA_LINUX_FONT_PX[VGA_NUM_FONTS]     = {30.0, 21.0, 18.0, 15.0, 13.0, 12.2, 12.2, 10.6, 12.0};
-static const int    VGA_LINUX_FONT_WEIGHT[VGA_NUM_FONTS] = { 700,  700,  600,  700,  700,  600,  400,  600,  400};
+static const double VGA_LINUX_FONT_PX[VGA_NUM_FONTS]     = {30.0, 21.0, 18.0, 15.0, 13.0, 12.2, 12.2, 10.6};
+static const int    VGA_LINUX_FONT_WEIGHT[VGA_NUM_FONTS] = { 700,  700,  600,  700,  700,  600,  400,  600};
 static double g_pc_font_scale = 0.0;
 static char   g_pc_font_lang[8] = "";
 
@@ -97,7 +96,6 @@ static void init_pangocairo(void) {
 
     LOAD_SYM(g_pc.h_pangocairo, pango_cairo_create_layout);
     LOAD_SYM(g_pc.h_pangocairo, pango_cairo_show_layout);
-    LOAD_SYM(g_pc.h_pangocairo, pango_cairo_update_layout);
 
     LOAD_SYM(g_pc.h_pango, pango_font_description_new);
     LOAD_SYM(g_pc.h_pango, pango_font_description_free);
@@ -125,10 +123,7 @@ static void init_pangocairo(void) {
     for (int i = 0; i < VGA_NUM_FONTS; ++i) {
         void *d = g_pc.pango_font_description_new();
         if (!d) return;
-        const char *fam = (i == 8)
-            ? "JetBrains Mono, Liberation Mono, DejaVu Sans Mono, Monospace"
-            : ui_fam;
-        g_pc.pango_font_description_set_family(d, fam);
+        g_pc.pango_font_description_set_family(d, ui_fam);
         g_pc.pango_font_description_set_weight(d, VGA_LINUX_FONT_WEIGHT[i]);
         g_pc.pango_font_description_set_absolute_size(d, VGA_LINUX_FONT_PX[i] * 1024.0);
         g_pc.descs[i] = d;
@@ -146,7 +141,7 @@ static void ensure_pangocairo_fonts_for_scale(double sc) {
     const char *ui_fam = pango_ui_family_for_lang(g_lang);
     for (int i = 0; i < VGA_NUM_FONTS; ++i) {
         if (g_pc.descs[i]) {
-            if (lang_chg && i != 8) {
+            if (lang_chg) {
                 g_pc.pango_font_description_set_family(g_pc.descs[i], ui_fam);
             }
             if (scale_chg) {
@@ -158,22 +153,22 @@ static void ensure_pangocairo_fonts_for_scale(double sc) {
     snprintf(g_pc_font_lang, sizeof(g_pc_font_lang), "%s", g_lang);
 }
 
-#include "vga_ui_modals.h"
+static void destroy_pangocairo(void) {
+    if (!g_pc.ready) return;
+    if (g_pc.cr && g_pc.cairo_destroy) { g_pc.cairo_destroy(g_pc.cr); g_pc.cr = NULL; }
+    if (g_pc.surf && g_pc.cairo_surface_destroy) { g_pc.cairo_surface_destroy(g_pc.surf); g_pc.surf = NULL; }
+    if (g_pc.pango_font_description_free) {
+        for (int i = 0; i < VGA_NUM_FONTS; ++i) {
+            if (g_pc.descs[i]) {
+                g_pc.pango_font_description_free(g_pc.descs[i]);
+                g_pc.descs[i] = NULL;
+            }
+        }
+    }
+    g_pc.ready = 0;
+}
 
-static inline int phys_to_log(int v) {
-    double sc = (g_ui_scale_pct > 50) ? ((double)g_ui_scale_pct / 100.0) : 1.0;
-    return (int)floor((double)v / sc);
-}
-static inline int log_client_w(void) {
-    double sc = vga_sc();
-    int lw = (int)floor((double)g_client_w / sc + 0.5);
-    return (lw > 320) ? lw : 320;
-}
-static inline int log_client_h(void) {
-    double sc = vga_sc();
-    int lh = (int)floor((double)g_client_h / sc + 0.5);
-    return (lh > 240) ? lh : 240;
-}
+#include "vga_canvas.h"
 
 static void pangocairo_bind_buffer(int W, int H) {
     if (!g_pc.ready || !g_px) return;

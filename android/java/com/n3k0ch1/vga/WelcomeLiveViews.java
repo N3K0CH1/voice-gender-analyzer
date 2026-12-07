@@ -102,11 +102,11 @@ final class WelcomeLiveViews {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         View chooseBtn = makeButton(act, pal, ui[NativeBridge.U_CHOOSE_FILE], VgaIcons.ICON_FOLDER,
-            pal.primaryBg, pal.primaryHov, Color.WHITE, 0, 22f, true, new View.OnClickListener() {
+            pal.primaryBg, Color.WHITE, 0, 22f, true, new View.OnClickListener() {
                 @Override public void onClick(View v) { act.openFilePicker(); }
             });
         View recBtn = makeButton(act, pal, ui[NativeBridge.U_RECORD_LIVE], VgaIcons.ICON_MIC,
-            pal.secBg, pal.secHov, pal.text, pal.cardBorder, 22f, true, new View.OnClickListener() {
+            pal.secBg, pal.text, pal.cardBorder, 22f, true, new View.OnClickListener() {
                 @Override public void onClick(View v) { act.enterLiveMode(); }
             });
 
@@ -433,23 +433,18 @@ final class WelcomeLiveViews {
         ctrlCard.addView(stRow);
         addVSpace(act, pal, ctrlCard, 12);
 
-        if (!activeRec) {
-            act.liveStartBtn = makeButton(act, pal, ui[NativeBridge.U_START_REC], VgaIcons.ICON_MIC,
-                pal.primaryBg, pal.primaryHov, Color.WHITE, 0, 20f, true, new View.OnClickListener() {
+        View primaryBtn = !activeRec
+            ? makeButton(act, pal, ui[NativeBridge.U_START_REC], VgaIcons.ICON_MIC,
+                pal.primaryBg, Color.WHITE, 0, 20f, true, new View.OnClickListener() {
                     @Override public void onClick(View v) { if (!act.recorder.isRecording()) act.toggleLiveRecording(); }
-                });
-            act.liveStopBtn = null;
-        } else {
-            act.liveStartBtn = null;
-            act.liveStopBtn = makeButton(act, pal, ui[NativeBridge.U_STOP_REEVAL], VgaIcons.ICON_STOP,
-                pal.coral, pal.coral, Color.WHITE, pal.coral, 20f, true, new View.OnClickListener() {
+                })
+            : makeButton(act, pal, ui[NativeBridge.U_STOP_REEVAL], VgaIcons.ICON_STOP,
+                pal.coral, Color.WHITE, pal.coral, 20f, true, new View.OnClickListener() {
                     @Override public void onClick(View v) { if (act.recorder.isRecording()) act.toggleLiveRecording(); }
                 });
-        }
-        View primaryBtn = activeRec ? act.liveStopBtn : act.liveStartBtn;
 
         View backBtn = makeButton(act, pal, activeRec ? UiStrings.cancel(act.lang) : ui[NativeBridge.U_BACK], 0,
-            pal.secBg, pal.secHov, pal.text, pal.cardBorder, 20f, false, new View.OnClickListener() {
+            pal.secBg, pal.text, pal.cardBorder, 20f, false, new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (act.recorder.isRecording()) {
                         act.discardLiveRecordingAndReset();

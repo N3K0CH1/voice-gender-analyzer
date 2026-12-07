@@ -31,13 +31,13 @@ final class ModalDialogsBuilder {
             @Override public void onClick(View v) {
                 if (act.exportBusy) return;
                 if (act.showOnboardingModal && !act.identityConfirmed) return;
-                boolean wasSettings = act.showSettingsModal;
+                boolean wasSettingsOrHelp = act.showSettingsModal || act.showHelpModal;
                 act.showExportSheet = false;
                 act.showOnboardingModal = false;
                 act.showSettingsModal = false;
                 act.showHelpModal = false;
                 act.rebuildModalOverlay();
-                if (wasSettings && act.pendingContentRefreshOnModalClose) {
+                if (wasSettingsOrHelp && act.pendingContentRefreshOnModalClose) {
                     act.pendingContentRefreshOnModalClose = false;
                     act.rebuildContent();
                 }
@@ -157,7 +157,7 @@ final class ModalDialogsBuilder {
         LinearLayout btns = new LinearLayout(act);
         btns.setOrientation(LinearLayout.HORIZONTAL);
         View saveBtn = makeButton(act, pal, UiStrings.save(act.lang), VgaIcons.ICON_SAVE,
-            act.exportBusy ? pal.secBg : bg, pal.secHov, act.exportBusy ? pal.muted : fg,
+            act.exportBusy ? pal.secBg : bg, act.exportBusy ? pal.muted : fg,
             act.exportBusy ? pal.cardBorder : fg, 9f, false, new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (!act.exportBusy) ExportController.triggerSaveExport(act, kind, mime, ext);
@@ -167,7 +167,7 @@ final class ModalDialogsBuilder {
         btns.addView(saveBtn);
         addHSpace(act, pal, btns, 6);
         View shareBtn = makeButton(act, pal, UiStrings.share(act.lang), VgaIcons.ICON_SHARE,
-            pal.secBg, pal.secHov, act.exportBusy ? pal.muted : pal.text, pal.cardBorder, 9f, false,
+            pal.secBg, act.exportBusy ? pal.muted : pal.text, pal.cardBorder, 9f, false,
             new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (!act.exportBusy) ExportController.triggerShareExport(act, kind, mime, ext);
@@ -192,7 +192,7 @@ final class ModalDialogsBuilder {
         }
         final int curLiFinal = curLi;
         String langDisp = (curLi < act.langNames.length) ? (act.langNames[curLi] + "  ▾") : act.lang;
-        View langBtn = makeButton(act, pal, langDisp, 0, pal.secBg, pal.secHov, pal.text, pal.cardBorder, 16f, false,
+        View langBtn = makeButton(act, pal, langDisp, 0, pal.secBg, pal.text, pal.cardBorder, 16f, false,
             new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     showStyledDropdown(act, v, act.langNames, curLiFinal, new IntConsumer() {
@@ -207,7 +207,7 @@ final class ModalDialogsBuilder {
         spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
         topBar.addView(spacer);
         if (act.identityConfirmed) {
-            View close = makeButton(act, pal, "✕", 0, pal.secBg, pal.secHov, pal.text, pal.cardBorder, 10f, true,
+            View close = makeButton(act, pal, "✕", 0, pal.secBg, pal.text, pal.cardBorder, 10f, true,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         act.showOnboardingModal = false;
@@ -343,7 +343,7 @@ final class ModalDialogsBuilder {
         ftrRow.setOrientation(LinearLayout.HORIZONTAL);
         ftrRow.setGravity(Gravity.CENTER_VERTICAL);
         View helpBtn = makeButton(act, pal, ui[NativeBridge.U_HELP_TITLE], VgaIcons.ICON_HELP,
-            pal.secBg, pal.secHov, pal.text, pal.cardBorder, 10f, false,
+            pal.secBg, pal.text, pal.cardBorder, 10f, false,
             new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     act.showSettingsModal = false;
@@ -352,7 +352,7 @@ final class ModalDialogsBuilder {
                 }
             });
         View resetBtn = makeButton(act, pal, UiStrings.resetDefaults(act.lang), 0,
-            pal.secBg, pal.secHov, pal.coral, pal.cardBorder, 10f, true,
+            pal.secBg, pal.coral, pal.cardBorder, 10f, true,
             new View.OnClickListener() {
                 @Override public void onClick(View v) { act.resetSettingsToDefaults(); }
             });
@@ -514,7 +514,7 @@ final class ModalDialogsBuilder {
         boostRow.addView(bLbl);
         boostRow.addView(makeButton(act, pal,
             act.autoBoost ? UiStrings.onWord(act.lang) : UiStrings.offWord(act.lang), 0,
-            act.autoBoost ? pal.primaryBg : pal.secBg, pal.secHov,
+            act.autoBoost ? pal.primaryBg : pal.secBg,
             act.autoBoost ? Color.WHITE : pal.text, act.autoBoost ? 0 : pal.cardBorder, 16f, true,
             new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -583,6 +583,7 @@ final class ModalDialogsBuilder {
                         act.gateIdx = gi;
                         act.savePrefs();
                         if (act.screenMode != MainActivity.ScreenMode.LIVE && !act.recorder.isRecording()
+                                && act.isViewingLatestAudioTake()
                                 && NativeBridge.nativeHasResult() && NativeBridge.nativeHasAudio()) {
                             act.pendingContentRefreshOnModalClose = false;
                             act.showSettingsModal = false;
@@ -606,7 +607,7 @@ final class ModalDialogsBuilder {
         final String[] ui = act.ui;
         LinearLayout card = makeRadianceCard(act, pal, 18f, pal.cardBg, pal.cardBorder, 16, 0.95f);
         card.addView(makeModalHeader(act, pal, act.lang, ui[NativeBridge.U_HELP_TITLE], new Runnable() {
-            @Override public void run() { act.showHelpModal = false; act.rebuildModalOverlay(); }
+            @Override public void run() { act.closeHelpModal(); }
         }));
         addVSpace(act, pal, card, 8);
         card.addView(makeThinDivider(act, pal));
@@ -647,7 +648,7 @@ final class ModalDialogsBuilder {
         guide.addView(makeText(act, pal, ui[NativeBridge.U_HELP_GUIDE], 13.5f, true, pal.text));
         addVSpace(act, pal, guide, 6);
         final int[] gts = { NativeBridge.U_G1_T, NativeBridge.U_G2_T, NativeBridge.U_G3_T };
-        final int[] gss = { NativeBridge.U_G1_S, NativeBridge.U_G2_S, NativeBridge.U_G3_S };
+        final int[] gss = { 0, NativeBridge.U_G2_S, NativeBridge.U_G3_S };
         for (int i = 0; i < 3; ++i) {
             guide.addView(makeText(act, pal, ui[gts[i]], 12.5f, true, pal.mint));
             String gSub = (i == 0) ? UiStrings.guideStep1Sub(act.lang) : ui[gss[i]];

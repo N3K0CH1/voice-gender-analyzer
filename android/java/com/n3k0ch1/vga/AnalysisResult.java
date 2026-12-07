@@ -9,12 +9,10 @@ import java.util.List;
 
 public final class AnalysisResult {
     public static final class Pillar {
-        public String id = "";
         public String name = "";
         public String shortName = "";
         public double scoreFemalePct = Double.NaN;
         public double weightPct = 0.0;
-        public String status = "";
         public String measuredSummary = "";
         public String referenceNorms = "";
         public String interpretation = "";
@@ -36,7 +34,7 @@ public final class AnalysisResult {
     }
 
     public static final class TimelineSeg {
-        public double tStart, tEnd, rms;
+        public double tStart, tEnd;
         public double f0Median = Double.NaN, hnrMedian = Double.NaN;
         public double f1 = Double.NaN, f2 = Double.NaN, f3 = Double.NaN, f4 = Double.NaN;
         public double localFemalePct = Double.NaN;
@@ -49,42 +47,35 @@ public final class AnalysisResult {
     public double analyzedDurationS;
     public int origSampleRate;
     public int origChannels;
-    public int bitRate;
     public double origPeakDbfs;
     public double origRmsDbfs;
-    public double clippedPct;
     public double snrDb;
     public int effectiveBandwidthHz;
     public double gainAppliedDb;
     public boolean noiseReduced;
 
-    public String verdictCode = "";
-    public String confidenceCode = "";
     public String verdict = "";
     public String confidenceLabel = "";
     public double femalePct;
     public double malePct;
     public int voicedFramesTotal;
-    public int modalVoicedFrames;
     public int cleanVowelFrames;
     public double voicedDurationS;
     public double vocalFryPct;
-    public int octaveCorrectionsCount;
 
     public double f0Median;
     public String f0Note = "--";
     public double f0Mean, f0StdHz, f0StdSt;
-    public double f0P10, f0P25, f0P75, f0P90, f0Min, f0Max;
-    public double jitterLocalPct, shimmerLocalPct;
+    public double f0P10, f0P25, f0P75, f0P90;
+    public double jitterLocalPct;
 
     public double f1Median = Double.NaN, f2Median = Double.NaN, f3Median = Double.NaN, f4Median = Double.NaN;
     public double deltaFHz = Double.NaN, vtlCm = Double.NaN;
-    public double f1OpenMedian = Double.NaN, f2FrontMedian = Double.NaN, f2P75 = Double.NaN;
-    public double h1H2MedianDb = Double.NaN, h1H2MeanDb = Double.NaN, h1A3MedianDb = Double.NaN;
+    public double f1OpenMedian = Double.NaN;
+    public double h1H2MedianDb = Double.NaN;
     public double hnrMedianDb = Double.NaN;
     public int sibilantFrames;
     public double sibilantCogHz = Double.NaN, sibilantPeakHz = Double.NaN;
-    public double processingTimeMs;
     public String beginnerSummary = "";
 
     public final List<Pillar> pillars = new ArrayList<>();
@@ -129,28 +120,22 @@ public final class AnalysisResult {
             r.analyzedDurationS = md.optDouble("analyzed_duration_s", 0.0);
             r.origSampleRate = md.optInt("orig_sample_rate", 44100);
             r.origChannels = md.optInt("orig_channels", 1);
-            r.bitRate = md.optInt("bit_rate", 0);
             r.origPeakDbfs = md.optDouble("orig_peak_dbfs", 0.0);
             r.origRmsDbfs = md.optDouble("orig_rms_dbfs", 0.0);
-            r.clippedPct = md.optDouble("clipped_pct", 0.0);
             r.snrDb = md.optDouble("snr_db", 0.0);
             r.effectiveBandwidthHz = md.optInt("effective_bandwidth_hz", 0);
             r.gainAppliedDb = md.optDouble("gain_applied_db", 0.0);
             r.noiseReduced = md.optBoolean("noise_reduced", false);
         }
 
-        r.verdictCode = root.optString("verdict_code", "");
-        r.confidenceCode = root.optString("confidence_code", "");
         r.verdict = root.optString("verdict", "");
         r.confidenceLabel = root.optString("confidence_label", "");
         r.femalePct = root.optDouble("female_pct", 50.0);
         r.malePct = root.optDouble("male_pct", 50.0);
         r.voicedFramesTotal = root.optInt("voiced_frames_total", 0);
-        r.modalVoicedFrames = root.optInt("modal_voiced_frames", 0);
         r.cleanVowelFrames = root.optInt("clean_vowel_frames", 0);
         r.voicedDurationS = root.optDouble("voiced_duration_s", 0.0);
         r.vocalFryPct = root.optDouble("vocal_fry_pct", 0.0);
-        r.octaveCorrectionsCount = root.optInt("octave_corrections_count", 0);
 
         r.f0Median = root.optDouble("f0_median", 0.0);
         r.f0Note = root.optString("f0_note", "--");
@@ -161,10 +146,7 @@ public final class AnalysisResult {
         r.f0P25 = root.optDouble("f0_p25", 0.0);
         r.f0P75 = root.optDouble("f0_p75", 0.0);
         r.f0P90 = root.optDouble("f0_p90", 0.0);
-        r.f0Min = root.optDouble("f0_min", 0.0);
-        r.f0Max = root.optDouble("f0_max", 0.0);
         r.jitterLocalPct = root.optDouble("jitter_local_pct", 0.0);
-        r.shimmerLocalPct = root.optDouble("shimmer_local_pct", 0.0);
 
         r.f1Median = optNan(root, "f1_median");
         r.f2Median = optNan(root, "f2_median");
@@ -173,16 +155,11 @@ public final class AnalysisResult {
         r.deltaFHz = optNan(root, "delta_f_hz");
         r.vtlCm = optNan(root, "vtl_cm");
         r.f1OpenMedian = optNan(root, "f1_open_median");
-        r.f2FrontMedian = optNan(root, "f2_front_median");
-        r.f2P75 = optNan(root, "f2_p75");
         r.h1H2MedianDb = optNan(root, "h1_h2_median_db");
-        r.h1H2MeanDb = optNan(root, "h1_h2_mean_db");
-        r.h1A3MedianDb = optNan(root, "h1_a3_median_db");
         r.hnrMedianDb = optNan(root, "hnr_median_db");
         r.sibilantFrames = root.optInt("sibilant_frames", 0);
         r.sibilantCogHz = optNan(root, "sibilant_cog_hz");
         r.sibilantPeakHz = optNan(root, "sibilant_peak_hz");
-        r.processingTimeMs = root.optDouble("processing_time_ms", 0.0);
         r.beginnerSummary = root.optString("beginner_summary", "");
 
         JSONArray pa = root.optJSONArray("pillars");
@@ -190,12 +167,10 @@ public final class AnalysisResult {
             for (int i = 0; i < pa.length(); ++i) {
                 JSONObject po = pa.getJSONObject(i);
                 Pillar p = new Pillar();
-                p.id = po.optString("pillar_id", "");
                 p.name = po.optString("name", "");
                 p.shortName = po.optString("short_name", "");
                 p.scoreFemalePct = optNan(po, "score_female_pct");
                 p.weightPct = po.optDouble("weight_pct", 0.0);
-                p.status = po.optString("status", "");
                 p.measuredSummary = po.optString("measured_summary", "");
                 p.referenceNorms = po.optString("reference_norms", "");
                 p.interpretation = po.optString("interpretation", "");
@@ -237,7 +212,6 @@ public final class AnalysisResult {
                 TimelineSeg s = new TimelineSeg();
                 s.tStart = so.optDouble("t_start", 0.0);
                 s.tEnd = so.optDouble("t_end", 0.0);
-                s.rms = so.optDouble("rms", 0.0);
                 s.f0Median = optNan(so, "f0_median");
                 s.hnrMedian = optNan(so, "hnr_median");
                 s.f1 = optNan(so, "f1");

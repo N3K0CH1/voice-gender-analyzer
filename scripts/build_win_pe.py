@@ -57,7 +57,7 @@ def parse_elf_and_relocs(elf_path: str):
             sections[name] = {
                 "name": name,
                 "addr": sh["sh_addr"],
-                "size": sh["size"] if "size" in sh else sh["sh_size"],
+                "size": sh["sh_size"],
                 "type": sh["sh_type"],
                 "flags": sh["sh_flags"],
                 "data": data,
@@ -304,16 +304,32 @@ def _ver_node(key: str, val_bytes: bytes, wtype: int, val_len: int, children: by
     return bytes(hdr)
 
 
+def _read_pe_version_tuple() -> tuple:
+    """Parse VGA_APP_VERSION from core/vga_i18n.h into a 4-part Win32 PE version tuple (maj, min, pat, 0)."""
+    import re
+    base_dir = pathlib.Path(__file__).resolve().parent.parent
+    i18n_h = base_dir / "core" / "vga_i18n.h"
+    if i18n_h.is_file():
+        m = re.search(r'#define\s+VGA_APP_VERSION\s+"v?(\d+)\.(\d+)\.(\d+)"', i18n_h.read_text(encoding="utf-8"))
+        if m:
+            return (int(m.group(1)), int(m.group(2)), int(m.group(3)), 0)
+    return (1, 5, 1, 0)
+
+
 def build_version_info_blob() -> bytes:
     """Build standard Win32 VS_VERSION_INFO binary resource (RT_VERSION ID 1)."""
+    maj, mn, pat, bld = _read_pe_version_tuple()
+    ver_ms = ((maj & 0xFFFF) << 16) | (mn & 0xFFFF)
+    ver_ls = ((pat & 0xFFFF) << 16) | (bld & 0xFFFF)
+    ver_str = f"{maj}.{mn}.{pat}.{bld}"
     fixed = struct.pack(
         "<IIIIIIIIIIIII",
         0xFEEF04BD,  # dwSignature
         0x00010000,  # dwStrucVersion
-        0x00010005,  # dwFileVersionMS (1.5)
-        0x00000000,  # dwFileVersionLS (0.0)
-        0x00010005,  # dwProductVersionMS (1.5)
-        0x00000000,  # dwProductVersionLS (0.0)
+        ver_ms,      # dwFileVersionMS
+        ver_ls,      # dwFileVersionLS
+        ver_ms,      # dwProductVersionMS
+        ver_ls,      # dwProductVersionLS
         0x0000003F,  # dwFileFlagsMask
         0x00000000,  # dwFileFlags
         0x00040004,  # dwFileOS = VOS_NT_WINDOWS32
@@ -324,12 +340,12 @@ def build_version_info_blob() -> bytes:
     strings = [
         ("CompanyName", "N3K0CH1"),
         ("FileDescription", "Voice Gender & Acoustic Analyzer"),
-        ("FileVersion", "1.5.0.0"),
+        ("FileVersion", ver_str),
         ("InternalName", "VoiceGenderAnalyzer"),
         ("LegalCopyright", "Copyright (C) 2026 N3K0CH1"),
         ("OriginalFilename", "VoiceGenderAnalyzer-windows-x86_64.exe"),
         ("ProductName", "Voice Gender & Acoustic Analyzer"),
-        ("ProductVersion", "1.5.0.0"),
+        ("ProductVersion", ver_str),
     ]
     st_children = bytearray()
     for sk, sv in strings:
@@ -351,10 +367,12 @@ def build_version_info_blob() -> bytes:
 
 def build_manifest_blob() -> bytes:
     """Build standard Windows 10/11 asInvoker UTF-8 application manifest (RT_MANIFEST ID 1)."""
+    maj, mn, pat, bld = _read_pe_version_tuple()
+    ver_str = f"{maj}.{mn}.{pat}.{bld}"
     return (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'
         '<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">\r\n'
-        '  <assemblyIdentity version="1.5.0.0" processorArchitecture="amd64" '
+        f'  <assemblyIdentity version="{ver_str}" processorArchitecture="amd64" '
         'name="N3K0CH1.VoiceGenderAnalyzer" type="win32"/>\r\n'
         '  <description>Voice Gender &amp; Acoustic Analyzer</description>\r\n'
         '  <asmv3:application xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">\r\n'
@@ -677,28 +695,15 @@ def main():
     out_exe.parent.mkdir(parents=True, exist_ok=True)
     gcc_inc = subprocess.check_output(["gcc", "-print-file-name=include"]).decode().strip()
 
-    # Support both unified monorepo layout (core/ + desktop/) and exported standalone source_win/ layout
-    if (base_dir / "desktop" / "win" / "win_main.c").is_file():
-        win_c = base_dir / "desktop" / "win" / "win_main.c"
-        inc_flags = [
-            "-I" + str(base_dir / "desktop" / "win" / "win_inc"),
-            "-I" + str(base_dir / "core"),
-            "-I" + str(base_dir / "core" / "third_party"),
-            "-I" + str(base_dir / "desktop" / "ui"),
-            "-I" + str(base_dir / "desktop" / "win"),
-        ]
-        idata_script = scripts_dir / "gen_win_idata.py"
-    else:
-        win_c = base_dir / "src" / "win_main.c"
-        inc_flags = [
-            "-I" + str(base_dir / "include" / "win_inc"),
-            "-I" + str(base_dir / "src"),
-            "-I" + str(base_dir / "src" / "core"),
-            "-I" + str(base_dir / "src" / "core" / "third_party"),
-            "-I" + str(base_dir / "src" / "ui"),
-            "-I" + str(base_dir / "src" / "win"),
-        ]
-        idata_script = scripts_dir / "gen_idata.py"
+    win_c = base_dir / "desktop" / "win" / "win_main.c"
+    inc_flags = [
+        "-I" + str(base_dir / "desktop" / "win" / "win_inc"),
+        "-I" + str(base_dir / "core"),
+        "-I" + str(base_dir / "core" / "third_party"),
+        "-I" + str(base_dir / "desktop" / "ui"),
+        "-I" + str(base_dir / "desktop" / "win"),
+    ]
+    idata_script = scripts_dir / "gen_win_idata.py"
 
     with tempfile.TemporaryDirectory(prefix="vga_winbuild_") as td:
         td_p = pathlib.Path(td)
@@ -715,7 +720,7 @@ def main():
             "gcc", "-O2", "-msse2", "-mfpmath=sse",
             "-mabi=ms", "-fno-shrink-wrap", "-ffreestanding", "-fPIE",
             "-fno-stack-protector", "-mno-red-zone", "-fno-asynchronous-unwind-tables",
-            "-Wall", "-Wextra", "-Wno-unused-function", "-Wno-unused-parameter",
+            "-Wall", "-Wextra", "-Wno-unused-parameter",
             "-Wframe-larger-than=2048", "-Werror=frame-larger-than=2048",
             "-nostdinc",
             *inc_flags,

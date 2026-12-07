@@ -81,16 +81,20 @@ static int vga_clone_audio_data(const VgaAudioData *src, VgaAudioData *dst) {
         dst->x12 = (double *)malloc((size_t)src->n12 * sizeof(double));
         if (!dst->x12) { vga_free_audio_data(dst); return 0; }
         memcpy(dst->x12, src->x12, (size_t)src->n12 * sizeof(double));
+    } else {
+        dst->n12 = 0;
     }
     if (src->x10 && src->n10 > 0) {
         dst->x10 = (double *)malloc((size_t)src->n10 * sizeof(double));
         if (!dst->x10) { vga_free_audio_data(dst); return 0; }
         memcpy(dst->x10, src->x10, (size_t)src->n10 * sizeof(double));
+    } else {
+        dst->n10 = 0;
     }
     return 1;
 }
 
-/* Generates undo-gain raw PCM16 + peak-normalized (0.90) boosted PCM16 buffers (44.1 kHz). */
+/* Generates undo-gain raw PCM16 + peak-normalized (0.90, max +20 dB) boosted PCM16 buffers (44.1 kHz). */
 static int vga_build_playable_pcm16_pair(
     const VgaAudioData *audio, int max_sec,
     int16_t **out_raw, int16_t **out_boost, int *out_n
@@ -101,10 +105,14 @@ static int vga_build_playable_pcm16_pair(
     if (!audio || !audio->x44 || audio->n44 <= 0 || !out_raw || !out_boost || !out_n) return 0;
 
     int n = audio->n44;
-    if (max_sec > 0 && n > 44100 * max_sec) n = 44100 * max_sec;
+    if (max_sec > 0) {
+        int64_t lim = (int64_t)44100 * (int64_t)max_sec;
+        if ((int64_t)n > lim) n = (int)lim;
+    }
 
     double undo_scale = pow(10.0, -audio->gain_applied_db / 20.0);
     if (!isfinite(undo_scale) || undo_scale <= 0.0) undo_scale = 1.0;
+    if (undo_scale > 100.0) undo_scale = 100.0;
 
     int16_t *raw = (int16_t *)malloc((size_t)n * sizeof(int16_t));
     int16_t *bst = (int16_t *)malloc((size_t)n * sizeof(int16_t));
@@ -120,6 +128,7 @@ static int vga_build_playable_pcm16_pair(
         if (av > peak) peak = av;
     }
     double boost_gain = 0.90 / peak;
+    if (boost_gain > 10.0) boost_gain = 10.0;
     for (int i = 0; i < n; ++i) {
         double vr = vga_clamp(audio->x44[i] * undo_scale, -1.0, 1.0);
         double vb = vga_clamp(audio->x44[i] * boost_gain, -1.0, 1.0);
@@ -136,6 +145,7 @@ static int vga_build_playable_pcm16_pair(
 static inline void vga_fmt_mm_ss_tenths(double sec, char *out, size_t cap) {
     if (!out || cap == 0) return;
     if (sec < 0.0 || !isfinite(sec)) sec = 0.0;
+    if (sec > 359999.9) sec = 359999.9;
     long tenths = (long)(sec * 10.0 + 0.5);
     if (tenths < 0L) tenths = 0L;
     long mins = tenths / 600L;
@@ -146,6 +156,7 @@ static inline void vga_fmt_mm_ss_tenths(double sec, char *out, size_t cap) {
 static inline void vga_fmt_mm2_ss_tenths(double sec, char *out, size_t cap) {
     if (!out || cap == 0) return;
     if (sec < 0.0 || !isfinite(sec)) sec = 0.0;
+    if (sec > 359999.9) sec = 359999.9;
     long tenths = (long)(sec * 10.0 + 0.5);
     if (tenths < 0L) tenths = 0L;
     long mins = tenths / 600L;

@@ -1,11 +1,35 @@
 #ifndef VGA_DSP_H
 #define VGA_DSP_H
 
+#include <stdint.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <math.h>
 #include "vga_decoders.h"
+
+/* Shared Psychoacoustic Pitch & Live Target Constants */
+#define VGA_PITCH_BAND_MALE_LO     85.0
+#define VGA_PITCH_BAND_MALE_HI    150.0
+#define VGA_PITCH_BAND_NEUTRAL_LO 150.0
+#define VGA_PITCH_BAND_NEUTRAL_HI 175.0
+#define VGA_PITCH_BAND_FEMALE_LO  175.0
+#define VGA_PITCH_BAND_FEMALE_HI  260.0
+
+#define VGA_LIVE_TARGET_FEMALE_LO 175.0
+#define VGA_LIVE_TARGET_FEMALE_HI 255.0
+#define VGA_LIVE_TARGET_MALE_LO    85.0
+#define VGA_LIVE_TARGET_MALE_HI   145.0
+#define VGA_LIVE_TARGET_NB_LO     145.0
+#define VGA_LIVE_TARGET_NB_HI     180.0
+
+#define VGA_GATE_QUIET            0.70
+#define VGA_GATE_NORMAL           1.00
+#define VGA_GATE_NOISY            1.45
 
 typedef struct { double re, im; } vga_cplx;
 
-static inline vga_cplx vga_cadd(vga_cplx a, vga_cplx b) { return (vga_cplx){a.re + b.re, a.im + b.im}; }
 static inline vga_cplx vga_csub(vga_cplx a, vga_cplx b) { return (vga_cplx){a.re - b.re, a.im - b.im}; }
 static inline vga_cplx vga_cmul(vga_cplx a, vga_cplx b) {
     return (vga_cplx){a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re};
@@ -220,11 +244,6 @@ static inline double vga_goertzel_power_prewin(const double *seg_w, int win_len,
     return (p > 0.0 && isfinite(p)) ? p : 0.0;
 }
 
-static double vga_dft_mag_prewin(const double *seg_w, double inv_half_wsum, int win_len, int sr, double freq) {
-    double p = vga_goertzel_power_prewin(seg_w, win_len, sr, freq);
-    return (p > 0.0) ? (sqrt(p) * inv_half_wsum) : 0.0;
-}
-
 static double vga_local_harmonic_peak_prewin(const double *seg_w, double inv_half_wsum, int win_len, int sr, double f_center) {
     double best_p = 0.0;
     for (int k = -4; k <= 4; ++k) {
@@ -234,26 +253,10 @@ static double vga_local_harmonic_peak_prewin(const double *seg_w, double inv_hal
     return (best_p > 0.0) ? (sqrt(best_p) * inv_half_wsum) : 0.0;
 }
 
-static double vga_local_harmonic_peak(const double *seg, const double *hann, int win_len, int sr, double f_center) {
-    double *seg_w = (double *)malloc((size_t)win_len * sizeof(double));
-    if (!seg_w) return 0.0;
-    double w_sum = 0.0;
-    for (int n = 0; n < win_len; ++n) {
-        double w = hann[n];
-        w_sum += w;
-        seg_w[n] = seg[n] * w;
-    }
-    double res = (w_sum > 1e-12)
-        ? vga_local_harmonic_peak_prewin(seg_w, 1.0 / (w_sum * 0.5), win_len, sr, f_center)
-        : 0.0;
-    free(seg_w);
-    return res;
-}
-
 static void vga_dft_harmonics_batch(
     const double *x, int n_samples, int sr, const int *frame_starts,
     const double *f0s, int n_frames, int win_len, const double *f3_hints,
-    double *out_h05, double *out_h1, double *out_h2, double *out_h3, double *out_a3
+    double *out_h05, double *out_h1, double *out_h2, double *out_a3
 ) {
     double *hann = (double *)malloc((size_t)win_len * sizeof(double));
     double *seg_w = (double *)malloc((size_t)win_len * sizeof(double));
@@ -268,24 +271,28 @@ static void vga_dft_harmonics_batch(
         int s = frame_starts[i];
         double f0 = f0s[i];
         if (s < 0 || s + win_len > n_samples || f0 <= 30.0 || inv_half_wsum <= 0.0) {
-            out_h05[i] = out_h1[i] = out_h2[i] = out_h3[i] = out_a3[i] = 0.0;
+            if (out_h05) out_h05[i] = 0.0;
+            if (out_h1)  out_h1[i]  = 0.0;
+            if (out_h2)  out_h2[i]  = 0.0;
+            if (out_a3)  out_a3[i]  = 0.0;
             continue;
         }
         const double *seg = x + s;
         for (int n = 0; n < win_len; ++n) seg_w[n] = seg[n] * hann[n];
-        out_h05[i] = vga_local_harmonic_peak_prewin(seg_w, inv_half_wsum, win_len, sr, 0.5 * f0);
-        out_h1[i] = vga_local_harmonic_peak_prewin(seg_w, inv_half_wsum, win_len, sr, f0);
-        out_h2[i] = vga_local_harmonic_peak_prewin(seg_w, inv_half_wsum, win_len, sr, 2.0 * f0);
-        out_h3[i] = vga_local_harmonic_peak_prewin(seg_w, inv_half_wsum, win_len, sr, 3.0 * f0);
+        if (out_h05) out_h05[i] = vga_local_harmonic_peak_prewin(seg_w, inv_half_wsum, win_len, sr, 0.5 * f0);
+        if (out_h1)  out_h1[i]  = vga_local_harmonic_peak_prewin(seg_w, inv_half_wsum, win_len, sr, f0);
+        if (out_h2)  out_h2[i]  = vga_local_harmonic_peak_prewin(seg_w, inv_half_wsum, win_len, sr, 2.0 * f0);
 
-        double f3_c = f3_hints ? f3_hints[i] : 2750.0;
-        if (f3_c < 1800.0 || f3_c > 3600.0) f3_c = 2750.0;
-        double best_a3_p = 0.0;
-        for (double f = f3_c - 240.0; f <= f3_c + 240.0; f += 30.0) {
-            double p = vga_goertzel_power_prewin(seg_w, win_len, sr, f);
-            if (p > best_a3_p) best_a3_p = p;
+        if (out_a3) {
+            double f3_c = f3_hints ? f3_hints[i] : 2750.0;
+            if (f3_c < 1800.0 || f3_c > 3600.0) f3_c = 2750.0;
+            double best_a3_p = 0.0;
+            for (double f = f3_c - 240.0; f <= f3_c + 240.0; f += 30.0) {
+                double p = vga_goertzel_power_prewin(seg_w, win_len, sr, f);
+                if (p > best_a3_p) best_a3_p = p;
+            }
+            out_a3[i] = (best_a3_p > 0.0) ? (sqrt(best_a3_p) * inv_half_wsum) : 0.0;
         }
-        out_a3[i] = (best_a3_p > 0.0) ? (sqrt(best_a3_p) * inv_half_wsum) : 0.0;
     }
     free(hann);
     free(seg_w);
@@ -543,13 +550,6 @@ static void vga_assign_band_formants_ex(
     *out_f1 = f1; *out_f2 = f2; *out_f3 = f3; *out_f4 = f4;
 }
 
-static void vga_assign_band_formants(
-    const double *p10, int n10, const double *p12, int n12, double f0_hint,
-    double *out_f1, double *out_f2, double *out_f3, double *out_f4
-) {
-    vga_assign_band_formants_ex(NULL, 0, 0, p10, n10, p12, n12, f0_hint, out_f1, out_f2, out_f3, out_f4);
-}
-
 static double vga_h1_h2_formant_corr_db(double f0, double f1, double f2) {
     if (f0 <= 50.0 || f1 <= 150.0) return 0.0;
     double corr = 0.0;
@@ -747,6 +747,7 @@ static void vga_compute_calibrated_scores(
     double f2_p75, int has_h1_h2, double h1_h2_med,
     int sib_count, double sib_cog_med, VgaCalibratedScores *out
 ) {
+    if (!out) return;
     memset(out, 0, sizeof(*out));
     double snr_factor = vga_clamp((snr_db - 4.0) / 14.0, 0.45, 1.0);
     double sample_factor = vga_clamp((double)modal_count / 40.0, 0.45, 1.0);
@@ -1155,7 +1156,7 @@ static int vga_spectral_denoise_f64(double *buf, int n, int sr, double *out_snr_
     return 1;
 }
 
-static int vga_denoise_live_pcm_f32(float *pcm, int n, int sr) {
+static inline int vga_denoise_live_pcm_f32(float *pcm, int n, int sr) {
     if (!pcm || n < 2048 || sr < 8000) return 0;
     double *d = (double *)malloc((size_t)n * sizeof(double));
     if (!d) return 0;
@@ -1345,12 +1346,10 @@ static int vga_analyze_audio(
     double *h05 = (double *)calloc((size_t)n_voiced, sizeof(double));
     double *h1 = (double *)calloc((size_t)n_voiced, sizeof(double));
     double *h2 = (double *)calloc((size_t)n_voiced, sizeof(double));
-    double *h3 = (double *)calloc((size_t)n_voiced, sizeof(double));
-    double *a3 = (double *)calloc((size_t)n_voiced, sizeof(double));
-    if (!v_idx40 || !v_starts || !v_f0s || !h05 || !h1 || !h2 || !h3 || !a3) {
+    if (!v_idx40 || !v_starts || !v_f0s || !h05 || !h1 || !h2) {
         free(x16_w); free(x12_w); free(x10_w);
         free(v_idx40); free(v_starts); free(v_f0s);
-        free(h05); free(h1); free(h2); free(h3); free(a3);
+        free(h05); free(h1); free(h2);
         free(f0_raw); free(ap_raw); free(hnr_raw); free(rms_raw); free(zcr_raw);
         free(f0_corr); free(voiced_idx); free(is_voiced); free(is_modal);
         if (err_buf && err_cap > 0) snprintf(err_buf, (size_t)err_cap, "Out of memory during harmonic analysis.");
@@ -1366,25 +1365,32 @@ static int vga_analyze_audio(
             n_v40++;
         }
     }
-    vga_dft_harmonics_batch(x16_w, a->n16, sr16, v_starts, v_f0s, n_v40, 640, NULL, h05, h1, h2, h3, a3);
+    vga_dft_harmonics_batch(x16_w, a->n16, sr16, v_starts, v_f0s, n_v40, 640, NULL, h05, h1, h2, NULL);
 
     int octave_fixes = 0;
     double *hann640 = NULL;
+    double hann_inv_hw = 0.0;
     for (int k = 0; k < n_v40; ++k) {
         int idx = v_idx40[k];
         if (h1[k] > 1e-9 && f0_corr[idx] > 156.0 && (h05[k] / h1[k]) > 0.45) {
             /* Also require odd subharmonic multiple (1.5 * f0 = 3 * f0_true) to rule out 100 Hz hum */
             if (!hann640) {
-                hann640 = (double *)malloc(640 * sizeof(double));
+                hann640 = (double *)malloc(1280 * sizeof(double));
                 if (hann640) {
+                    double ws = 0.0;
                     for (int n = 0; n < 640; ++n) {
                         hann640[n] = 0.5 * (1.0 - cos(2.0 * M_PI * (double)n / 639.0));
+                        ws += hann640[n];
                     }
+                    hann_inv_hw = (ws > 1e-12) ? (1.0 / (ws * 0.5)) : 0.0;
                 }
             }
             double h15 = 0.0;
-            if (hann640 && v_starts[k] + 640 <= a->n16) {
-                h15 = vga_local_harmonic_peak(x16_w + v_starts[k], hann640, 640, sr16, 1.5 * f0_corr[idx]);
+            if (hann640 && hann_inv_hw > 0.0 && v_starts[k] + 640 <= a->n16) {
+                double *seg_w = hann640 + 640;
+                const double *seg = x16_w + v_starts[k];
+                for (int n = 0; n < 640; ++n) seg_w[n] = seg[n] * hann640[n];
+                h15 = vga_local_harmonic_peak_prewin(seg_w, hann_inv_hw, 640, sr16, 1.5 * f0_corr[idx]);
             }
             if (!hann640 || (h15 / h1[k]) > 0.25) {
                 f0_corr[idx] *= 0.5;
@@ -1414,7 +1420,7 @@ static int vga_analyze_audio(
 
     if (octave_fixes > 0) {
         for (int k = 0; k < n_v40; ++k) v_f0s[k] = f0_corr[v_idx40[k]];
-        vga_dft_harmonics_batch(x16_w, a->n16, sr16, v_starts, v_f0s, n_v40, 640, NULL, h05, h1, h2, h3, a3);
+        vga_dft_harmonics_batch(x16_w, a->n16, sr16, v_starts, v_f0s, n_v40, 640, NULL, NULL, h1, h2, NULL);
     }
 
     /* Vocal Fry Separation */
@@ -1424,7 +1430,7 @@ static int vga_analyze_audio(
         free(x16_w); free(x12_w); free(x10_w);
         free(tmp_v); free(modal_idx);
         free(v_idx40); free(v_starts); free(v_f0s);
-        free(h05); free(h1); free(h2); free(h3); free(a3);
+        free(h05); free(h1); free(h2);
         free(f0_raw); free(ap_raw); free(hnr_raw); free(rms_raw); free(zcr_raw);
         free(f0_corr); free(voiced_idx); free(is_voiced); free(is_modal);
         if (err_buf && err_cap > 0) snprintf(err_buf, (size_t)err_cap, "Out of memory during vocal fry separation.");
@@ -1519,7 +1525,7 @@ static int vga_analyze_audio(
         free(x16_w); free(x12_w); free(x10_w);
         free(modal_idx);
         free(v_idx40); free(v_starts); free(v_f0s);
-        free(h05); free(h1); free(h2); free(h3); free(a3);
+        free(h05); free(h1); free(h2);
         free(f0_raw); free(ap_raw); free(hnr_raw); free(rms_raw); free(zcr_raw);
         free(f0_corr); free(voiced_idx); free(is_voiced); free(is_modal);
         if (err_buf && err_cap > 0) snprintf(err_buf, (size_t)err_cap, "Out of memory storing modal pitch.");
@@ -1809,12 +1815,8 @@ static int vga_analyze_audio(
         int *cl_st = (int *)malloc((size_t)n_clean * sizeof(int));
         double *cl_f0 = (double *)malloc((size_t)n_clean * sizeof(double));
         double *cl_f3 = (double *)malloc((size_t)n_clean * sizeof(double));
-        double *ch05 = (double *)calloc((size_t)n_clean, sizeof(double));
-        double *ch1 = (double *)calloc((size_t)n_clean, sizeof(double));
-        double *ch2 = (double *)calloc((size_t)n_clean, sizeof(double));
-        double *ch3 = (double *)calloc((size_t)n_clean, sizeof(double));
         double *ca3 = (double *)calloc((size_t)n_clean, sizeof(double));
-        if (h1h2 && h1a3 && cl_st && cl_f0 && cl_f3 && ch05 && ch1 && ch2 && ch3 && ca3) {
+        if (h1h2 && h1a3 && cl_st && cl_f0 && cl_f3 && ca3) {
             for (int p = 0; p < n_clean; ++p) {
                 int k = clean_pos[p];
                 int fidx = v_idx40[k];
@@ -1823,7 +1825,7 @@ static int vga_analyze_audio(
                 double f3h = (ff_f3 && ff_f3[fidx] > 0.0) ? ff_f3[fidx] : (f3_med_raw > 0.0 ? f3_med_raw : 2750.0);
                 cl_f3[p] = f3h;
             }
-            vga_dft_harmonics_batch(x16_w, a->n16, sr16, cl_st, cl_f0, n_clean, 640, cl_f3, ch05, ch1, ch2, ch3, ca3);
+            vga_dft_harmonics_batch(x16_w, a->n16, sr16, cl_st, cl_f0, n_clean, 640, cl_f3, NULL, NULL, NULL, ca3);
             int nh12 = 0, nha3 = 0;
             double h12_sum = 0.0;
             for (int p = 0; p < n_clean; ++p) {
@@ -1837,8 +1839,8 @@ static int vga_analyze_audio(
                     h1h2[nh12++] = d;
                     h12_sum += d;
                 }
-                if (ch1[p] > 1e-9 && ca3[p] > 1e-9) {
-                    h1a3[nha3++] = 20.0 * log10(ch1[p] / ca3[p]);
+                if (h1[k] > 1e-9 && ca3[p] > 1e-9) {
+                    h1a3[nha3++] = 20.0 * log10(h1[k] / ca3[p]);
                 }
             }
             if (nh12 > 0) {
@@ -1852,8 +1854,7 @@ static int vga_analyze_audio(
                 out->h1_a3_median_db = round(vga_median_copy(h1a3, nha3) * 100.0) / 100.0;
             }
         }
-        free(h1h2); free(h1a3); free(cl_st); free(cl_f0); free(cl_f3);
-        free(ch05); free(ch1); free(ch2); free(ch3); free(ca3);
+        free(h1h2); free(h1a3); free(cl_st); free(cl_f0); free(cl_f3); free(ca3);
     }
 
     double *hnr_modal = (double *)malloc((size_t)n_modal * sizeof(double));
@@ -2189,7 +2190,7 @@ static int vga_analyze_audio(
     free(f0_raw); free(ap_raw); free(hnr_raw); free(rms_raw); free(zcr_raw);
     free(f0_corr); free(voiced_idx); free(is_voiced); free(is_modal);
     free(v_idx40); free(v_starts); free(v_f0s);
-    free(h05); free(h1); free(h2); free(h3); free(a3);
+    free(h05); free(h1); free(h2);
     free(modal_idx); free(clean_pos);
     free(ff_f1); free(ff_f2); free(ff_f3); free(ff_f4);
     return 1;
@@ -2215,6 +2216,7 @@ typedef struct {
 static void vga_eval_live_buffer(
     const float *pcm, int total_samples, int sr, double noise_gate_mult, VgaLiveSnapshot *out
 ) {
+    if (!out) return;
     memset(out, 0, sizeof(*out));
     out->cur_f0 = -1.0;
     out->f0_median = -1.0;
@@ -2461,7 +2463,7 @@ static void vga_eval_live_buffer(
             int val[32];
             double clean_f0s[32];
             double f1a[32], f2a[32], f3a[32], f4a[32], vtla[32];
-            double h05[32], h1[32], h2[32], h3[32], a3[32], hhd[32];
+            double h1[32], h2[32], hhd[32];
             double p_f1[32], p_f2[32];
             double sort_tmp[32];
             VgaCalibratedScores sc_all;
@@ -2509,7 +2511,7 @@ static void vga_eval_live_buffer(
         int has_hh = 0;
         double hh_med = 0.0;
         if (n_cl > 0) {
-            vga_dft_harmonics_batch(x, win_n, 16000, lw->clean_s, lw->clean_f0s, n_cl, 640, NULL, lw->h05, lw->h1, lw->h2, lw->h3, lw->a3);
+            vga_dft_harmonics_batch(x, win_n, 16000, lw->clean_s, lw->clean_f0s, n_cl, 640, NULL, NULL, lw->h1, lw->h2, NULL);
             int lpc_ord = (sr < 12000) ? 12 : ((pre_med >= 215.0) ? 14 : 16);
             int lpc_stride = lpc_ord + 1;
             double *coeffs = (double *)malloc((size_t)n_cl * (size_t)lpc_stride * sizeof(double));
@@ -2628,6 +2630,142 @@ static void vga_eval_live_buffer(
     free(lv_flag);
     free(vf0); free(vidx);
     free(x); free(f0); free(ap); free(hnr); free(rms); free(zcr);
+}
+
+/* Incremental live voiced-duration counter on int16 slices (shares core live noise-floor & hum guards). */
+static inline double vga_count_voiced_sec_i16(
+    const int16_t *raw_pcm, int n_samples, int sr, double ref_peak, double noise_gate_mult
+) {
+    if (!raw_pcm || n_samples <= 0 || sr < 4000 || sr > 384000) return 0.0;
+    float *flt = (float *)malloc((size_t)n_samples * sizeof(float));
+    if (!flt) return 0.0;
+
+    double mean = 0.0;
+    for (int i = 0; i < n_samples; ++i) mean += (double)raw_pcm[i] / 32768.0;
+    mean /= (double)n_samples;
+    double ref_pk = (isfinite(ref_peak) && ref_peak > 1e-6) ? ref_peak : 0.0;
+    double max_abs = (ref_pk > 1e-6) ? ref_pk : 1e-6;
+    for (int i = 0; i < n_samples; ++i) {
+        double v = (double)raw_pcm[i] / 32768.0 - mean;
+        flt[i] = (float)v;
+        double av = fabs(v);
+        if (av > max_abs) max_abs = av;
+    }
+    if (max_abs < 0.0025) {
+        free(flt);
+        return 0.0;
+    }
+
+    int win_n = 0;
+    double *x = vga_resample_sinc(flt, n_samples, sr, 16000, &win_n);
+    free(flt);
+    if (!x || win_n < 581) {
+        free(x);
+        return 0.0;
+    }
+
+    vga_butterworth_hp70_f64(x, win_n, 16000);
+    double filt_max = 0.0;
+    for (int i = 0; i < win_n; ++i) {
+        double av = fabs(x[i]);
+        if (av > filt_max) filt_max = av;
+    }
+    if ((filt_max < 0.0025 && ref_pk < 0.0025) || filt_max < 1e-9) {
+        free(x);
+        return 0.0;
+    }
+
+    double norm_ref = filt_max;
+    int *vhist = (int *)calloc(256, sizeof(int));
+    if (vhist) {
+        for (int i = 0; i < win_n; ++i) {
+            int b = (int)((fabs(x[i]) / filt_max) * 255.0);
+            if (b < 0) b = 0;
+            if (b > 255) b = 255;
+            vhist[b]++;
+        }
+        int tgt_c = (int)(0.995 * (double)win_n);
+        int cum = 0, pbin = 255;
+        for (int b = 0; b < 256; ++b) {
+            cum += vhist[b];
+            if (cum >= tgt_c) { pbin = b; break; }
+        }
+        free(vhist);
+        double p995 = filt_max * ((double)(pbin + 1) / 256.0);
+        norm_ref = fmax(p995, 0.30 * filt_max);
+    }
+    if (ref_pk > 0.0 && norm_ref < 0.35 * ref_pk) norm_ref = 0.35 * ref_pk;
+    if (norm_ref < 0.0025) { free(x); return 0.0; }
+    double sc = 0.85 / norm_ref;
+    if (sc > 25.0) sc = 25.0;
+    for (int i = 0; i < win_n; ++i) x[i] = vga_soft_limit_095(x[i] * sc);
+
+    int hop = 320, w = 320, tau_min = 36, tau_max = 260;
+    int nf = (win_n - w - tau_max) / hop;
+    if (nf <= 0) { free(x); return 0.0; }
+
+    double *f0 = (double *)malloc((size_t)nf * sizeof(double));
+    double *ap = (double *)malloc((size_t)nf * sizeof(double));
+    double *hnr = (double *)malloc((size_t)nf * sizeof(double));
+    double *rms = (double *)malloc((size_t)nf * sizeof(double));
+    double *zcr = (double *)malloc((size_t)nf * sizeof(double));
+    uint8_t *lv_flag = (uint8_t *)calloc((size_t)nf, 1);
+    int nv = 0;
+    if (f0 && ap && hnr && rms && zcr && lv_flag) {
+        vga_yin_pitch_track(x, win_n, 16000, hop, w, tau_min, tau_max, f0, ap, hnr, rms, zcr, nf);
+        double live_p95 = 0.1, noise_rms = 0.0;
+        double *rs = (double *)malloc((size_t)nf * sizeof(double));
+        double *uv = (double *)malloc((size_t)nf * sizeof(double));
+        if (rs) {
+            memcpy(rs, rms, (size_t)nf * sizeof(double));
+            qsort(rs, (size_t)nf, sizeof(double), vga_cmp_double_asc);
+            live_p95 = vga_percentile_sorted(rs, nf, 0.95);
+            noise_rms = vga_percentile_sorted(rs, nf, 0.10);
+            free(rs);
+        }
+        int n_uv = 0;
+        if (uv) {
+            for (int i = 0; i < nf; ++i) {
+                if (ap[i] >= 0.25 || hnr[i] < 4.0 || f0[i] <= 0.0) uv[n_uv++] = rms[i];
+            }
+            if (n_uv >= 5) {
+                qsort(uv, (size_t)n_uv, sizeof(double), vga_cmp_double_asc);
+                double p20_uv = vga_percentile_sorted(uv, n_uv, 0.20);
+                if (p20_uv > noise_rms) noise_rms = p20_uv;
+            }
+            free(uv);
+        }
+        double max_noise_cap = (n_uv > (int)(0.80 * (double)nf)) ? (0.65 * live_p95) : (0.18 * live_p95);
+        if (noise_rms > max_noise_cap) noise_rms = max_noise_cap;
+
+        double gm = vga_clamp((noise_gate_mult > 0.1) ? noise_gate_mult : 1.0, VGA_GATE_QUIET, VGA_GATE_NOISY);
+        double ng_clip = (gm < 1.3) ? gm : 1.3;
+        double eth = fmax(0.015 * gm, 0.08 * live_p95 * ng_clip);
+        double eth_n = 1.85 * noise_rms * gm;
+        if (eth_n > eth) eth = eth_n;
+        for (int i = 0; i < nf; ++i) {
+            if (rms[i] >= eth && zcr[i] < 0.35 && ap[i] < 0.18 && hnr[i] >= 2.0 && f0[i] > 65.0) {
+                if (f0[i] < 140.0 && i * hop + w <= win_n &&
+                    vga_frame_diff_ratio_f64(x, i * hop, w) < 0.060) {
+                    continue;
+                }
+                lv_flag[i] = 1;
+            }
+        }
+        if (nf >= 3) {
+            for (int i = 0; i < nf; ++i) {
+                if (!lv_flag[i]) continue;
+                int left_on = (i > 0 && lv_flag[i - 1]);
+                int right_on = (i + 1 < nf && lv_flag[i + 1]);
+                if (!left_on && !right_on) lv_flag[i] = 0;
+            }
+        }
+        for (int i = 0; i < nf; ++i) {
+            if (lv_flag[i]) nv++;
+        }
+    }
+    free(x); free(f0); free(ap); free(hnr); free(rms); free(zcr); free(lv_flag);
+    return (double)nv * 0.020;
 }
 
 #endif

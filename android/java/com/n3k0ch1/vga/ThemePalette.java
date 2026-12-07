@@ -16,7 +16,6 @@ import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.util.DisplayMetrics;
 
 public final class ThemePalette {
     public final boolean dark;
@@ -36,9 +35,7 @@ public final class ThemePalette {
     public final int chartBg;
     public final int grid;
     public final int primaryBg;
-    public final int primaryHov;
     public final int secBg;
-    public final int secHov;
     public final int tabAct;
     public final int text;
     public final int muted;
@@ -96,9 +93,7 @@ public final class ThemePalette {
             chartBg      = Color.rgb(16, 19, 29);
             grid         = Color.rgb(45, 53, 74);
             primaryBg    = Color.rgb(99, 102, 241);
-            primaryHov   = Color.rgb(129, 140, 248);
             secBg        = Color.rgb(38, 44, 62);
-            secHov       = Color.rgb(54, 61, 84);
             tabAct       = Color.rgb(42, 49, 70);
             text         = Color.rgb(242, 245, 252);
             muted        = Color.rgb(162, 172, 196);
@@ -133,9 +128,7 @@ public final class ThemePalette {
             chartBg      = Color.rgb(249, 251, 255);
             grid         = Color.rgb(216, 223, 238);
             primaryBg    = Color.rgb(79, 70, 229);
-            primaryHov   = Color.rgb(99, 102, 241);
             secBg        = Color.rgb(236, 240, 249);
-            secHov       = Color.rgb(221, 227, 242);
             tabAct       = Color.rgb(234, 237, 252);
             text         = Color.rgb(20, 26, 43);
             muted        = Color.rgb(84, 95, 118);
@@ -169,7 +162,7 @@ public final class ThemePalette {
     }
 
     public float sp(float baseSp) {
-        return baseSp;
+        return baseSp * fontScale;
     }
 
     public float pxSp(float baseSp) {
@@ -221,12 +214,6 @@ public final class ThemePalette {
         return d;
     }
 
-    public Drawable rippleStudioCard(int fill, int stroke, float strokeDp, float radiusDp) {
-        GradientDrawable base = studioCard(fill, stroke, strokeDp, radiusDp);
-        int rcol = dark ? Color.argb(46, 255, 255, 255) : Color.argb(32, 0, 0, 0);
-        return new RippleDrawable(ColorStateList.valueOf(rcol), base, base);
-    }
-
     public Drawable auroraWindowBg() {
         return new Drawable() {
             private final Paint baseP = new Paint();
@@ -262,6 +249,7 @@ public final class ThemePalette {
 
             @Override public void setAlpha(int alpha) {}
             @Override public void setColorFilter(ColorFilter cf) {}
+            @SuppressWarnings("deprecation")
             @Override public int getOpacity() { return PixelFormat.OPAQUE; }
         };
     }
@@ -363,6 +351,7 @@ public final class ThemePalette {
 
             @Override public void setAlpha(int alpha) {}
             @Override public void setColorFilter(ColorFilter cf) {}
+            @SuppressWarnings("deprecation")
             @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
         };
     }

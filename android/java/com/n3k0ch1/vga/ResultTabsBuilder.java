@@ -420,7 +420,7 @@ final class ResultTabsBuilder {
             : ("nonbinary".equals(act.identity) ? UiStrings.identityNonbinaryShort(act.lang) : ""));
         String ctaLabel = formatCoachingCtaLabel(ui[NativeBridge.U_OPEN_COACHING], goalShort);
         ctaRow.addView(makeButton(act, pal, ctaLabel, VgaIcons.ICON_COACH,
-            pal.primaryBg, pal.primaryHov, Color.WHITE, 0, 10f, false, new View.OnClickListener() {
+            pal.primaryBg, Color.WHITE, 0, 10f, false, new View.OnClickListener() {
                 @Override public void onClick(View v) { act.selectTab(1); }
             }));
         coachCta.addView(ctaRow);
@@ -611,7 +611,7 @@ final class ResultTabsBuilder {
             int bg = sel ? (i == 0 ? pal.femaleBg : (i == 1 ? pal.maleBg : pal.purpleBg)) : pal.secBg;
             int fg = sel ? (i == 0 ? pal.female : (i == 1 ? pal.male : pal.purpleTxt)) : pal.text;
             int br = sel ? fg : pal.cardBorder;
-            View b = makeButton(act, pal, ui[idKeys[i]], 0, bg, pal.secHov, fg, br, 10f, true, new View.OnClickListener() {
+            View b = makeButton(act, pal, ui[idKeys[i]], 0, bg, fg, br, 10f, true, new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     act.identity = iv;
                     act.identityConfirmed = true;
@@ -652,7 +652,7 @@ final class ResultTabsBuilder {
             }
             goalRow.addView(makeButton(act, pal,
                 ui[NativeBridge.U_HIDE_TIPS],
-                0, pal.pillBg, pal.secHov, pal.text, pal.cardBorder, 14f, false,
+                0, pal.pillBg, pal.text, pal.cardBorder, 14f, false,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         act.identity = "";
@@ -799,7 +799,7 @@ final class ResultTabsBuilder {
         addVSpace(act, pal, c, 10);
 
         c.addView(makeButton(act, pal, ui[NativeBridge.U_PRACTICE_LIVE], VgaIcons.ICON_MIC,
-            pal.primaryBg, pal.primaryHov, Color.WHITE, 0, 10f, false, new View.OnClickListener() {
+            pal.primaryBg, Color.WHITE, 0, 10f, false, new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     act.activeLiveDrill = item;
                     act.promptIdx = Math.max(0, Math.min(3, item.suggestedPromptIdx));
@@ -951,16 +951,9 @@ final class ResultTabsBuilder {
                 final String[] uiSnap = (act.ui != null) ? Arrays.copyOf(act.ui, act.ui.length) : null;
                 new Thread(new Runnable() {
                     @Override public void run() {
-                        String genMd = null;
-                        if (takeIdSnap > 0) {
-                            genMd = NativeBridge.nativeFormatTakeMarkdown(takeIdSnap, langSnap, explSnap, idSnap, dateSnap);
-                        } else if (isLatest) {
-                            genMd = NativeBridge.nativeFormatMarkdown(langSnap, explSnap, idSnap, dateSnap);
-                        }
-                        if (genMd == null || genMd.isEmpty()) {
-                            genMd = ExportController.formatFallbackMarkdown(resSnap, uiSnap, dateSnap);
-                        }
-                        final String md = genMd;
+                        final String md = ExportController.buildMarkdownReport(
+                            takeIdSnap, isLatest, langSnap, explSnap, idSnap, dateSnap, resSnap, uiSnap
+                        );
                         if (md == null || md.isEmpty()) return;
                         act.runOnUiThread(new Runnable() {
                             @Override public void run() {

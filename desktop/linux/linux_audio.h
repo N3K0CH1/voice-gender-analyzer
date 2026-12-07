@@ -111,39 +111,48 @@ static void init_linux_audio_libs(void) {
 }
 
 typedef struct { const char *name; uint32_t index; const char *description; } PaDevInfoHead;
+typedef struct {
+    int in_count;
+    int out_count;
+    char in_ids[16][128];
+    char out_ids[16][128];
+    char in_names[16][64];
+    char out_names[16][64];
+} LinuxEnumScratch;
 
 static void pa_on_source(void *c, const void *info, int eol, void *ud) {
-    (void)c; (void)ud;
-    if (eol || !info || g_in_dev_count >= 16) return;
+    (void)c;
+    LinuxEnumScratch *es = (LinuxEnumScratch *)ud;
+    if (eol || !info || !es || es->in_count >= 16) return;
     const PaDevInfoHead *h = (const PaDevInfoHead *)info;
     if (!h->name || !h->name[0]) return;
     size_t nl = strlen(h->name);
     if (nl > 8 && strcmp(h->name + nl - 8, ".monitor") == 0) return;
-    snprintf(g_in_dev_ids[g_in_dev_count], 128, "%s", h->name);
-    snprintf(g_in_dev_names[g_in_dev_count], 64, "%.60s", (h->description && h->description[0]) ? h->description : h->name);
-    g_in_dev_count++;
+    snprintf(es->in_ids[es->in_count], 128, "%s", h->name);
+    snprintf(es->in_names[es->in_count], 64, "%.60s", (h->description && h->description[0]) ? h->description : h->name);
+    es->in_count++;
 }
 
 static void pa_on_sink(void *c, const void *info, int eol, void *ud) {
-    (void)c; (void)ud;
-    if (eol || !info || g_out_dev_count >= 16) return;
+    (void)c;
+    LinuxEnumScratch *es = (LinuxEnumScratch *)ud;
+    if (eol || !info || !es || es->out_count >= 16) return;
     const PaDevInfoHead *h = (const PaDevInfoHead *)info;
     if (!h->name || !h->name[0]) return;
-    snprintf(g_out_dev_ids[g_out_dev_count], 128, "%s", h->name);
-    snprintf(g_out_dev_names[g_out_dev_count], 64, "%.60s", (h->description && h->description[0]) ? h->description : h->name);
-    g_out_dev_count++;
+    snprintf(es->out_ids[es->out_count], 128, "%s", h->name);
+    snprintf(es->out_names[es->out_count], 64, "%.60s", (h->description && h->description[0]) ? h->description : h->name);
+    es->out_count++;
 }
 
 static void enumerate_linux_audio_devices(void) {
     init_linux_audio_libs();
+    LinuxEnumScratch *es = (LinuxEnumScratch *)calloc(1, sizeof(LinuxEnumScratch));
+    if (!es) return;
     int li = vga_lang_idx(g_lang);
-    g_in_dev_count = 1;
-    snprintf(g_in_dev_names[0], 64, "%s", vga_ui(li, U_SYS_DEF));
-    g_in_dev_ids[0][0] = '\0';
-
-    g_out_dev_count = 1;
-    snprintf(g_out_dev_names[0], 64, "%s", vga_ui(li, U_SYS_DEF));
-    g_out_dev_ids[0][0] = '\0';
+    es->in_count = 1;
+    snprintf(es->in_names[0], 64, "%s", vga_ui(li, U_SYS_DEF));
+    es->out_count = 1;
+    snprintf(es->out_names[0], 64, "%s", vga_ui(li, U_SYS_DEF));
 
     int pa_enumerated = 0;
     if (g_pa.ready) {
@@ -161,8 +170,8 @@ static void enumerate_linux_audio_devices(void) {
                 if (st == 5 || st == 6) break; /* FAILED / TERMINATED */
                 if (st == 4 /* READY */) {
                     if (phase == 0) {
-                        op1 = g_pa.pa_context_get_source_info_list(ctx, (void *)pa_on_source, NULL);
-                        op2 = g_pa.pa_context_get_sink_info_list(ctx, (void *)pa_on_sink, NULL);
+                        op1 = g_pa.pa_context_get_source_info_list(ctx, (void *)pa_on_source, es);
+                        op2 = g_pa.pa_context_get_sink_info_list(ctx, (void *)pa_on_sink, es);
                         phase = 1;
                     } else if (phase == 1) {
                         int d1 = (!op1 || g_pa.pa_operation_get_state(op1) != 0);
@@ -192,17 +201,17 @@ static void enumerate_linux_audio_devices(void) {
                      strncmp(name, "plughw:", 7) == 0 || strncmp(name, "pulse", 5) == 0 ||
                      strncmp(name, "pipewire", 8) == 0)) {
                     const char *lbl = desc ? desc : name;
-                    if ((!ioid || strcmp(ioid, "Input") == 0) && g_in_dev_count < 16) {
-                        snprintf(g_in_dev_ids[g_in_dev_count], 128, "%s", name);
-                        snprintf(g_in_dev_names[g_in_dev_count], 64, "%.60s", lbl);
-                        for (char *q = g_in_dev_names[g_in_dev_count]; *q; ++q) if (*q == '\n') *q = ' ';
-                        g_in_dev_count++;
+                    if ((!ioid || strcmp(ioid, "Input") == 0) && es->in_count < 16) {
+                        snprintf(es->in_ids[es->in_count], 128, "%s", name);
+                        snprintf(es->in_names[es->in_count], 64, "%.60s", lbl);
+                        for (char *q = es->in_names[es->in_count]; *q; ++q) if (*q == '\n') *q = ' ';
+                        es->in_count++;
                     }
-                    if ((!ioid || strcmp(ioid, "Output") == 0) && g_out_dev_count < 16) {
-                        snprintf(g_out_dev_ids[g_out_dev_count], 128, "%s", name);
-                        snprintf(g_out_dev_names[g_out_dev_count], 64, "%.60s", lbl);
-                        for (char *q = g_out_dev_names[g_out_dev_count]; *q; ++q) if (*q == '\n') *q = ' ';
-                        g_out_dev_count++;
+                    if ((!ioid || strcmp(ioid, "Output") == 0) && es->out_count < 16) {
+                        snprintf(es->out_ids[es->out_count], 128, "%s", name);
+                        snprintf(es->out_names[es->out_count], 64, "%.60s", lbl);
+                        for (char *q = es->out_names[es->out_count]; *q; ++q) if (*q == '\n') *q = ' ';
+                        es->out_count++;
                     }
                 }
                 free(name); free(desc); free(ioid);
@@ -210,8 +219,18 @@ static void enumerate_linux_audio_devices(void) {
             g_alsa.snd_device_name_free_hint(hints);
         }
     }
-    if (g_mic_dev_idx >= g_in_dev_count) g_mic_dev_idx = 0;
-    if (g_out_dev_idx >= g_out_dev_count) g_out_dev_idx = 0;
+
+    VGA_LOCK();
+    g_in_dev_count = es->in_count;
+    g_out_dev_count = es->out_count;
+    memcpy(g_in_dev_ids, es->in_ids, sizeof(g_in_dev_ids));
+    memcpy(g_out_dev_ids, es->out_ids, sizeof(g_out_dev_ids));
+    memcpy(g_in_dev_names, es->in_names, sizeof(g_in_dev_names));
+    memcpy(g_out_dev_names, es->out_names, sizeof(g_out_dev_names));
+    if (g_mic_dev_idx < 0 || g_mic_dev_idx >= g_in_dev_count) g_mic_dev_idx = 0;
+    if (g_out_dev_idx < 0 || g_out_dev_idx >= g_out_dev_count) g_out_dev_idx = 0;
+    VGA_UNLOCK();
+    free(es);
 }
 
 typedef struct { int fmt; uint32_t rate; uint8_t ch; } PaSampleSpec;
@@ -240,7 +259,6 @@ static void *playback_worker_thread(void *arg) {
         VGA_LOCK();
         g_play_anchor_ms = 0.0;
         g_playing = 0;
-        g_play_dur_s = 0.0;
         VGA_UNLOCK();
         free(pj);
         request_redraw();
@@ -360,7 +378,6 @@ static void *playback_worker_thread(void *arg) {
     if (natural_end || !played) g_play_pos_s = 0.0;
     g_play_anchor_ms = 0.0;
     g_playing = 0;
-    g_play_dur_s = 0.0;
     VGA_UNLOCK();
     free(chunk_buf);
     free(pj);
@@ -371,7 +388,6 @@ static void *playback_worker_thread(void *arg) {
 static void stop_audio_playback(void) {
     g_playing = 0;
     g_play_anchor_ms = 0.0;
-    g_play_dur_s = 0.0;
     if (g_play_thread_ok) {
         pthread_join(g_play_thread, NULL);
         g_play_thread_ok = 0;
@@ -403,13 +419,11 @@ static void start_audio_playback_at(double start_sec) {
     PlayJob *pj = (PlayJob *)calloc(1, sizeof(PlayJob));
     if (!pj) return;
     pj->n_samples = n; pj->sr = sr; pj->dev_idx = dev_idx;
-    g_play_t0_ms = linux_now_ms();
-    g_play_dur_s = tot;
     g_playing = 1;
     if (pthread_create(&g_play_thread, NULL, playback_worker_thread, pj) == 0) {
         g_play_thread_ok = 1;
     } else {
-        g_playing = 0; g_play_dur_s = 0.0; free(pj);
+        g_playing = 0; free(pj);
     }
 }
 

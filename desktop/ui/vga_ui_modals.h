@@ -295,7 +295,8 @@ static __attribute__((noinline)) void paint_help_modal(VgaCtx hdc, int W, int H,
                     g_fnt_h2, pal->text, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
     int pill_y = by + 90;
-    const char *ver_s = "Version " VGA_APP_VERSION;
+    char ver_s[64];
+    snprintf(ver_s, sizeof(ver_s), "%s %s", vga_ui(li, U_HELP_VER_K), VGA_APP_VERSION);
     const char *auth_s = vga_ui(li, U_AUTHOR_BADGE);
     int vw = gdi_measure_text_w(hdc, ver_s, g_fnt_small) + 26; if (vw < 108) vw = 108;
     int aw = gdi_measure_text_w(hdc, auth_s, g_fnt_small) + 26; if (aw < 156) aw = 156;
@@ -747,7 +748,7 @@ static __attribute__((noinline)) void paint_report_metrics_strip(
             snprintf(l1, sizeof(l1), "H1–H2: %s", hs);
             snprintf(l2, sizeof(l2), "HNR: %s", hnrs);
             snprintf(l3, sizeof(l3), "%s: %s (%d)", vga_ui(li, U_AX_SIB), sc, g_res.sibilant_frames);
-            snprintf(l4, sizeof(l4), "Jitter / Fry: %.2f%% / %.1f%%", g_res.jitter_local_pct, g_res.vocal_fry_pct);
+            snprintf(l4, sizeof(l4), "%s: %.2f%% / %.1f%%", vga_ext_str(li, X_AND_METRIC_JITTER_FRY), g_res.jitter_local_pct, g_res.vocal_fry_pct);
         } else {
             title = vga_ui(li, U_DET_SEC1);
             if (title[0] == '1' && title[1] == '.' && title[2] == ' ') title += 3;

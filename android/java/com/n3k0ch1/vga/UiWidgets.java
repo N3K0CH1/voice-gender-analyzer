@@ -216,7 +216,7 @@ final class UiWidgets {
     static TextView makeText(Context ctx, ThemePalette pal, String s, float spBase, boolean bold, int col) {
         TextView tv = new TextView(ctx);
         tv.setText(s != null ? s : "");
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, pal.sp(spBase));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, pal.sp(spBase));
         tv.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         tv.setTextColor(col);
         return tv;
@@ -232,7 +232,7 @@ final class UiWidgets {
     static TextView makeMonoText(Context ctx, ThemePalette pal, String s, float spBase, boolean bold, int col) {
         TextView tv = new TextView(ctx);
         tv.setText(s != null ? s : "");
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, pal.sp(spBase));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, pal.sp(spBase));
         tv.setTypeface(Typeface.MONOSPACE, bold ? Typeface.BOLD : Typeface.NORMAL);
         tv.setTextColor(col);
         return tv;
@@ -278,7 +278,7 @@ final class UiWidgets {
         return btn;
     }
 
-    static View makeButton(Context ctx, ThemePalette pal, String label, int iconId, int bg, int bgHov,
+    static View makeButton(Context ctx, ThemePalette pal, String label, int iconId, int bg,
                            int fg, int border, float radDp, boolean bold, View.OnClickListener onClick) {
         LinearLayout btn = new LinearLayout(ctx);
         btn.setOrientation(LinearLayout.HORIZONTAL);
@@ -343,7 +343,7 @@ final class UiWidgets {
         TextView tv = makeText(ctx, pal, title, 16.5f, true, pal.text);
         tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         h.addView(tv);
-        View close = makeButton(ctx, pal, "✕", 0, pal.secBg, pal.secHov, pal.text, pal.cardBorder, 10f, true,
+        View close = makeButton(ctx, pal, "✕", 0, pal.secBg, pal.text, pal.cardBorder, 10f, true,
             new View.OnClickListener() {
                 @Override public void onClick(View v) { onClose.run(); }
             });
@@ -393,7 +393,7 @@ final class UiWidgets {
                         b = wrapBtn;
                     } else {
                         b = makeButton(ctx, pal, labels[i], 0,
-                            sel ? pal.primaryBg : pal.secBg, pal.secHov,
+                            sel ? pal.primaryBg : pal.secBg,
                             sel ? Color.WHITE : pal.text, sel ? 0 : pal.cardBorder, 8f, sel,
                             new View.OnClickListener() {
                                 @Override public void onClick(View v) { onSelect.accept(idx); }

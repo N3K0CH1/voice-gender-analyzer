@@ -16,6 +16,12 @@
 #define VGA_MAX_ANALYSIS_SECONDS 90.0
 #endif
 
+#ifndef VGA_NO_DECODER_IMPL
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
+
 #define MINIMP3_IMPLEMENTATION
 #define MINIMP3_ONLY_MP3
 #define MINIMP3_NO_SIMD
@@ -32,6 +38,20 @@
 #define STB_VORBIS_NO_STDIO
 #define STB_VORBIS_NO_PUSHDATA_API
 #include "stb_vorbis.c"
+
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+/* Prevent stb_vorbis.c internal single-letter/helper macros from polluting downstream TUs */
+#undef C
+#undef L
+#undef R
+#undef CHECK
+#undef DECODE
+#undef EOP
+#undef TRUE
+#undef FALSE
+#endif /* VGA_NO_DECODER_IMPL */
 
 #if defined(__x86_64__) && !defined(__SANITIZE_ADDRESS__)
 /* Touch stack in <=1 KB increments before third-party decoders (minimp3/dr_flac/stb_vorbis)
@@ -233,7 +253,7 @@ static double *vga_resample_sinc_f64(const double *in_f64, const float *in_f32, 
     }
 
     free(ktbl);
-    *out_n = n_out;
+    if (out_n) *out_n = n_out;
     return out;
 }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Exports standalone IDE-ready platform workspaces (source_linux, source_win, source_android)
-from the unified Voice Gender & Acoustic Analyzer v1.5.0 monorepo."""
+from the unified Voice Gender & Acoustic Analyzer v1.5.1 monorepo."""
 import json
 import os
 import shutil

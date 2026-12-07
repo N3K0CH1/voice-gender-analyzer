@@ -6,17 +6,6 @@
 #define TIMER_ANIM 1U
 #define TIMER_LIVE 2U
 
-static inline int win_phys_to_log(int v) {
-    double sc = (g_ui_scale_pct > 50) ? ((double)g_ui_scale_pct / 100.0) : 1.0;
-    return (int)floor((double)v / sc);
-}
-
-static inline int win_log_w(void) {
-    double sc = vga_win_sc();
-    int lw = (int)floor((double)g_client_w / sc + 0.5);
-    return (lw > 320) ? lw : 320;
-}
-
 static void paint_frame(HDC dst_dc, int W, int H) {
     ensure_scratch();
     int bw = (W > 1) ? W : 1, bh = (H > 1) ? H : 1;
@@ -27,6 +16,9 @@ static void paint_frame(HDC dst_dc, int W, int H) {
         }
         if (g_mem_bmp) { __imp_DeleteObject(g_mem_bmp); g_mem_bmp = NULL; }
         if (g_mem_dc)  { __imp_DeleteDC(g_mem_dc); g_mem_dc = NULL; }
+        g_px = NULL;
+        g_mem_w = 0;
+        g_mem_h = 0;
         g_mem_dc = __imp_CreateCompatibleDC(dst_dc);
         BITMAPINFO bmi;
         memset(&bmi, 0, sizeof(bmi));
@@ -53,6 +45,7 @@ static void paint_frame(HDC dst_dc, int W, int H) {
 
 static int win_vk_to_vkey(WPARAM wp) {
     if (wp == VK_ESCAPE) return VKEY_ESCAPE;
+    if (wp == VK_RETURN) return VKEY_ENTER;
     if (wp == VK_SPACE)  return VKEY_SPACE;
     if (wp == 0x70U /* VK_F1 */) return VKEY_F1;
     if (wp == 0x26U /* VK_UP */) return VKEY_UP;
@@ -66,7 +59,6 @@ static int win_vk_to_vkey(WPARAM wp) {
     if (wp == 0xBBU || wp == 0x6BU) return VKEY_PLUS;
     if (wp == 0xBDU || wp == 0x6DU) return VKEY_MINUS;
     if (wp == '0'   || wp == 0x60U) return VKEY_ZERO;
-    if (wp >= 0x61U && wp <= 0x65U) return VKEY_DIGIT_1 + (int)(wp - 0x61U);
     return VKEY_NONE;
 }
 
@@ -87,12 +79,19 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
                 if (mon && __imp_GetMonitorInfoA(mon, &mi)) wa = mi.rcWork;
                 else __imp_SystemParametersInfoA(SPI_GETWORKAREA, 0, &wa, 0);
                 RECT mr = (mi.rcMonitor.right > mi.rcMonitor.left) ? mi.rcMonitor : wa;
+                int wa_w = wa.right - wa.left;
+                int wa_h = wa.bottom - wa.top;
+                double sc = (g_ui_scale_pct > 50) ? ((double)g_ui_scale_pct / 100.0) : 1.0;
+                int min_w = (int)floor(980.0 * sc + 0.5);
+                int min_h = (int)floor(660.0 * sc + 0.5);
+                if (wa_w > 320 && min_w > wa_w) min_w = wa_w;
+                if (wa_h > 240 && min_h > wa_h) min_h = wa_h;
                 mmi->ptMaxPosition.x = wa.left - mr.left;
                 mmi->ptMaxPosition.y = wa.top - mr.top;
-                mmi->ptMaxSize.x = wa.right - wa.left;
-                mmi->ptMaxSize.y = wa.bottom - wa.top;
-                mmi->ptMinTrackSize.x = 980;
-                mmi->ptMinTrackSize.y = 660;
+                mmi->ptMaxSize.x = wa_w;
+                mmi->ptMaxSize.y = wa_h;
+                mmi->ptMinTrackSize.x = min_w;
+                mmi->ptMinTrackSize.y = min_h;
             }
             return 0;
         }
@@ -103,20 +102,16 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
             pt.y = VGA_GET_Y_LPARAM(lp);
             __imp_ScreenToClient(hwnd, &pt);
 
-            if (!__imp_IsZoomed(hwnd)) {
-                const int b = 6;
-                int el = (pt.x < b), er = (pt.x >= g_client_w - b);
-                int et = (pt.y < b), eb = (pt.y >= g_client_h - b);
-                if (et && el) return HTTOPLEFT;
-                if (et && er) return HTTOPRIGHT;
-                if (eb && el) return HTBOTTOMLEFT;
-                if (eb && er) return HTBOTTOMRIGHT;
-                if (el) return HTLEFT;
-                if (er) return HTRIGHT;
-                if (et) return HTTOP;
-                if (eb) return HTBOTTOM;
+            g_is_maximized = __imp_IsZoomed(hwnd) ? 1 : 0;
+            int z = vga_hit_resize_zone(pt.x, pt.y);
+            if (z > 0) {
+                static const LRESULT ht_map[9] = {
+                    HTCLIENT, HTTOPLEFT, HTTOP, HTTOPRIGHT, HTRIGHT,
+                    HTBOTTOMRIGHT, HTBOTTOM, HTBOTTOMLEFT, HTLEFT
+                };
+                return ht_map[z];
             }
-            int lmx = win_phys_to_log(pt.x), lmy = win_phys_to_log(pt.y);
+            int lmx = vga_phys_to_log(pt.x), lmy = vga_phys_to_log(pt.y);
             if (!vga_modal_active() && lmy >= 0 && lmy < g_header_h) {
                 int hidx = find_hit_at(lmx, lmy);
                 if (hidx < 0 || !g_hits[hidx].in_header) return HTCAPTION;
@@ -128,7 +123,7 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
             if (((uint32_t)lp & 0xFFFFU) == HTCLIENT) {
                 int is_hand = (g_hover_idx >= 0 && g_hover_idx < g_n_hits &&
                                g_hits[g_hover_idx].act != ACT_NONE &&
-                               g_hits[g_hover_idx].w < win_log_w() - 4);
+                               g_hits[g_hover_idx].w < vga_log_client_w() - 4);
                 __imp_SetCursor(__imp_LoadCursorA(NULL, is_hand ? IDC_HAND : IDC_ARROW));
                 return 1;
             }
@@ -145,6 +140,7 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
             __imp_GetClientRect(hwnd, &rc);
             g_client_w = rc.right - rc.left;
             g_client_h = rc.bottom - rc.top;
+            g_is_maximized = __imp_IsZoomed(hwnd) ? 1 : 0;
             __imp_InvalidateRect(hwnd, NULL, 0);
             return 0;
         }
@@ -161,70 +157,27 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
         }
 
         case WM_MOUSEMOVE: {
-            int mx = win_phys_to_log(VGA_GET_X_LPARAM(lp)), my = win_phys_to_log(VGA_GET_Y_LPARAM(lp));
-            g_mouse_x = mx; g_mouse_y = my;
             TRACKMOUSEEVENT tme = {sizeof(TRACKMOUSEEVENT), TME_LEAVE, hwnd, 0, 0};
             __imp_TrackMouseEvent(&tme);
-
-            if (g_scrub_act == ACT_SEEK_PITCH_PLOT || g_scrub_act == ACT_SEEK_TRANSPORT) {
-                if (abs(mx - g_scrub_start_mx) >= 2) g_scrub_dragged = 1;
-                if (g_scrub_dragged) vga_seek_from_mouse_x(g_scrub_act, mx, 1);
-            }
-            int nh = find_hit_at(mx, my);
-            int over_chart = (g_mode == MODE_RESULT && (g_tab == TAB_OVERVIEW || g_tab == TAB_PITCH || g_tab == TAB_FORMANTS ||
-                              (my >= g_header_h + 135 && my <= g_header_h + 228)));
-            if (nh != g_hover_idx || over_chart) {
-                g_hover_idx = nh;
-                __imp_InvalidateRect(hwnd, NULL, 0);
-            }
+            vga_on_pointer_move(vga_phys_to_log(VGA_GET_X_LPARAM(lp)), vga_phys_to_log(VGA_GET_Y_LPARAM(lp)));
             return 0;
         }
 
         case WM_MOUSELEAVE:
-            g_hover_idx = -1; g_mouse_x = -1; g_mouse_y = -1;
-            __imp_InvalidateRect(hwnd, NULL, 0);
+            vga_on_pointer_leave();
             return 0;
 
         case WM_LBUTTONDOWN: {
-            int mx = win_phys_to_log(VGA_GET_X_LPARAM(lp)), my = win_phys_to_log(VGA_GET_Y_LPARAM(lp));
-            g_mouse_x = mx; g_mouse_y = my;
-            int hidx = find_hit_at(mx, my);
+            int mx = vga_phys_to_log(VGA_GET_X_LPARAM(lp)), my = vga_phys_to_log(VGA_GET_Y_LPARAM(lp));
             __imp_SetCapture(hwnd);
-            if (hidx >= 0 && hidx < g_n_hits &&
-                (g_hits[hidx].act == ACT_SEEK_PITCH_PLOT || g_hits[hidx].act == ACT_SEEK_TRANSPORT)) {
-                g_scrub_act = g_hits[hidx].act;
-                g_scrub_start_mx = mx;
-                g_scrub_dragged = 0;
-                g_down_idx = -1;
-                vga_close_popovers();
-                vga_seek_from_mouse_x(g_scrub_act, mx, 0);
-                return 0;
-            }
-            g_down_idx = hidx;
-            __imp_InvalidateRect(hwnd, NULL, 0);
+            vga_on_pointer_down(mx, my, find_hit_at(mx, my));
             return 0;
         }
 
-        case WM_LBUTTONUP: {
-            int mx = win_phys_to_log(VGA_GET_X_LPARAM(lp)), my = win_phys_to_log(VGA_GET_Y_LPARAM(lp));
+        case WM_LBUTTONUP:
             __imp_ReleaseCapture();
-            if (g_scrub_act != 0) {
-                int sa = g_scrub_act;
-                int was_drag = g_scrub_dragged;
-                g_scrub_act = 0;
-                g_scrub_dragged = 0;
-                if (was_drag) vga_seek_from_mouse_x(sa, mx, 0);
-                return 0;
-            }
-            int up_idx = find_hit_at(mx, my);
-            int d = g_down_idx;
-            g_down_idx = -1;
-            __imp_InvalidateRect(hwnd, NULL, 0);
-            if (d >= 0 && up_idx == d && d < g_n_hits) {
-                vga_trigger_action(g_hits[d].act, g_hits[d].param);
-            }
+            vga_on_pointer_up(vga_phys_to_log(VGA_GET_X_LPARAM(lp)), vga_phys_to_log(VGA_GET_Y_LPARAM(lp)));
             return 0;
-        }
 
         case WM_MOUSEWHEEL: {
             int delta = VGA_GET_WHEEL_DELTA(wp);
@@ -280,17 +233,21 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
 
         case WM_DROPFILES: {
             void *hdrop = (void *)wp;
-            char *fpath = (char *)calloc(1, 512);
-            if (fpath) {
+            uint16_t *wpath = (uint16_t *)calloc(1024, sizeof(uint16_t));
+            if (wpath) {
                 if (!(g_show_onboarding && !g_identity_confirmed) && !g_analyzing &&
-                    __imp_DragQueryFileA(hdrop, 0, fpath, 512) > 0 && fpath[0]) {
-                    g_show_settings = 0;
-                    g_show_help = 0;
-                    g_show_onboarding = 0;
-                    vga_close_popovers();
-                    vga_launch_async_file_analysis(fpath);
+                    __imp_DragQueryFileW(hdrop, 0, wpath, 1024) > 0 && wpath[0]) {
+                    char *fpath = win_utf16_to_utf8_alloc(wpath);
+                    if (fpath && fpath[0]) {
+                        g_show_settings = 0;
+                        g_show_help = 0;
+                        g_show_onboarding = 0;
+                        vga_close_popovers();
+                        vga_launch_async_file_analysis(fpath);
+                    }
+                    free(fpath);
                 }
-                free(fpath);
+                free(wpath);
             }
             __imp_DragFinish(hdrop);
             return 0;
@@ -306,9 +263,11 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
 
         case WM_APP_ANALYSIS_DONE:
             if (!wp) {
+                char emsg[256] = "";
                 VGA_LOCK();
-                if (g_error_msg[0]) set_win_toast_str(g_error_msg, 1, 4500.0);
+                if (g_error_msg[0]) snprintf(emsg, sizeof(emsg), "%s", g_error_msg);
                 VGA_UNLOCK();
+                if (emsg[0]) vga_set_toast(emsg, 1, 4500.0);
             }
             __imp_InvalidateRect(hwnd, NULL, 0);
             return 0;
@@ -322,15 +281,19 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
             __imp_KillTimer(hwnd, TIMER_ANIM);
             __imp_KillTimer(hwnd, TIMER_LIVE);
             stop_winmm_capture();
-            stop_audio_playback();
-            join_finished_win_analyze_thread(5000U);
+            stop_win_audio_playback(INFINITE);
+            join_finished_win_analyze_thread(INFINITE);
             destroy_fonts();
+            vga_free_studio_icon_cache();
             if (g_mem_dc && g_old_mem_bmp) {
                 __imp_SelectObject(g_mem_dc, g_old_mem_bmp);
                 g_old_mem_bmp = NULL;
             }
             if (g_mem_bmp) { __imp_DeleteObject(g_mem_bmp); g_mem_bmp = NULL; }
             if (g_mem_dc)  { __imp_DeleteDC(g_mem_dc); g_mem_dc = NULL; }
+            g_px = NULL;
+            g_mem_w = 0;
+            g_mem_h = 0;
             VGA_LOCK();
             free(g_live_pcm); g_live_pcm = NULL;
             vga_free_audio_data(&g_cached_audio);
@@ -342,18 +305,21 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
             VGA_UNLOCK();
             invalidate_md_cache();
             free(g_sc); g_sc = NULL;
+            g_hwnd = NULL;
             __imp_PostQuitMessage(0);
             return 0;
     }
     return __imp_DefWindowProcA(hwnd, msg, wp, lp);
 }
 
-static int parse_cmdline_tokens(const char *cmd, char *pool, int pool_cap, char **argv, int max_args) {
-    int argc = 0, po = 0;
+static int parse_cmdline_tokens(const char *cmd, char *pool, size_t pool_cap, char **argv, int max_args) {
+    if (!cmd || !pool || pool_cap < 4 || !argv || max_args <= 0) return 0;
+    int argc = 0;
+    size_t po = 0;
     const char *p = cmd;
-    while (*p && argc < max_args) {
+    while (*p && argc < max_args && po + 2 < pool_cap) {
         while (*p == ' ' || *p == '\t') p++;
-        if (!*p) break;
+        if (!*p || po + 2 >= pool_cap) break;
         argv[argc++] = pool + po;
         int in_q = 0;
         while (*p && po + 2 < pool_cap) {
@@ -362,43 +328,66 @@ static int parse_cmdline_tokens(const char *cmd, char *pool, int pool_cap, char 
             pool[po++] = *p++;
         }
         pool[po++] = '\0';
+        while (*p && *p != ' ' && *p != '\t') p++;
         if (*p) p++;
     }
     return argc;
 }
 
+static void detect_win_initial_dpi_scale(void) {
+    HDC sdc = __imp_GetDC(NULL);
+    if (!sdc) return;
+    int dpi = __imp_GetDeviceCaps(sdc, LOGPIXELSX);
+    __imp_ReleaseDC(NULL, sdc);
+    if (dpi > 96) {
+        int pct = (dpi * 100 + 48) / 96;
+        g_ui_scale_pct = normalize_scale_pct(pct);
+    }
+}
+
 __attribute__((section(".text.startup"))) void MSABI mainCRTStartup(void) {
     __imp_SetProcessDPIAware();
     __imp_InitializeCriticalSection(&g_cs);
-    load_win_settings();
-    enumerate_winmm_devices();
 
-    char *arg_pool = (char *)calloc(1, 2048);
-    char **argv = (char **)calloc(64, sizeof(char *));
-    int argc = (arg_pool && argv) ? parse_cmdline_tokens(__imp_GetCommandLineA(), arg_pool, 2048, argv, 64) : 0;
+    char *cmd_utf8 = win_utf16_to_utf8_alloc(__imp_GetCommandLineW());
+    size_t pool_cap = (cmd_utf8 ? strlen(cmd_utf8) : 0U) + 64U;
+    char *arg_pool = (char *)calloc(1, pool_cap);
+    char **argv = (char **)calloc(128, sizeof(char *));
+    int argc = (cmd_utf8 && arg_pool && argv) ? parse_cmdline_tokens(cmd_utf8, arg_pool, pool_cap, argv, 128) : 0;
+    free(cmd_utf8);
 
     VgaCliArgs args;
     vga_parse_cli_args(argc, argv, &args);
     if (args.invalid_err) {
+        __imp_DeleteCriticalSection(&g_cs);
         free(arg_pool); free(argv);
         __imp_ExitProcess(1);
     }
     if (args.show_version) {
         const char *vs = "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION " (Author: N3K0CH1) [Native Windows x86_64]\n";
         win_write_console(vs, strlen(vs));
+        __imp_DeleteCriticalSection(&g_cs);
         free(arg_pool); free(argv);
         __imp_ExitProcess(0);
     }
     if (args.show_help) {
         vga_print_cli_usage((argc > 0) ? argv[0] : "VoiceGenderAnalyzer.exe", "Native Windows Edition", 0);
+        __imp_DeleteCriticalSection(&g_cs);
         free(arg_pool); free(argv);
         __imp_ExitProcess(0);
     }
     if (args.cli_mode || args.json_mode) {
+        vga_apply_cli_overrides(&args);
         int rc = vga_run_cli_mode(&args);
+        __imp_DeleteCriticalSection(&g_cs);
         free(arg_pool); free(argv);
         __imp_ExitProcess((uint32_t)rc);
     }
+
+    detect_win_initial_dpi_scale();
+    load_win_settings();
+    vga_apply_cli_overrides(&args);
+    enumerate_winmm_devices();
 
     if (args.input_path) vga_sync_load_and_analyze_path(args.input_path, g_gate, NULL, 0);
     if (!g_identity_confirmed) g_show_onboarding = 1;
@@ -420,10 +409,17 @@ __attribute__((section(".text.startup"))) void MSABI mainCRTStartup(void) {
     RECT wa = {0, 0, 1280, 900};
     __imp_SystemParametersInfoA(SPI_GETWORKAREA, 0, &wa, 0);
     int wa_w = wa.right - wa.left, wa_h = wa.bottom - wa.top;
-    int ww = (wa_w - 40 < 1500) ? (wa_w - 40) : 1500;
-    int wh = (wa_h - 48 < 900) ? (wa_h - 48) : 900;
+    double sc = (g_ui_scale_pct > 50) ? ((double)g_ui_scale_pct / 100.0) : 1.0;
+    int pref_w = (int)floor(1320.0 * sc + 0.5);
+    int pref_h = (int)floor(880.0 * sc + 0.5);
+    if (pref_w < 1320) pref_w = 1320;
+    if (pref_h < 880)  pref_h = 880;
+    int ww = (wa_w - 40 < pref_w) ? (wa_w - 40) : pref_w;
+    int wh = (wa_h - 48 < pref_h) ? (wa_h - 48) : pref_h;
     if (ww < 980) ww = 980;
     if (wh < 660) wh = 660;
+    if (ww > wa_w) ww = wa_w;
+    if (wh > wa_h) wh = wa_h;
     int wx = wa.left + (wa_w - ww) / 2;
     int wy = wa.top + (wa_h - wh) / 2;
 

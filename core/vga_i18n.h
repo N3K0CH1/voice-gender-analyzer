@@ -4,7 +4,7 @@
 #include <string.h>
 
 #define VGA_NUM_LANGS 16
-#define VGA_APP_VERSION "v1.5.0"
+#define VGA_APP_VERSION "v1.5.1"
 
 static const char *const VGA_LANG_CODES[VGA_NUM_LANGS] = {
     "en", "de", "es", "fr", "it", "pt", "nl", "pl", "ru", "ja",
@@ -43,8 +43,6 @@ enum VgaUiKey {
     U_APP_TITLE = 0,
     U_OPEN_AUDIO,
     U_LIVE_RECORD,
-    U_EXPORT_MD,
-    U_EXPORT_JSON,
     U_TAB_OVERVIEW,
     U_TAB_COACHING,
     U_TAB_PITCH,
@@ -244,28 +242,6 @@ static const char *const VGA_UI_STRS[U_KEY_COUNT][VGA_NUM_LANGS] = {
         "Живий запис",
         "Spela in live",
         "Rekam Langsung"
-    },
-    [U_EXPORT_MD] = {
-        "Export MD", "MD exportieren", "Exportar MD", "Exporter MD", "Esporta MD", "Exportar MD", "Exporteer MD", "Eksportuj MD",
-        "Экспорт MD", "MD出力", "导出 MD", "MD 내보내기", "MD Dışa Aktar", "Експорт MD", "Exportera MD", "Ekspor MD"
-    },
-    [U_EXPORT_JSON] = {
-        "Export JSON",
-        "JSON exportieren",
-        "Exportar JSON",
-        "Exporter JSON",
-        "Esporta JSON",
-        "Exportar JSON",
-        "Exporteer JSON",
-        "Eksportuj JSON",
-        "Экспорт JSON",
-        "JSON出力",
-        "导出 JSON",
-        "JSON 내보내기",
-        "JSON Dışa Aktar",
-        "Експорт JSON",
-        "Exportera JSON",
-        "Ekspor JSON"
     },
     [U_TAB_OVERVIEW] = {
         "Overview", "Übersicht", "Resumen", "Aperçu", "Panoramica", "Visão geral", "Overzicht", "Przegląd",
@@ -2340,22 +2316,22 @@ static const char *const VGA_UI_STRS[U_KEY_COUNT][VGA_NUM_LANGS] = {
         "Дата", "解析日時", "分析时间", "분석 일시", "Analiz Tarihi", "Дата аналізу", "Analyserad", "Waktu Analisis"
     },
     [U_RPT_FOOTER] = {
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  by N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  von N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  por N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  par N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  di N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  por N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  door N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  autor: N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  автор: N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  Author: N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  作者 N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  제작 N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  geliştiren: N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  автор: N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  av N3K0CH1",
-        "Voice Gender & Acoustic Analyzer v1.5.0  ·  oleh N3K0CH1"
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  by N3K0CH1",
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  von N3K0CH1",
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  por N3K0CH1",
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  par N3K0CH1",
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  di N3K0CH1",
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  por N3K0CH1",
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  door N3K0CH1",
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  autor: N3K0CH1",
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  автор: N3K0CH1",
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  Author: N3K0CH1",
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  作者 N3K0CH1",
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  제작 N3K0CH1",
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  geliştiren: N3K0CH1",
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  автор: N3K0CH1",
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  av N3K0CH1",
+        "Voice Gender & Acoustic Analyzer " VGA_APP_VERSION "  ·  oleh N3K0CH1"
     },
     [U_SET_SCALE] = {
         "Interface Scale",

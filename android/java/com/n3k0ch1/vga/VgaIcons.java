@@ -86,6 +86,7 @@ public final class VgaIcons {
 
             @Override public void setAlpha(int alpha) { bmpPaint.setAlpha(Math.max(0, Math.min(255, alpha))); invalidateSelf(); }
             @Override public void setColorFilter(ColorFilter cf) { bmpPaint.setColorFilter(cf); invalidateSelf(); }
+            @SuppressWarnings("deprecation")
             @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
         };
     }

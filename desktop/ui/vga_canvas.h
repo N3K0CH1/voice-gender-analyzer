@@ -3,6 +3,15 @@
 
 #include "vga_desktop_state.h"
 
+/* Platform text & clip backend hooks implemented by linux_text_pango.h / win_os_gdi.h */
+static inline void ensure_px_ready(void);
+static inline int  vga_clip_push(VgaCtx ctx, int x0, int y0, int x1, int y1);
+static inline void vga_clip_pop(VgaCtx ctx, int tok, int rx0, int ry0, int rx1, int ry1);
+static void gdi_text_w(VgaCtx hdc, int x, int y, const char *utf8, VgaFont fnt, uint32_t col);
+static int  gdi_draw_rect_w(VgaCtx hdc, int x, int y, int w, int h, const char *utf8, VgaFont fnt, uint32_t col, uint32_t flags);
+static int  gdi_measure_text_w(VgaCtx hdc, const char *utf8, VgaFont fnt);
+static int  gdi_measure_wrapped_h(VgaCtx hdc, const char *utf8, int w, VgaFont fnt);
+
 static inline uint32_t rgb(int r, int g, int b) {
     if (r < 0) r = 0; else if (r > 255) r = 255;
     if (g < 0) g = 0; else if (g > 255) g = 255;
@@ -1021,6 +1030,15 @@ static const uint32_t *vga_get_studio_icon_argb(int phys_sz) {
     static int      s_sz[8]  = {0};
     static uint32_t *s_buf[8] = {NULL};
     static int      s_next   = 0;
+    if (phys_sz <= 0) {
+        for (int i = 0; i < 8; ++i) {
+            free(s_buf[i]);
+            s_buf[i] = NULL;
+            s_sz[i] = 0;
+        }
+        s_next = 0;
+        return NULL;
+    }
     if (phys_sz < 12) phys_sz = 12;
     if (phys_sz > 256) phys_sz = 256;
     for (int i = 0; i < 8; ++i) {
@@ -1185,6 +1203,10 @@ static const uint32_t *vga_get_studio_icon_argb(int phys_sz) {
     s_buf[slot] = out;
     s_sz[slot] = phys_sz;
     return out;
+}
+
+static inline void vga_free_studio_icon_cache(void) {
+    (void)vga_get_studio_icon_argb(0);
 }
 
 static void draw_app_icon_badge(VgaCtx hdc, int x, int y, int sz, const ThemePal *pal) {

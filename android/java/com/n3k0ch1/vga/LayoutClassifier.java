@@ -9,9 +9,6 @@ public final class LayoutClassifier {
 
     public final int widthDp;
     public final int heightDp;
-    public final int smallestWidthDp;
-    public final boolean isLandscape;
-    public final boolean isTablet;
     public final SizeClass sizeClass;
 
     public final boolean useBottomNav;
@@ -33,9 +30,6 @@ public final class LayoutClassifier {
     private LayoutClassifier(int widthDp, int heightDp) {
         this.widthDp = Math.max(240, widthDp);
         this.heightDp = Math.max(240, heightDp);
-        this.smallestWidthDp = Math.min(this.widthDp, this.heightDp);
-        this.isLandscape = this.widthDp > this.heightDp;
-        this.isTablet = this.smallestWidthDp >= 600;
 
         if (this.widthDp >= 840 && this.heightDp >= 500) {
             this.sizeClass = SizeClass.EXPANDED;

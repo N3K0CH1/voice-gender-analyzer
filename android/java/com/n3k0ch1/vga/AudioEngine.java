@@ -48,15 +48,6 @@ public final class AudioEngine {
             final int micMode,
             final double noiseGateMult,
             final int autoStopSec,
-            final Callback cb
-        ) {
-            return start(micMode, noiseGateMult, autoStopSec, "en", cb);
-        }
-
-        public synchronized boolean start(
-            final int micMode,
-            final double noiseGateMult,
-            final int autoStopSec,
             final String langCode,
             final Callback cb
         ) {
@@ -235,6 +226,11 @@ public final class AudioEngine {
                     double cumulativeVoicedS = 0.0;
                     int countedUpTo = 0;
                     int lastSeenLen = 0;
+                    boolean hadVoicedSpeech = false;
+                    double lastVoicedFemPct = 50.0;
+                    double lastVoicedMalePct = 50.0;
+                    double lastVoicedMedF0 = -1.0;
+                    double lastVoicedVtlCm = -1.0;
 
                     while (active.get()) {
                         long tStartMs = System.currentTimeMillis();
@@ -284,6 +280,20 @@ public final class AudioEngine {
                                         );
                                     }
                                     snap[1] = cumulativeVoicedS;
+                                }
+                            }
+                            if (snap != null && snap.length >= 13) {
+                                if (snap[12] > 0.5) {
+                                    hadVoicedSpeech = true;
+                                    lastVoicedFemPct = snap[10];
+                                    lastVoicedMalePct = snap[11];
+                                    if (snap[4] > 0.0) lastVoicedMedF0 = snap[4];
+                                    if (snap[8] > 0.0) lastVoicedVtlCm = snap[8];
+                                } else if (hadVoicedSpeech) {
+                                    snap[10] = lastVoicedFemPct;
+                                    snap[11] = lastVoicedMalePct;
+                                    if (snap[4] <= 0.0 && lastVoicedMedF0 > 0.0) snap[4] = lastVoicedMedF0;
+                                    if (snap[8] <= 0.0 && lastVoicedVtlCm > 0.0) snap[8] = lastVoicedVtlCm;
                                 }
                             }
                             double f0 = (snap != null && snap.length > 3) ? snap[3] : -1.0;
@@ -416,12 +426,6 @@ public final class AudioEngine {
                     seekToSec(curSec);
                 }
             }
-        }
-
-        public double getTotalDurationSec() {
-            int n = totalSamples;
-            int sr = activeSr;
-            return (n > 0 && sr > 0) ? ((double) n / (double) sr) : 0.0;
         }
 
         private int computeCurrentPlayedSample(AudioTrack t, int n, int sr) {

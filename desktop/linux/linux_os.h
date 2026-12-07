@@ -51,8 +51,7 @@ static VgaFont g_fnt_title  = 4;
 static VgaFont g_fnt_bold   = 5;
 static VgaFont g_fnt_body   = 6;
 static VgaFont g_fnt_small  = 7;
-__attribute__((unused)) static VgaFont g_fnt_mono = 8;
-#define VGA_NUM_FONTS 9
+#define VGA_NUM_FONTS 8
 
 static pthread_mutex_t g_cs = PTHREAD_MUTEX_INITIALIZER;
 #define VGA_LOCK()   pthread_mutex_lock(&g_cs)
@@ -84,26 +83,7 @@ static pthread_t g_live_thread;
 static int       g_analyze_thread_ok = 0;
 static pthread_t g_analyze_thread;
 
-/* Forward declarations for software canvas + PangoCairo text hooks */
-static inline void ensure_px_ready(void);
-static inline void set_sw_clip(int x0, int y0, int x1, int y1);
-static inline void set_sw_clip_phys(int x0, int y0, int x1, int y1);
-static inline int  vga_clip_push(VgaCtx ctx, int x0, int y0, int x1, int y1);
-static inline void vga_clip_pop(VgaCtx ctx, int tok, int rx0, int ry0, int rx1, int ry1);
-static void gdi_text_w(VgaCtx hdc, int x, int y, const char *utf8, VgaFont fnt, uint32_t col);
-static int  gdi_draw_rect_w(VgaCtx hdc, int x, int y, int w, int h, const char *utf8, VgaFont fnt, uint32_t col, uint32_t flags);
-static int  gdi_measure_text_w(VgaCtx hdc, const char *utf8, VgaFont fnt);
-static int  gdi_measure_wrapped_h(VgaCtx hdc, const char *utf8, int w, VgaFont fnt);
-
 #include "vga_desktop_state.h"
-
-static void set_linux_toast_str(const char *msg, int is_err, double dur_ms) {
-    if (!msg || !msg[0]) return;
-    snprintf(g_toast_msg, sizeof(g_toast_msg), "%s", msg);
-    g_toast_is_err = is_err;
-    g_toast_until_ms = linux_now_ms() + dur_ms;
-    request_redraw();
-}
 
 static void linux_capture_local_datetime(char *date_out, size_t dcap, char *stamp_out, size_t scap) {
     time_t t = time(NULL);
@@ -130,12 +110,6 @@ static void *try_dlopen_list(const char *const *names, int n) {
         if (h) return h;
     }
     return NULL;
-}
-
-static const char *linux_basename(const char *p) {
-    if (!p) return "";
-    const char *s = strrchr(p, '/');
-    return s ? s + 1 : p;
 }
 
 static int path_is_dir(const char *path) {
@@ -276,7 +250,11 @@ static int linux_decode_with_optional_ffmpeg(
     size_t cnt = 0, carry = 0;
     for (;;) {
         ssize_t r = read(pfd[0], byte_buf + carry, 16384U - carry);
-        if (r <= 0) break;
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (r == 0) break;
         size_t tot = carry + (size_t)r;
         size_t nf = tot / sizeof(float);
         if (nf > 0) {
@@ -297,8 +275,10 @@ static int linux_decode_with_optional_ffmpeg(
     free(byte_buf);
     close(pfd[0]);
     int status = 1;
-    waitpid(pid, &status, 0);
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || cnt < 11025) {
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    int ok_exit = (WIFEXITED(status) && WEXITSTATUS(status) == 0) ||
+                  (cnt >= (size_t)(44100 * 90) && WIFSIGNALED(status) && WTERMSIG(status) == SIGPIPE);
+    if (!ok_exit || cnt < 11025) {
         free(pcm);
         return 0;
     }

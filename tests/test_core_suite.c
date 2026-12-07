@@ -2,6 +2,7 @@
  * Compiles with -fsanitize=undefined,address -fno-sanitize-recover=all */
 #define _GNU_SOURCE
 #include <assert.h>
+#include <locale.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -64,7 +65,7 @@ static int extract_printf_tokens(const char *s, char tokens[16][16]) {
 }
 
 static void test_i18n_and_ext_catalog(void) {
-    CHECK(strcmp(VGA_APP_VERSION, "v1.5.0") == 0, "Expected VGA_APP_VERSION v1.5.0, got %s", VGA_APP_VERSION);
+    CHECK(strcmp(VGA_APP_VERSION, "v1.5.1") == 0, "Expected VGA_APP_VERSION v1.5.1, got %s", VGA_APP_VERSION);
     CHECK(VGA_NUM_LANGS == 16, "Expected 16 languages, got %d", VGA_NUM_LANGS);
 
     CHECK(vga_lang_idx("en") == 0, "en idx");
@@ -75,6 +76,7 @@ static void test_i18n_and_ext_catalog(void) {
     CHECK(vga_lang_idx("uk_UA") == 13, "uk idx");
     CHECK(vga_lang_idx("sv-SE") == 14, "sv idx");
     CHECK(vga_lang_idx("id_ID") == 15, "id idx");
+    CHECK(vga_lang_idx("in_ID") == 15, "legacy Android Indonesian idx");
     CHECK(vga_lang_idx("unknown") == 0, "fallback idx");
 
     for (int k = 0; k < U_KEY_COUNT; ++k) {
@@ -86,7 +88,7 @@ static void test_i18n_and_ext_catalog(void) {
             const char *s = vga_ui(li, k);
             CHECK(s && s[0] != '\0', "Empty UI key %d lang %d", k, li);
             if (k == U_RPT_FOOTER) {
-                CHECK(strstr(s, "v1.5.0") != NULL, "U_RPT_FOOTER[%d] missing v1.5.0: %s", li, s);
+                CHECK(strstr(s, "v1.5.1") != NULL, "U_RPT_FOOTER[%d] missing v1.5.1: %s", li, s);
             }
             char tok[16][16];
             int n = extract_printf_tokens(s, tok);
@@ -133,8 +135,8 @@ static void test_i18n_and_ext_catalog(void) {
             const char *dv = vga_desk_str(li, ds);
             CHECK(dv && dv[0] != '\0', "Empty desktop string ds=%d li=%d", ds, li);
         }
-        for (int ax = 0; ax < 86; ++ax) {
-            const char *av = vga_ext_str(li, X_AND_WELCOME_DESC + ax);
+        for (int ax = X_AND_WELCOME_DESC; ax < X_EXT_COUNT; ++ax) {
+            const char *av = vga_ext_str(li, ax);
             CHECK(av && av[0] != '\0', "Empty Android string ax=%d li=%d", ax, li);
         }
     }
@@ -165,6 +167,18 @@ static void test_session_formatters_and_exporters(void) {
     CHECK(strcmp(buf, "1:00.0") == 0, "Rollover bug: got %s instead of 1:00.0", buf);
     vga_fmt_mm2_ss_tenths(59.96, buf, sizeof(buf));
     CHECK(strcmp(buf, "01:00.0") == 0, "MM2 rollover bug: got %s instead of 01:00.0", buf);
+    vga_fmt_mm_ss_tenths(1e25, buf, sizeof(buf));
+    CHECK(strcmp(buf, "5999:59.9") == 0, "Extreme duration clamp failed: got %s", buf);
+    vga_fmt_mm2_ss_tenths(1e25, buf, sizeof(buf));
+    CHECK(strcmp(buf, "5999:59.9") == 0, "Extreme MM2 duration clamp failed: got %s", buf);
+
+    char note_buf[16];
+    vga_hz_to_note(0.0 / 0.0, note_buf, sizeof(note_buf));
+    CHECK(strcmp(note_buf, "--") == 0, "NaN note must be --, got %s", note_buf);
+    vga_hz_to_note(1.0 / 0.0, note_buf, sizeof(note_buf));
+    CHECK(strcmp(note_buf, "--") == 0, "Inf note must be --, got %s", note_buf);
+    vga_hz_to_note(440.0, note_buf, sizeof(note_buf));
+    CHECK(strcmp(note_buf, "A4") == 0, "440 Hz note must be A4, got %s", note_buf);
 
     /* WAV encoder */
     int16_t pcm[1000];
@@ -335,11 +349,13 @@ static void test_dsp_coaching_and_cloning(void) {
     CHECK(r_fem.sibilant_cog_hz > 6700.0, "Female Sib CoG=%.1f (eff_bw=%d sib_frames=%d f0=%.1f vtl=%.2f)",
           r_fem.sibilant_cog_hz, r_fem.effective_bandwidth_hz, r_fem.sibilant_frames, r_fem.f0_median, r_fem.vtl_cm);
 
-    /* Test playable PCM raw vs auto-boost pair */
+    /* Test playable PCM raw vs auto-boost pair + unified vga_count_voiced_sec_i16 */
     int16_t *raw16 = NULL, *bst16 = NULL;
     int out_play_n = 0;
     CHECK(vga_build_playable_pcm16_pair(&ad_fem, 90, &raw16, &bst16, &out_play_n) == 1, "playable pair");
     CHECK(out_play_n == ad_fem.n44 && raw16 != NULL && bst16 != NULL, "playable len");
+    double counted_voiced_s = vga_count_voiced_sec_i16(raw16, out_play_n, 44100, 0.25, 1.0);
+    CHECK(counted_voiced_s > 1.2 && counted_voiced_s < 3.2, "vga_count_voiced_sec_i16 voiced=%.2fs", counted_voiced_s);
     int max_raw = 0, max_bst = 0;
     for (int i = 0; i < out_play_n; ++i) {
         int ar = abs((int)raw16[i]);
@@ -364,8 +380,53 @@ static void test_dsp_coaching_and_cloning(void) {
     vga_free_result(&r_fem);
     char *js_clone = vga_format_json(&r_clone, "de", "combined", "female", 12.3, 1);
     CHECK(js_orig && js_clone && strcmp(js_orig, js_clone) == 0, "Cloned VgaResult JSON must match byte-for-byte");
+    /* Verify locale-independent decimal-dot JSON formatting even under comma-decimal LC_NUMERIC */
+    if (setlocale(LC_NUMERIC, "de_DE.UTF-8") || setlocale(LC_NUMERIC, "fr_FR.UTF-8")) {
+        char *js_comma_loc = vga_format_json(&r_clone, "de", "combined", "female", 12.3, 1);
+        setlocale(LC_NUMERIC, "C");
+        CHECK(js_comma_loc != NULL && strstr(js_comma_loc, "\"processing_time_ms\": 12.3,") != NULL,
+              "Comma-decimal locale broke RFC 8259 JSON numeric dot!");
+        /* Strip quoted string literals and assert 100% byte-for-byte identical JSON structure & numbers */
+        size_t lo = strlen(js_orig), lc = strlen(js_comma_loc);
+        char *sk_o = (char *)malloc(lo + 1), *sk_c = (char *)malloc(lc + 1);
+        CHECK(sk_o && sk_c, "alloc json skeleton");
+        for (int pass = 0; pass < 2; ++pass) {
+            const char *src = (pass == 0) ? js_orig : js_comma_loc;
+            char *dst = (pass == 0) ? sk_o : sk_c;
+            size_t w = 0;
+            int in_str = 0, esc = 0;
+            for (size_t k = 0; src[k]; ++k) {
+                if (!in_str) {
+                    dst[w++] = src[k];
+                    if (src[k] == '"') in_str = 1;
+                } else if (esc) {
+                    esc = 0;
+                } else if (src[k] == '\\') {
+                    esc = 1;
+                } else if (src[k] == '"') {
+                    in_str = 0;
+                    dst[w++] = '"';
+                }
+            }
+            dst[w] = '\0';
+        }
+        CHECK(strcmp(sk_o, sk_c) == 0, "Comma-decimal locale altered non-string JSON numbers or structure!");
+        free(sk_o);
+        free(sk_c);
+        free(js_comma_loc);
+    }
     free(js_orig);
     free(js_clone);
+
+    /* Test Markdown inline sanitization against backticks/pipes/newlines in filenames */
+    {
+        VgaResult r_md_inj = r_clone;
+        snprintf(r_md_inj.filename, sizeof(r_md_inj.filename), "clip`inj|col\n# fake.wav");
+        char *md_inj = vga_format_markdown_ex(&r_md_inj, "en", "beginner", "female", 5.0, "2026-12-08");
+        CHECK(md_inj != NULL && strstr(md_inj, "\n# fake.wav") == NULL && strstr(md_inj, "`clip_inj_col_# fake.wav`") != NULL,
+              "Markdown filename injection was not sanitized!");
+        free(md_inj);
+    }
 
     /* Test coaching & Markdown/JSON across all 16 languages and all 3 identities on cloned take */
     const char *ids[3] = {"female", "male", "nonbinary"};
@@ -378,8 +439,8 @@ static void test_dsp_coaching_and_cloning(void) {
                 CHECK(items[c].title[0] != '\0' && items[c].what_to_do[0] != '\0', "Empty coaching fields");
             }
         }
-        char *md = vga_format_markdown_ex(&r_clone, VGA_LANG_CODES[li], "combined", "female", 10.0, "2026-12-07 22:00:00");
-        CHECK(md != NULL && strstr(md, "v1.5.0") != NULL && strstr(md, "2026-12-07 22:00:00") != NULL, "Markdown check li=%d", li);
+        char *md = vga_format_markdown_ex(&r_clone, VGA_LANG_CODES[li], "combined", "female", 10.0, "2026-12-08 00:00:00");
+        CHECK(md != NULL && strstr(md, "v1.5.1") != NULL && strstr(md, "2026-12-08 00:00:00") != NULL, "Markdown check li=%d", li);
         free(md);
     }
     vga_free_result(&r_clone);
@@ -455,6 +516,12 @@ static void test_dsp_coaching_and_cloning(void) {
         char err_sil[256] = "";
         int sil_loaded = vga_prepare_audio_from_pcm(dither, ns, 44100, 1, 705600, 3.0, "wav", "pcm_s16le", &ad_sil, err_sil, sizeof(err_sil));
         CHECK(sil_loaded == 0, "Expected -72 dBFS dead-room dither to be rejected as silence!");
+
+        int16_t *dither16 = (int16_t *)calloc((size_t)ns, sizeof(int16_t));
+        CHECK(dither16 != NULL, "dither16 alloc");
+        for (int i = 0; i < ns; ++i) dither16[i] = (int16_t)lrint(dither[i] * 32767.0f);
+        CHECK(vga_count_voiced_sec_i16(dither16, ns, 44100, 0.0, 1.0) == 0.0, "vga_count_voiced_sec_i16 must reject silence!");
+        free(dither16);
 
         /* Stationary -50 dBFS room noise + faint hum (SNR ~ 0 dB) must also reject phantom speech */
         for (int i = 0; i < ns; ++i) {

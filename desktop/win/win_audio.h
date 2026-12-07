@@ -11,46 +11,74 @@ static WAVEHDR g_wave_hdrs[LIVE_NUM_HDRS];
 static int16_t g_wave_bufs[LIVE_NUM_HDRS][LIVE_CHUNK_SAMPLES];
 static float   g_winmm_fbuf[LIVE_CHUNK_SAMPLES];
 
-static void enumerate_winmm_devices(void) {
-    int li = vga_lang_idx(g_lang);
-    g_in_dev_count = 1;
-    g_in_dev_ids[0] = WAVE_MAPPER;
-    snprintf(g_in_dev_names[0], 64, "%s", vga_ui(li, U_SYS_DEF));
-    uint32_t nin = __imp_waveInGetNumDevs();
-    for (uint32_t i = 0; i < nin && g_in_dev_count < 16; ++i) {
-        WAVEINCAPSA caps;
-        memset(&caps, 0, sizeof(caps));
-        if (__imp_waveInGetDevCapsA(i, &caps, sizeof(caps)) == 0 && caps.szPname[0]) {
-            g_in_dev_ids[g_in_dev_count] = i;
-            snprintf(g_in_dev_names[g_in_dev_count++], 64, "%.60s", caps.szPname);
-        }
-    }
-    if (g_mic_dev_idx < 0 || g_mic_dev_idx >= g_in_dev_count) g_mic_dev_idx = 0;
+typedef struct {
+    int in_count;
+    int out_count;
+    uint32_t in_ids[16];
+    uint32_t out_ids[16];
+    char in_names[16][64];
+    char out_names[16][64];
+} WinEnumScratch;
 
-    g_out_dev_count = 1;
-    g_out_dev_ids[0] = WAVE_MAPPER;
-    snprintf(g_out_dev_names[0], 64, "%s", vga_ui(li, U_SYS_DEF));
-    uint32_t nout = __imp_waveOutGetNumDevs();
-    for (uint32_t i = 0; i < nout && g_out_dev_count < 16; ++i) {
-        WAVEOUTCAPSA caps;
+static void enumerate_winmm_devices(void) {
+    WinEnumScratch *es = (WinEnumScratch *)calloc(1, sizeof(WinEnumScratch));
+    if (!es) return;
+    int li = vga_lang_idx(g_lang);
+    es->in_count = 1;
+    es->in_ids[0] = WAVE_MAPPER;
+    snprintf(es->in_names[0], 64, "%s", vga_ui(li, U_SYS_DEF));
+    uint32_t nin = __imp_waveInGetNumDevs();
+    for (uint32_t i = 0; i < nin && es->in_count < 16; ++i) {
+        WAVEINCAPSW caps;
         memset(&caps, 0, sizeof(caps));
-        if (__imp_waveOutGetDevCapsA(i, &caps, sizeof(caps)) == 0 && caps.szPname[0]) {
-            g_out_dev_ids[g_out_dev_count] = i;
-            snprintf(g_out_dev_names[g_out_dev_count++], 64, "%.60s", caps.szPname);
+        if (__imp_waveInGetDevCapsW(i, &caps, sizeof(caps)) == 0 && caps.szPname[0]) {
+            caps.szPname[31] = 0;
+            es->in_ids[es->in_count] = i;
+            win_utf16_to_utf8(caps.szPname, es->in_names[es->in_count], 64);
+            es->in_count++;
         }
     }
+
+    es->out_count = 1;
+    es->out_ids[0] = WAVE_MAPPER;
+    snprintf(es->out_names[0], 64, "%s", vga_ui(li, U_SYS_DEF));
+    uint32_t nout = __imp_waveOutGetNumDevs();
+    for (uint32_t i = 0; i < nout && es->out_count < 16; ++i) {
+        WAVEOUTCAPSW caps;
+        memset(&caps, 0, sizeof(caps));
+        if (__imp_waveOutGetDevCapsW(i, &caps, sizeof(caps)) == 0 && caps.szPname[0]) {
+            caps.szPname[31] = 0;
+            es->out_ids[es->out_count] = i;
+            win_utf16_to_utf8(caps.szPname, es->out_names[es->out_count], 64);
+            es->out_count++;
+        }
+    }
+
+    VGA_LOCK();
+    g_in_dev_count = es->in_count;
+    g_out_dev_count = es->out_count;
+    memcpy(g_in_dev_ids, es->in_ids, sizeof(g_in_dev_ids));
+    memcpy(g_out_dev_ids, es->out_ids, sizeof(g_out_dev_ids));
+    memcpy(g_in_dev_names, es->in_names, sizeof(g_in_dev_names));
+    memcpy(g_out_dev_names, es->out_names, sizeof(g_out_dev_names));
+    if (g_mic_dev_idx < 0 || g_mic_dev_idx >= g_in_dev_count) g_mic_dev_idx = 0;
     if (g_out_dev_idx < 0 || g_out_dev_idx >= g_out_dev_count) g_out_dev_idx = 0;
+    VGA_UNLOCK();
+    free(es);
 }
 
-static void stop_audio_playback(void) {
+static void stop_win_audio_playback(uint32_t timeout_ms) {
     g_playing = 0;
     g_play_anchor_ms = 0.0;
-    g_play_dur_s = 0.0;
     if (g_play_thread) {
-        __imp_WaitForSingleObject(g_play_thread, 2500U);
+        __imp_WaitForSingleObject(g_play_thread, timeout_ms);
         __imp_CloseHandle(g_play_thread);
         g_play_thread = NULL;
     }
+}
+
+static void stop_audio_playback(void) {
+    stop_win_audio_playback(2500U);
 }
 
 #define PLAY_CHUNK_SAMPLES 1024
@@ -73,9 +101,10 @@ static uint32_t MSABI playback_worker_thread(void *arg) {
     PlayJob *pj = (PlayJob *)arg;
     WinPlayRing *ring = (WinPlayRing *)calloc(1, sizeof(WinPlayRing));
     if (!ring) {
+        VGA_LOCK();
         g_playing = 0;
         g_play_anchor_ms = 0.0;
-        g_play_dur_s = 0.0;
+        VGA_UNLOCK();
         free(pj);
         return 0;
     }
@@ -92,9 +121,9 @@ static uint32_t MSABI playback_worker_thread(void *arg) {
 
     int played = 0;
     int natural_end = 0;
-    __imp_EnterCriticalSection(&g_cs);
+    VGA_LOCK();
     uint32_t dev_id = (pj->dev_idx >= 0 && pj->dev_idx < g_out_dev_count) ? g_out_dev_ids[pj->dev_idx] : WAVE_MAPPER;
-    __imp_LeaveCriticalSection(&g_cs);
+    VGA_UNLOCK();
     if (__imp_waveOutOpen(&hwo, dev_id, &wfx, 0, 0, 0) != 0 && dev_id != WAVE_MAPPER) {
         __imp_waveOutOpen(&hwo, WAVE_MAPPER, &wfx, 0, 0, 0);
     }
@@ -108,27 +137,27 @@ static uint32_t MSABI playback_worker_thread(void *arg) {
             }
         }
 
-        __imp_EnterCriticalSection(&g_cs);
+        VGA_LOCK();
         int seen_gen = g_play_seek_gen;
         int pos = g_play_sample_idx;
         if (pos < 0) pos = 0;
         if (pos > pj->n_samples) pos = pj->n_samples;
         g_play_anchor_pos_s = (pj->sr > 0) ? ((double)pos / (double)pj->sr) : 0.0;
         g_play_anchor_ms = win_now_ms();
-        __imp_LeaveCriticalSection(&g_cs);
+        VGA_UNLOCK();
 
         while (g_playing) {
             if (g_play_seek_gen != seen_gen) {
                 __imp_waveOutReset(hwo);
                 for (int i = 0; i < PLAY_NUM_HDRS; ++i) ring->queued[i] = 0;
-                __imp_EnterCriticalSection(&g_cs);
+                VGA_LOCK();
                 seen_gen = g_play_seek_gen;
                 pos = g_play_sample_idx;
                 if (pos < 0) pos = 0;
                 if (pos > pj->n_samples) pos = pj->n_samples;
                 g_play_anchor_pos_s = (pj->sr > 0) ? ((double)pos / (double)pj->sr) : 0.0;
                 g_play_anchor_ms = win_now_ms();
-                __imp_LeaveCriticalSection(&g_cs);
+                VGA_UNLOCK();
             }
 
             int aborted = 0;
@@ -137,11 +166,11 @@ static uint32_t MSABI playback_worker_thread(void *arg) {
                 if (ring->queued[i] && !(ring->hdrs[i].dwFlags & WHDR_DONE)) continue;
                 int chunk = pj->n_samples - pos;
                 if (chunk > PLAY_CHUNK_SAMPLES) chunk = PLAY_CHUNK_SAMPLES;
-                __imp_EnterCriticalSection(&g_cs);
+                VGA_LOCK();
                 const int16_t *src = g_auto_boost ? g_play_pcm_boost : g_play_pcm_raw;
                 int ok_cp = (src && g_play_n == pj->n_samples && pos + chunk <= g_play_n);
                 if (ok_cp) memcpy(ring->bufs[i], src + pos, (size_t)chunk * sizeof(int16_t));
-                __imp_LeaveCriticalSection(&g_cs);
+                VGA_UNLOCK();
                 if (!ok_cp) { aborted = 1; break; }
                 ring->hdrs[i].dwBufferLength = (uint32_t)chunk * 2U;
                 ring->hdrs[i].dwFlags &= ~WHDR_DONE;
@@ -177,12 +206,11 @@ static uint32_t MSABI playback_worker_thread(void *arg) {
         __imp_waveOutClose(hwo);
     }
 
-    __imp_EnterCriticalSection(&g_cs);
+    VGA_LOCK();
     if (natural_end || !played) g_play_pos_s = 0.0;
     g_play_anchor_ms = 0.0;
     g_playing = 0;
-    g_play_dur_s = 0.0;
-    __imp_LeaveCriticalSection(&g_cs);
+    VGA_UNLOCK();
     free(ring);
     free(pj);
     if (!g_shutting_down && g_hwnd) __imp_PostMessageA(g_hwnd, WM_APP_PLAY_DONE, 0, 0);
@@ -192,11 +220,11 @@ static uint32_t MSABI playback_worker_thread(void *arg) {
 static void start_audio_playback_at(double start_sec) {
     if (g_analyzing) return;
     stop_audio_playback();
-    __imp_EnterCriticalSection(&g_cs);
+    VGA_LOCK();
     int n = g_play_n, sr = g_play_sr, dev_idx = g_out_dev_idx;
     const int16_t *src = g_auto_boost ? g_play_pcm_boost : g_play_pcm_raw;
     if (!src || n <= 0 || sr <= 0) {
-        __imp_LeaveCriticalSection(&g_cs);
+        VGA_UNLOCK();
         return;
     }
     double tot = (double)n / (double)sr;
@@ -209,16 +237,14 @@ static void start_audio_playback_at(double start_sec) {
     g_play_anchor_pos_s = cl_s;
     g_play_anchor_ms = 0.0;
     g_play_seek_gen++;
-    __imp_LeaveCriticalSection(&g_cs);
+    VGA_UNLOCK();
 
     PlayJob *pj = (PlayJob *)calloc(1, sizeof(PlayJob));
     if (!pj) return;
     pj->n_samples = n; pj->sr = sr; pj->dev_idx = dev_idx;
-    g_play_t0_ms = win_now_ms();
-    g_play_dur_s = tot;
     g_playing = 1;
     g_play_thread = __imp_CreateThread(NULL, 0, playback_worker_thread, pj, 0, NULL);
-    if (!g_play_thread) { g_playing = 0; g_play_dur_s = 0.0; free(pj); }
+    if (!g_play_thread) { g_playing = 0; free(pj); }
 }
 
 static void stop_winmm_capture(void) {
@@ -238,13 +264,14 @@ static int start_winmm_capture(int dev_idx) {
     stop_winmm_capture();
     stop_audio_playback();
     if (!g_hwnd) return 0;
-    __imp_EnterCriticalSection(&g_cs);
+    VGA_LOCK();
     g_live_len = 0;
     memset(&g_live_snap, 0, sizeof(g_live_snap));
     g_live_hist_n = 0;
     g_live_smooth_rms = 0.0;
     g_live_peak_lvl = 0.0;
-    __imp_LeaveCriticalSection(&g_cs);
+    uint32_t dev_id = (dev_idx >= 0 && dev_idx < g_in_dev_count) ? g_in_dev_ids[dev_idx] : WAVE_MAPPER;
+    VGA_UNLOCK();
 
     if (__imp_waveInGetNumDevs() == 0) return 0;
 
@@ -257,7 +284,6 @@ static int start_winmm_capture(int dev_idx) {
     wfx.nBlockAlign = 2;
     wfx.nAvgBytesPerSec = 88200;
 
-    uint32_t dev_id = (dev_idx >= 0 && dev_idx < g_in_dev_count) ? g_in_dev_ids[dev_idx] : WAVE_MAPPER;
     if (__imp_waveInOpen(&g_wave_in, dev_id, &wfx, (uint64_t)g_hwnd, 0, CALLBACK_WINDOW) != 0) {
         if (dev_id != WAVE_MAPPER) {
             if (__imp_waveInOpen(&g_wave_in, WAVE_MAPPER, &wfx, (uint64_t)g_hwnd, 0, CALLBACK_WINDOW) != 0) {

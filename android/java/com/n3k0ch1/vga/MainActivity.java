@@ -42,17 +42,13 @@ public class MainActivity extends Activity {
     enum ScreenMode { WELCOME, LIVE, ANALYZING, RESULT }
 
     static final class SessionTake {
-        final int takeSeq;
         int nativeTakeId;
         AnalysisResult result;
-        String rawJson;
         boolean isLatestNativeAudio;
 
-        SessionTake(int takeSeq, int nativeTakeId, AnalysisResult result, String rawJson, boolean isLatestNativeAudio) {
-            this.takeSeq = takeSeq;
+        SessionTake(int nativeTakeId, AnalysisResult result, boolean isLatestNativeAudio) {
             this.nativeTakeId = nativeTakeId;
             this.result = result;
-            this.rawJson = rawJson;
             this.isLatestNativeAudio = isLatestNativeAudio;
         }
     }
@@ -88,7 +84,6 @@ public class MainActivity extends Activity {
     AnalysisResult currentResult = null;
     final List<SessionTake> sessionTakes = new ArrayList<>();
     int activeTakeIdx = -1;
-    private int nextTakeSeq = 1;
     private short[] latestNativePlayPcm = null;
     private int latestNativePlaySr = 44100;
 
@@ -119,12 +114,12 @@ public class MainActivity extends Activity {
     ChartViews.GaugeBarView liveGaugeBar;
     LiveTransportViews.MicLevelBarView liveLevelBar;
     LiveTransportViews.LiveChartsView liveChartsView;
-    View liveStartBtn, liveStopBtn, liveRecDot;
+    View liveRecDot;
     final View[] livePromptChips = new View[4];
     final TextView[] livePromptChipTvs = new TextView[4];
 
     // Playback / Copy / Scroll handles updated in-place
-    View playToggleBtn, playbackBarCard;
+    View playToggleBtn;
     ImageView playToggleIcon;
     TextView playToggleLabel, playbackTimeTv;
     View stripPlayBtn, stripBoostBtn;
@@ -255,7 +250,7 @@ public class MainActivity extends Activity {
         }
 
         if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
+            setDecorFitsSystemWindowsCompat(getWindow());
         }
         if (Build.VERSION.SDK_INT >= 28) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -277,6 +272,7 @@ public class MainActivity extends Activity {
         rootOverlayFrame.addView(modalHost);
 
         rootOverlayFrame.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @SuppressWarnings("deprecation")
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                 int nl, nt, nr, nb;
@@ -368,11 +364,21 @@ public class MainActivity extends Activity {
         dismissDropdownPopup();
         stopLiveMeterTicker();
         stopPlaybackTicker();
-        recorder.stopAndDiscard();
+        if (!isChangingConfigurations()) {
+            recorder.stopAndDiscard();
+        }
         player.stop();
         super.onDestroy();
     }
 
+    @SuppressWarnings("deprecation")
+    private static void setDecorFitsSystemWindowsCompat(Window w) {
+        if (w != null && Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
         if (activeDropdownPopup != null && activeDropdownPopup.isShowing()) {
@@ -390,7 +396,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (showSettingsModal) { closeSettingsModal(); return; }
-        if (showHelpModal) { showHelpModal = false; rebuildModalOverlay(); return; }
+        if (showHelpModal) { closeHelpModal(); return; }
         if (screenMode == ScreenMode.ANALYZING) {
             nextAnalysisSeq();
             screenMode = (currentResult != null) ? ScreenMode.RESULT : ScreenMode.WELCOME;
@@ -474,6 +480,7 @@ public class MainActivity extends Activity {
         }
     }
 
+    @SuppressWarnings("deprecation")
     private void updateWindowSystemBars() {
         Window w = getWindow();
         if (w == null || pal == null || layout == null) return;
@@ -933,7 +940,7 @@ public class MainActivity extends Activity {
                             sessionTakes.remove(0);
                         }
                         int tid = NativeBridge.nativeSaveCurrentToTakeSlot(0);
-                        sessionTakes.add(new SessionTake(nextTakeSeq++, tid, r, json, true));
+                        sessionTakes.add(new SessionTake(tid, r, true));
                         activeTakeIdx = sessionTakes.size() - 1;
                     } else {
                         int latestIdx = -1;
@@ -944,11 +951,10 @@ public class MainActivity extends Activity {
                             SessionTake st = sessionTakes.get(latestIdx);
                             st.nativeTakeId = NativeBridge.nativeSaveCurrentToTakeSlot(st.nativeTakeId);
                             st.result = r;
-                            st.rawJson = json;
                             activeTakeIdx = latestIdx;
                         } else {
                             int tid = NativeBridge.nativeSaveCurrentToTakeSlot(0);
-                            sessionTakes.add(new SessionTake(nextTakeSeq++, tid, r, json, true));
+                            sessionTakes.add(new SessionTake(tid, r, true));
                             activeTakeIdx = sessionTakes.size() - 1;
                         }
                     }
@@ -1005,17 +1011,7 @@ public class MainActivity extends Activity {
             NativeBridge.U_AX_VOWEL, NativeBridge.U_AX_SOFT, NativeBridge.U_AX_SIB
         };
         for (int i = 0; i < ar.pillars.size() && i < axKeys.length; ++i) {
-            AnalysisResult.Pillar p = ar.pillars.get(i);
-            p.shortName = ui[axKeys[i]];
-            if (!p.hasScore()) {
-                p.status = ui[NativeBridge.U_NOT_MEASURED];
-            } else if (p.scoreFemalePct >= 58.0) {
-                p.status = ui[NativeBridge.U_LEANS_F];
-            } else if (p.scoreFemalePct <= 42.0) {
-                p.status = ui[NativeBridge.U_LEANS_M];
-            } else {
-                p.status = ui[NativeBridge.U_NEUTRAL_OV];
-            }
+            ar.pillars.get(i).shortName = ui[axKeys[i]];
         }
     }
 
@@ -1027,7 +1023,7 @@ public class MainActivity extends Activity {
                 if (json != null) {
                     AnalysisResult r = AnalysisResult.fromJson(json, currentResult);
                     int tid = NativeBridge.nativeSaveCurrentToTakeSlot(0);
-                    sessionTakes.add(new SessionTake(nextTakeSeq++, tid, r, json, true));
+                    sessionTakes.add(new SessionTake(tid, r, true));
                     activeTakeIdx = 0;
                     currentResult = r;
                 }
@@ -1049,7 +1045,6 @@ public class MainActivity extends Activity {
                     upd.analyzedEpochMs = ts;
                     if (prevNr) upd.noiseReduced = true;
                     st.result = upd;
-                    st.rawJson = tJson;
                 } else {
                     refreshArchivedTakeUiLabelsFallback(st.result);
                 }
@@ -1072,7 +1067,8 @@ public class MainActivity extends Activity {
 
     void reanalyzeWithNewGate(final int prevGateIdx) {
         if (screenMode == ScreenMode.ANALYZING || screenMode == ScreenMode.LIVE
-                || recorder.isRecording() || !NativeBridge.nativeHasResult() || !NativeBridge.nativeHasAudio()) {
+                || recorder.isRecording() || !isViewingLatestAudioTake()
+                || !NativeBridge.nativeHasResult() || !NativeBridge.nativeHasAudio()) {
             return;
         }
         preserveScrollAcrossRebuild();
@@ -1467,6 +1463,15 @@ public class MainActivity extends Activity {
         }
     }
 
+    void closeHelpModal() {
+        showHelpModal = false;
+        rebuildModalOverlay();
+        if (pendingContentRefreshOnModalClose) {
+            pendingContentRefreshOnModalClose = false;
+            rebuildContent();
+        }
+    }
+
     void refreshSettingsBodyInPlace(boolean refreshResultBehind) {
         if (!showSettingsModal || activeSettingsScroll == null || activeSettingsBody == null) {
             rebuildUi();
@@ -1503,7 +1508,8 @@ public class MainActivity extends Activity {
         savePrefs();
         Toast.makeText(this, UiStrings.resetDone(lang), Toast.LENGTH_SHORT).show();
         if (gateChanged && screenMode != ScreenMode.ANALYZING && screenMode != ScreenMode.LIVE
-                && !recorder.isRecording() && NativeBridge.nativeHasResult() && NativeBridge.nativeHasAudio()) {
+                && !recorder.isRecording() && isViewingLatestAudioTake()
+                && NativeBridge.nativeHasResult() && NativeBridge.nativeHasAudio()) {
             showSettingsModal = false;
             rebuildModalOverlay();
             reanalyzeWithNewGate(prevGate);
@@ -1556,7 +1562,6 @@ public class MainActivity extends Activity {
         playToggleBtn = null;
         playToggleIcon = null;
         playToggleLabel = null;
-        playbackBarCard = null;
         playbackTimeTv = null;
         stripPlayBtn = null;
         stripPlayIcon = null;
@@ -1569,12 +1574,18 @@ public class MainActivity extends Activity {
         copyBtnLabel = null;
         Arrays.fill(livePromptChips, null);
         Arrays.fill(livePromptChipTvs, null);
+        liveFemaleTv = null;
+        liveMaleTv = null;
+        liveMetaTv = null;
+        liveStatusTv = null;
         livePromptBodyTv = null;
         liveLevelBar = null;
         liveLevelStateTv = null;
         liveRecDot = null;
         livePitchPillTv = null;
         liveVtlPillTv = null;
+        liveGaugeBar = null;
+        liveChartsView = null;
 
         LinearLayout shell = new LinearLayout(this);
         shell.setLayoutParams(new FrameLayout.LayoutParams(

@@ -5,13 +5,10 @@
 
 /* -------------------------------------------------------------------------
    Unified 16-Language Extended UI Catalog (Desktop + Details + Android JNI)
-   Language index [0..15] matches VGA_UI_LANGS in vga_i18n.h:
+   Language index [0..15] matches VGA_LANG_CODES in vga_i18n.h:
    0:en, 1:de, 2:es, 3:fr, 4:it, 5:pt, 6:nl, 7:pl,
    8:ru, 9:ja, 10:zh, 11:ko, 12:tr, 13:uk, 14:sv, 15:id
    ------------------------------------------------------------------------- */
-
-#define VGA_DESK_MAX_LANGS 16
-#define VGA_EXT_MAX_LANGS  16
 
 typedef enum {
     DS_ACTIVE_DRILL = 0,
@@ -94,30 +91,19 @@ typedef enum {
 
     X_AND_WELCOME_DESC,
     X_AND_GUIDE_STEP1_SUB,
-    X_AND_OFFLINE_PILL,
     X_AND_FORMATS_PILL,
-    X_AND_PILLARS_PILL,
     X_AND_SHORT_BRAND,
-    X_AND_PLAY,
-    X_AND_STOP,
-    X_AND_PAUSE,
     X_AND_TAP_PITCH_TIMELINE_HINT,
     X_AND_PAUSED_INSPECT_FMT,
     X_AND_UNREADABLE_URI_ERROR,
     X_AND_MISSING_URI_ERROR,
     X_AND_PLAY_FROM_FMT,
     X_AND_TAP_SEGMENT_HINT,
-    X_AND_SAVE,
     X_AND_SHARE,
-    X_AND_CANCEL,
-    X_AND_SHOW_TIPS,
     X_AND_RESET_DEFAULTS,
-    X_AND_RESET_DONE,
     X_AND_EXPORTING,
-    X_AND_SAVING,
     X_AND_MIC_LEVEL,
     X_AND_LEFT_SUFFIX,
-    X_AND_RECORDING_BADGE,
     X_AND_MIC_QUIET,
     X_AND_MIC_GOOD,
     X_AND_MIC_LOUD,
@@ -130,7 +116,6 @@ typedef enum {
     X_AND_METRIC_F3_F4,
     X_AND_METRIC_VTL,
     X_AND_METRIC_H1_H2_HNR,
-    X_AND_DET_FORMAT,
     X_AND_DET_DURATION,
     X_AND_DET_SIGNAL,
     X_AND_DET_FRAMES,
@@ -142,37 +127,15 @@ typedef enum {
     X_AND_BOOST_HINT,
     X_AND_ON_WORD,
     X_AND_OFF_WORD,
-    X_AND_ACTIVE_DRILL_TITLE,
     X_AND_TAP_CHART_HINT,
     X_AND_OPEN_F1_FMT,
-    X_AND_VOWEL_F1_TIP_FMT,
-    X_AND_VOWEL_F2_TIP_FMT,
-    X_AND_HIST_FRAMES_FMT,
     X_AND_RECORDING_NOTICE,
-    X_AND_MODE_SWITCHED_TOAST,
     X_AND_BOOST_STATUS,
-    X_AND_LIVE_PITCH_LABEL,
-    X_AND_LIVE_VTL_LABEL,
-    X_AND_ONBOARDING_TITLE,
-    X_AND_ONBOARDING_SUBTITLE,
-    X_AND_IDENTITY_FEMALE_SHORT,
-    X_AND_IDENTITY_FEMALE_DESC,
-    X_AND_IDENTITY_MALE_SHORT,
-    X_AND_IDENTITY_MALE_DESC,
-    X_AND_IDENTITY_NONBINARY_SHORT,
-    X_AND_IDENTITY_NONBINARY_DESC,
-    X_AND_VOICE_GOAL_LABEL,
-    X_AND_VOICE_IDENTITY_TITLE,
-    X_AND_NOISE_FILTER_LABEL,
     X_AND_NOISE_REDUCED_BADGE,
-    X_AND_TAKE_PILL_FMT,
-    X_AND_BASELINE_TAKE_BADGE,
-    X_AND_VS_PREV_TAKE_FMT,
     X_AND_ARCHIVED_TAKE_HINT,
     X_AND_LATEST_TAKE_BTN,
     X_AND_LIVE_TARGET_BAND_FMT,
     X_AND_LIVE_IN_TARGET_BADGE,
-    X_AND_MED_SHORT,
     X_AND_ERR_MIC_INIT,
     X_AND_ERR_MIC_START,
     X_AND_ERR_MIC_READ_FMT,
@@ -181,10 +144,7 @@ typedef enum {
     X_EXT_COUNT
 } VgaExtStrKey;
 
-#define X_AND_FIRST_KEY X_AND_WELCOME_DESC
-#define X_AND_KEY_COUNT (X_EXT_COUNT - X_AND_FIRST_KEY)
-
-static const char *const VGA_EXT_STRS[X_EXT_COUNT][VGA_EXT_MAX_LANGS] = {
+static const char *const VGA_EXT_STRS[X_EXT_COUNT][VGA_NUM_LANGS] = {
     [DS_ACTIVE_DRILL] = {
         "Practice Drill", "Aktive Übung", "Ejercicio práctico", "Exercice actif",
         "Esercizio attivo", "Exercício ativo", "Actieve oefening", "Ćwiczenie",
@@ -647,47 +607,17 @@ static const char *const VGA_EXT_STRS[X_EXT_COUNT][VGA_EXT_MAX_LANGS] = {
         "Нажмите «Выбрать аудио» для аудио/видео, поделитесь из другого приложения или включите микрофон.", "「音声ファイルを選択」で音声・動画を開くか、他アプリから共有、またはライブ録音を使います。", "点击“选择音频文件”打开音视频片段，从其他应用分享，或点击“实时录音”使用麦克风。", "‘오디오 파일 선택’을 눌러 오디오/비디오를 열거나, 다른 앱에서 공유하거나, ‘실시간 녹음’을 사용하세요.",
         "Ses/video açmak için Ses Dosyası Seç'e dokunun, başka uygulamadan paylaşın veya Canlı Kayıt'ı kullanın.", "Натисніть «Вибрати аудіофайл» для відкриття аудіо/відео, поділіться з іншого додатка або увімкніть запис наживо.", "Tryck på Välj ljudfil för ljud/video, dela från en annan app eller tryck på Liveinspelning för mikrofonen.", "Ketuk Pilih File Audio untuk membuka klip audio/video, bagikan dari aplikasi lain, atau ketuk Rekam Langsung."
     },
-    [X_AND_OFFLINE_PILL] = {
-        "100% Offline", "100% Offline", "100% Sin conexión", "100% Hors ligne",
-        "100% Offline", "100% Offline", "100% Offline", "100% Offline",
-        "100% Оффлайн", "完全オフライン", "100% 离线", "100% 오프라인",
-        "%100 Çevrimdışı", "100% Офлайн", "Helt offline", "100% Luring"
-    },
     [X_AND_FORMATS_PILL] = {
         "Audio & Video", "Audio & Video", "Audio y Vídeo", "Audio & Vidéo",
         "Audio e Video", "Áudio e Vídeo", "Audio en Video", "Audio i Wideo",
         "Аудио и Видео", "音声・動画対応", "音频与视频", "오디오 및 비디오",
         "Ses ve Video", "Аудіо та Відео", "Ljud & Video", "Audio dan Video"
     },
-    [X_AND_PILLARS_PILL] = {
-        "5 Voice Pillars", "5 Stimm-Säulen", "5 Pilares Vocales", "5 Piliers Vocaux",
-        "5 Pilastri Vocali", "5 Pilares Vocais", "5 Stempijlers", "5 Filarów Głosu",
-        "5 Опор Голоса", "5つの音声指標", "5 项声音指标", "5대 음성 지표",
-        "5 Ses Sütunu", "5 Опор Голосу", "5 Röstpelare", "5 Pilar Suara"
-    },
     [X_AND_SHORT_BRAND] = {
         "Voice Analyzer", "Stimm-Analyzer", "Analizador Vocal", "Analyseur Vocal",
         "Analisi Vocale", "Analisador Vocal", "Stem-Analyzer", "Analizator Głosu",
         "Анализ Голоса", "音声アナライザー", "语音声学分析", "음성 분석기",
         "Ses Analizörü", "Аналіз Голосу", "Röstanalysator", "Analisis Suara"
-    },
-    [X_AND_PLAY] = {
-        "Play", "Abspielen", "Reproducir", "Lire",
-        "Riproduci", "Ouvir", "Afspelen", "Odtwórz",
-        "Играть", "再生", "播放", "재생",
-        "Oynat", "Відтворити", "Spela", "Putar"
-    },
-    [X_AND_STOP] = {
-        "Stop", "Stopp", "Detener", "Arrêter",
-        "Ferma", "Parar", "Stop", "Stop",
-        "Стоп", "停止", "停止", "정지",
-        "Durdur", "Стоп", "Stopp", "Berhenti"
-    },
-    [X_AND_PAUSE] = {
-        "Pause", "Pause", "Pausa", "Pause",
-        "Pausa", "Pausa", "Pauze", "Pauza",
-        "Пауза", "一時停止", "暂停", "일시정지",
-        "Duraklat", "Пауза", "Paus", "Jeda"
     },
     [X_AND_TAP_PITCH_TIMELINE_HINT] = {
         "Tap Pitch Over Time to play from there · Drag while paused to inspect Hz", "Tippe im Tonhöhenverlauf zum Abspielen · Im Pausemodus ziehen zum Prüfen", "Toca la línea de tono para reproducir · Arrastra en pausa para ver Hz", "Touchez la courbe pour écouter · Glissez en pause pour inspecter les Hz",
@@ -725,29 +655,11 @@ static const char *const VGA_EXT_STRS[X_EXT_COUNT][VGA_EXT_MAX_LANGS] = {
         "Нажмите на строку 0,5 с для воспроизведения этого отрезка", "0.5秒ごとの行をタップするとその区間から再生します", "点击任意 0.5 秒分段行即可跳转并从该处播放", "0.5초 구간 행을 탭하면 해당 위치로 이동하여 재생합니다",
         "O bölümden oynatmak için herhangi bir 0,5 sn satırına dokunun", "Торкніться будь-якого рядка 0,5 с, щоб відтворити з цього відрізка", "Tryck på valfri 0,5s-rad för att hoppa dit och spela upp", "Ketuk baris 0,5d mana saja untuk melompat & memutar segmen tersebut"
     },
-    [X_AND_SAVE] = {
-        "Save", "Speichern", "Guardar", "Enregistrer",
-        "Salva", "Salvar", "Opslaan", "Zapisz",
-        "Сохранить", "保存", "保存", "저장",
-        "Kaydet", "Зберегти", "Spara", "Simpan"
-    },
     [X_AND_SHARE] = {
         "Share", "Teilen", "Compartir", "Partager",
         "Condividi", "Compartilhar", "Delen", "Udostępnij",
         "Поделиться", "共有", "分享", "공유",
         "Paylaş", "Поділитися", "Dela", "Bagikan"
-    },
-    [X_AND_CANCEL] = {
-        "Cancel", "Abbrechen", "Cancelar", "Annuler",
-        "Annulla", "Cancelar", "Annuleren", "Anuluj",
-        "Отмена", "キャンセル", "取消", "취소",
-        "İptal", "Скасувати", "Avbryt", "Batal"
-    },
-    [X_AND_SHOW_TIPS] = {
-        "Show Coaching Tips", "Tipps einblenden", "Mostrar consejos", "Afficher conseils",
-        "Mostra consigli", "Mostrar dicas", "Tips tonen", "Pokaż wskazówki",
-        "Показать советы", "コーチングを表示", "显示训练建议", "코칭 팁 보기",
-        "Koçluk İpuçlarını Göster", "Показати поради", "Visa rösttips", "Tampilkan Tips Latihan"
     },
     [X_AND_RESET_DEFAULTS] = {
         "Reset to Defaults", "Standardwerte wiederherstellen", "Restablecer ajustes", "Réinitialiser",
@@ -755,23 +667,11 @@ static const char *const VGA_EXT_STRS[X_EXT_COUNT][VGA_EXT_MAX_LANGS] = {
         "Сбросить настройки", "初期設定に戻す", "恢复默认设置", "기본값으로 초기화",
         "Varsayılanlara Sıfırla", "Скинути налаштування", "Återställ standard", "Atur Ulang ke Awal"
     },
-    [X_AND_RESET_DONE] = {
-        "Settings reset to defaults.", "Einstellungen zurückgesetzt.", "Ajustes restablecidos.", "Paramètres réinitialisés.",
-        "Impostazioni ripristinate.", "Configurações restauradas.", "Instellingen hersteld.", "Przywrócono domyślne ustawienia.",
-        "Настройки сброшены.", "設定をリセットしました。", "已恢复默认设置。", "설정이 기본값으로 초기화되었습니다.",
-        "Ayarlar varsayılanlara sıfırlandı.", "Налаштування скинуто до стандартних.", "Inställningarna har återställts.", "Pengaturan dikembalikan ke awal."
-    },
     [X_AND_EXPORTING] = {
         "Preparing export…", "Export wird vorbereitet…", "Preparando exportación…", "Préparation de l'export…",
         "Preparazione esportazione…", "Preparando exportação…", "Export voorbereiden…", "Przygotowywanie eksportu…",
         "Подготовка экспорта…", "エクスポート準備中…", "正在准备导出…", "내보내기 준비 중…",
         "Dışa aktarma hazırlanıyor…", "Підготовка експорту…", "Förbereder export…", "Menyiapkan ekspor…"
-    },
-    [X_AND_SAVING] = {
-        "Saving file…", "Datei wird gespeichert…", "Guardando archivo…", "Enregistrement…",
-        "Salvataggio…", "Salvando arquivo…", "Bestand opslaan…", "Zapisywanie pliku…",
-        "Сохранение файла…", "保存中…", "正在保存文件…", "파일 저장 중…",
-        "Dosya kaydediliyor…", "Збереження файлу…", "Sparar fil…", "Menyimpan file…"
     },
     [X_AND_MIC_LEVEL] = {
         "Mic Level", "Mikrofonpegel", "Nivel de micro", "Niveau micro",
@@ -784,12 +684,6 @@ static const char *const VGA_EXT_STRS[X_EXT_COUNT][VGA_EXT_MAX_LANGS] = {
         "rim.", "rest.", "over", "pozost.",
         "ост.", "残り", "剩余", "남음",
         "kaldı", "залиш.", "kvar", "tersisa"
-    },
-    [X_AND_RECORDING_BADGE] = {
-        "REC", "AUFN", "GRAB", "ENR",
-        "REG", "GRAV", "OPN", "NAG",
-        "ЗАП", "録音中", "录音", "녹음",
-        "KAYIT", "ЗАП", "INSP", "REKAM"
     },
     [X_AND_MIC_QUIET] = {
         "Quiet", "Leise", "Bajo", "Faible",
@@ -863,12 +757,6 @@ static const char *const VGA_EXT_STRS[X_EXT_COUNT][VGA_EXT_MAX_LANGS] = {
         "H1–H2 / HNR", "H1–H2 / HNR", "H1–H2 / 谐噪比", "H1–H2 / 배음비",
         "H1–H2 / HNR", "H1–H2 / ГШС", "H1–H2 / HNR", "H1–H2 / HNR"
     },
-    [X_AND_DET_FORMAT] = {
-        "Format / Codec", "Format / Codec", "Formato / Códec", "Format / Codec",
-        "Formato / Codec", "Formato / Codec", "Formaat / Codec", "Format / Kodek",
-        "Формат / Кодек", "形式 / コーデック", "格式 / 编解码器", "형식 / 코덱",
-        "Biçim / Kodek", "Формат / Кодек", "Format / Kodek", "Format / Kodek"
-    },
     [X_AND_DET_DURATION] = {
         "Duration", "Dauer", "Duración", "Durée",
         "Durata", "Duração", "Duur", "Czas trwania",
@@ -935,12 +823,6 @@ static const char *const VGA_EXT_STRS[X_EXT_COUNT][VGA_EXT_MAX_LANGS] = {
         "ВЫКЛ", "オフ", "关", "꺼짐",
         "KAPALI", "ВИМК", "AV", "MATI"
     },
-    [X_AND_ACTIVE_DRILL_TITLE] = {
-        "Practice Drill", "Aktive Übung", "Ejercicio práctico", "Exercice guidé",
-        "Esercizio attivo", "Exercício ativo", "Oefening", "Ćwiczenie",
-        "Упражнение", "練習ドリル", "跟练项目", "실습 훈련",
-        "Uygulama Egzersizi", "Практична вправа", "Övning", "Latihan Praktik"
-    },
     [X_AND_TAP_CHART_HINT] = {
         "Touch & drag chart to inspect values", "Diagramm antippen & ziehen für genaue Werte", "Toca y arrastra en el gráfico para ver valores", "Touchez et glissez sur le graphe pour inspecter",
         "Tocca e trascina sul grafico per i dettagli", "Toque e arraste no gráfico para inspecionar", "Tik en sleep op de grafiek voor waarden", "Dotknij i przeciągnij wykres, aby sprawdzić dane",
@@ -953,35 +835,11 @@ static const char *const VGA_EXT_STRS[X_EXT_COUNT][VGA_EXT_MAX_LANGS] = {
         "Откр. F1=%.0f", "開母音 F1=%.0f", "开口 F1=%.0f", "개모음 F1=%.0f",
         "Açık F1=%.0f", "Відкр. F1=%.0f", "Öppen F1=%.0f", "F1 terbuka=%.0f"
     },
-    [X_AND_VOWEL_F1_TIP_FMT] = {
-        "F1 (Openness): %.0f Hz", "F1 (Öffnung): %.0f Hz", "F1 (Apertura): %.0f Hz", "F1 (Ouverture) : %.0f Hz",
-        "F1 (Apertura): %.0f Hz", "F1 (Abertura): %.0f Hz", "F1 (Opening): %.0f Hz", "F1 (Otwartość): %.0f Hz",
-        "F1 (Открытость): %.0f Hz", "F1 (口の開き): %.0f Hz", "F1 (开口度): %.0f Hz", "F1 (개구도): %.0f Hz",
-        "F1 (Açıklık): %.0f Hz", "F1 (Відкритість): %.0f Hz", "F1 (Öppenhet): %.0f Hz", "F1 (Bukaan): %.0f Hz"
-    },
-    [X_AND_VOWEL_F2_TIP_FMT] = {
-        "F2 (Brightness): %.0f Hz", "F2 (Helligkeit): %.0f Hz", "F2 (Brillo): %.0f Hz", "F2 (Clarté) : %.0f Hz",
-        "F2 (Brillantezza): %.0f Hz", "F2 (Brilho): %.0f Hz", "F2 (Helderheid): %.0f Hz", "F2 (Jasność): %.0f Hz",
-        "F2 (Яркость): %.0f Hz", "F2 (明るさ): %.0f Hz", "F2 (明亮度): %.0f Hz", "F2 (밝기): %.0f Hz",
-        "F2 (Parlaklık): %.0f Hz", "F2 (Яскравість): %.0f Hz", "F2 (Ljushet): %.0f Hz", "F2 (Kecerahan): %.0f Hz"
-    },
-    [X_AND_HIST_FRAMES_FMT] = {
-        "Frames: %d (%.1f%%)", "Frames: %d (%.1f%%)", "Marcos: %d (%.1f%%)", "Trames : %d (%.1f%%)",
-        "Fotogrammi: %d (%.1f%%)", "Quadros: %d (%.1f%%)", "Frames: %d (%.1f%%)", "Ramki: %d (%.1f%%)",
-        "Кадры: %d (%.1f%%)", "フレーム: %d (%.1f%%)", "帧数: %d (%.1f%%)", "프레임: %d (%.1f%%)",
-        "Kare: %d (%%%.1f)", "Кадри: %d (%.1f%%)", "Ramar: %d (%.1f%%)", "Bingkai: %d (%.1f%%)"
-    },
     [X_AND_RECORDING_NOTICE] = {
         "Recording Quality Alert", "Aufnahme-Hinweis", "Aviso de calidad", "Alerte qualité audio",
         "Avviso qualità audio", "Alerta de qualidade", "Opname-waarschuwing", "Uwaga dotycząca jakości",
         "Внимание к качеству записи", "録音品質の注意", "录音质量提示", "녹음 품질 알림",
         "Kayıt Kalitesi Uyarısı", "Попередження про якість запису", "Kvalitetsnotis för inspelning", "Peringatan Kualitas Rekaman"
-    },
-    [X_AND_MODE_SWITCHED_TOAST] = {
-        "Explanation style:", "Erklärungs-Stil:", "Estilo de explicación:", "Style d'explication :",
-        "Stile spiegazione:", "Estilo de explicação:", "Uitlegstijl:", "Styl opisu:",
-        "Стиль пояснений:", "解説モード:", "解析模式:", "설명 방식:",
-        "Açıklama stili:", "Стиль пояснень:", "Förklaringsstil:", "Gaya penjelasan:"
     },
     [X_AND_BOOST_STATUS] = {
         "WAV Boost", "WAV-Boost", "Realce WAV", "Boost WAV",
@@ -989,107 +847,11 @@ static const char *const VGA_EXT_STRS[X_EXT_COUNT][VGA_EXT_MAX_LANGS] = {
         "Усиление WAV", "WAV音量ブースト", "WAV 增益", "WAV 증폭",
         "WAV Güçlendirme", "Підсилення WAV", "WAV-förstärkn.", "Penguat WAV"
     },
-    [X_AND_LIVE_PITCH_LABEL] = {
-        "Live Pitch", "Live-Tonhöhe", "Tono en vivo", "Hauteur direct",
-        "Tono live", "Tom ao vivo", "Live toonhoogte", "Ton na żywo",
-        "Тон (F0)", "現在ピッチ", "实时音高", "실시간 음높이",
-        "Canlı Perde", "Живий тон", "Livetonhöjd", "Nada Langsung"
-    },
-    [X_AND_LIVE_VTL_LABEL] = {
-        "Live Resonance", "Live-Resonanz", "Resonancia", "Résonance",
-        "Risonanza", "Ressonância", "Resonantie", "Rezonans",
-        "Резонанс", "共鳴サイズ", "实时共鸣", "실시간 공명",
-        "Canlı Rezonans", "Резонанс", "Liveresonans", "Resonansi"
-    },
-    [X_AND_ONBOARDING_TITLE] = {
-        "Choose Your Identity & Voice Goal", "Identität & Stimmziel wählen", "Elige tu identidad y objetivo vocal", "Choisissez votre identité et objectif vocal",
-        "Scegli la tua identità e obiettivo vocale", "Escolha sua identidade e objetivo vocal", "Kies je identiteit en stemdoel", "Wybierz tożsamość i cel głosowy",
-        "Выберите идентичность и цель голоса", "アイデンティティと声の目標を選択", "选择您的身份认同与声音目标", "정체성 및 음성 목표 선택",
-        "Kimliğinizi ve Ses Hedefinizi Seçin", "Оберіть свою ідентичність і мету голосу", "Välj din identitet och ditt röstmål", "Pilih Identitas & Target Suara Anda"
-    },
-    [X_AND_ONBOARDING_SUBTITLE] = {
-        "Stored privately on this device to tailor coaching targets and practice drills. Change anytime.", "Lokal auf diesem Gerät gespeichert, um Coaching-Ziele und Übungen anzupassen. Jederzeit änderbar.", "Se guarda localmente para personalizar objetivos de entrenamiento y ejercicios. Cambiable en cualquier momento.", "Enregistré localement pour adapter les objectifs de coaching et les exercices. Modifiable à tout moment.",
-        "Salvato localmente per personalizzare obiettivi e esercizi di coaching. Modificabile in qualsiasi momento.", "Salvo localmente para personalizar metas e exercícios de treinamento. Alterável a qualquer momento.", "Lokaal opgeslagen om coachingdoelen en oefeningen op maat te maken. Altijd aanpasbaar.", "Przechowywane lokalnie, aby dopasować cele treningowe i ćwiczenia. Można zmienić w dowolnym momencie.",
-        "Хранится локально для настройки целей и упражнений. Можно изменить в любое время.", "コーチング目標と練習ドリルを調整するため端末内にのみ保存されます。いつでも変更できます。", "仅保存在本机，用于定制专属发声目标与训练项目，随时可更改。", "코칭 목표와 연습 훈련을 맞춤 설정하기 위해 기기 내부에만 저장되며 언제든 변경할 수 있습니다.",
-        "Koçluk hedeflerini ve egzersizleri uyarlamak için yalnızca bu cihazda saklanır. İstediğiniz zaman değiştirebilirsiniz.", "Зберігається лише на цьому пристрої для підбору цілей та вправ. Можна змінити будь-коли.", "Sparas privat på enheten för att anpassa coachningsmål och övningar. Kan ändras när som helst.", "Disimpan secara pribadi di perangkat ini untuk menyesuaikan target latihan. Dapat diubah kapan saja."
-    },
-    [X_AND_IDENTITY_FEMALE_SHORT] = {
-        "Female", "Weiblich", "Femenino", "Féminin",
-        "Femminile", "Feminino", "Vrouwelijk", "Kobieta",
-        "Женский", "女性", "女性", "여성",
-        "Kadın", "Жіночий", "Kvinnlig", "Perempuan"
-    },
-    [X_AND_IDENTITY_FEMALE_DESC] = {
-        "Brighter resonance, lifted F1/F2 vowel brightness, and higher conversational pitch range", "Hellere Resonanz, angehobene Vokal-Brillanz (F1/F2) und höhere Sprechstimmlage", "Resonancia más brillante, mayor brillo vocálico F1/F2 y rango tonal conversacional alto", "Résonance plus claire, brillance vocalique F1/F2 accrue et registre conversationnel haut",
-        "Risonanza più brillante, chiarezza vocalica F1/F2 e registro conversazionale acuto", "Ressonância mais brilhante, clareza vocálica F1/F2 e faixa tonal conversacional alta", "Heldere resonantie, verlichte F1/F2-klinkerhelderheid en hoger spreekbereik", "Jaśniejszy rezonans, podniesiona barwa F1/F2 i wyższy rejestr konwersacyjny",
-        "Более светлый резонанс, высокая яркость гласных F1/F2 и высокий речевой диапазон", "明るい共鳴、高めのF1/F2母音の響き、および高めの会話ピッチ域を目標にします", "更明亮的共鸣、更高的 F1/F2 元音明亮度与偏高的日常说话音域", "더 밝은 공명, 높은 F1/F2 모음 밝기 및 높은 일상 대화 음역대",
-        "Daha parlak rezonans, yükseltilmiş F1/F2 ünlü parlaklığı ve daha tiz konuşma perdesi", "Світліший резонанс, вища яскравість голосних F1/F2 та вищий розмовний діапазон", "Ljusare resonans, lyft F1/F2-vokalklang och högre samtalsregister", "Resonansi lebih cerah, kecerahan vokal F1/F2 lebih tinggi, dan rentang nada bicara tinggi"
-    },
-    [X_AND_IDENTITY_MALE_SHORT] = {
-        "Male", "Männlich", "Masculino", "Masculin",
-        "Maschile", "Masculino", "Mannelijk", "Mężczyzna",
-        "Мужской", "男性", "男性", "남성",
-        "Erkek", "Чоловічий", "Manlig", "Laki-laki"
-    },
-    [X_AND_IDENTITY_MALE_DESC] = {
-        "Warmer chest-grounded resonance, fuller lower formants, and grounded low pitch register", "Wärmere Brustresonanz, tiefere Formanten und ruhigere tiefe Sprechstimmlage", "Resonancia más cálida de pecho, formantes más graves y registro tonal bajo", "Résonance thoracique plus chaude, formants plus graves et registre vocal grave",
-        "Risonanza di petto più calda, formanti più profondi e registro grave stabile", "Ressonância peitoral mais encorpada, formantes graves e registro vocal baixo", "Warmere borstresonantie, lagere formanten en stabiel laag stemregister", "Cieplejszy rezonans piersiowy, niższe formanty i spokojniejszy niski rejestr",
-        "Более тёплый грудной резонанс, низкие форманты и глубокий речевой регистр", "温かみのある胸声共鳴、低めのフォルマント、落ち着いた低音域を目標にします", "温暖浑厚的胸腔共鸣、更饱满的低频共振峰与沉稳的低音区", "따뜻하고 안정된 흉성 공명, 풍부한 저역 포먼트 및 차분한 저음역대",
-        "Daha sıcak göğüs rezonansı, dolgun alt formantlar ve dengeli pes konuşma perdesi", "Тепліший грудний резонанс, глибші нижні форманти та стійкий низький регістр", "Varmare bröstresonans, fylligare lägre formanter och stabilt lågt röstläge", "Resonansi dada lebih hangat, forman rendah penuh, dan register nada bicara rendah"
-    },
-    [X_AND_IDENTITY_NONBINARY_SHORT] = {
-        "Nonbinary", "Non-binär", "No binario", "Non-binaire",
-        "Non binario", "Não binário", "Non-binair", "Niebinarna",
-        "Небинарный", "ノンバイナリー", "非二元", "논바이너리",
-        "Non-binary", "Небінарний", "Icke-binär", "Nonbiner"
-    },
-    [X_AND_IDENTITY_NONBINARY_DESC] = {
-        "Balanced neutral resonance and flexible center/overlap conversational pitch register", "Ausgewogene neutrale Resonanz und flexibler mittlerer Stimmbereich", "Resonancia neutra equilibrada y registro conversacional central flexible", "Résonance neutre équilibrée et registre vocal central flexible",
-        "Risonanza neutra bilanciata e registro conversazionale centrale flessibile", "Ressonância neutra equilibrada e registro vocal central flexível", "Gebalanceerde neutrale resonantie en flexibel midden-stemregister", "Zrównoważony neutralny rezonans i elastyczny rejestr środkowy",
-        "Сбалансированный нейтральный резонанс и гибкий средний диапазон", "バランスの取れた中性的共鳴と柔軟な中間ピッチ域を目標にします", "均衡中性的声道共鸣与灵活自然的中性重叠对话音域", "균형 잡힌 중성적 공명과 유연한 중간 대화 음역대",
-        "Dengeli nötr rezonans ve esnek orta geçişli konuşma perdesi aralığı", "Збалансований нейтральний резонанс і гнучкий середній розмовний діапазон", "Balanserad neutral resonans och flexibelt mellersta samtalsregister", "Resonansi netral seimbang dan rentang nada bicara tengah yang fleksibel"
-    },
-    [X_AND_VOICE_GOAL_LABEL] = {
-        "Voice Goal", "Stimmziel", "Objetivo vocal", "Objectif vocal",
-        "Obiettivo vocale", "Objetivo vocal", "Stemdoel", "Cel głosowy",
-        "Цель голоса", "音声目標", "声音目标", "음성 목표",
-        "Ses Hedefi", "Мета голосу", "Röstmål", "Target Suara"
-    },
-    [X_AND_VOICE_IDENTITY_TITLE] = {
-        "Voice Identity / Goal", "Stimm-Identität / Ziel", "Identidad / Objetivo vocal", "Identité / Objectif vocal",
-        "Identità / Obiettivo vocale", "Identidade / Objetivo vocal", "Stemidentiteit / Doel", "Tożsamość / Cel głosowy",
-        "Идентичность / Цель", "声のアイデンティティ / 目標", "声音身份 / 目标", "음성 정체성 / 목표",
-        "Ses Kimliği / Hedefi", "Ідентичність / Мета голосу", "Röstidentitet / Mål", "Identitas / Target Suara"
-    },
-    [X_AND_NOISE_FILTER_LABEL] = {
-        "Noise Filter", "Rauschfilter", "Filtro de ruido", "Filtre anti-bruit",
-        "Filtro antirumore", "Filtro de ruído", "Ruisfilter", "Filtr szumu",
-        "Фильтр шума", "ノイズフィルター", "降噪滤波", "노이즈 필터",
-        "Gürültü Filtresi", "Фільтр шуму", "Brusfilter", "Filter Derau"
-    },
     [X_AND_NOISE_REDUCED_BADGE] = {
         "Background noise filter applied to reduce steady hum/hiss while preserving speech clarity.", "Hintergrundrauschfilter angewandt, um gleichmäßiges Brummen/Rauschen bei erhaltener Sprachklarheit zu reduzieren.", "Se aplicó un filtro de ruido de fondo para reducir zumbidos y siseos constantes manteniendo la claridad de la voz.", "Filtre de bruit de fond appliqué pour réduire le bourdonnement/souffle continu tout en préservant la clarté vocale.",
         "Filtro antirumore applicato per ridurre ronzii e fruscii costanti preservando la chiarezza della voce.", "Filtro de ruído de fundo aplicado para reduzir zumbidos e chiados constantes mantendo a clareza da fala.", "Achtergrondruisfilter toegepast om constante brom/ruis te verminderen met behoud van spraakhelderheid.", "Zastosowano filtr szumu tła, aby zredukować stałe buczenie i syczenie przy zachowaniu wyrazistości mowy.",
         "Применён фильтр фонового шума для подавления постоянного гула и шипения с сохранением разборчивости речи.", "音声の明瞭さを保ちながら定常的なハム音やサーというノイズを抑えるため、背景ノイズフィルターを適用しました。", "已应用背景降噪滤波，在保留语音清晰度的同时抑制持续底噪与电流声。", "음성 선명도를 유지하면서 일정한 배경 험/히스 노이즈를 줄이기 위해 소음 필터가 적용되었습니다.",
         "Konuşma netliğini korurken sabit uğultu ve tıslamayı azaltmak için arka plan gürültü filtresi uygulandı.", "Застосовано фільтр фонового шуму для зменшення постійного гулу й шипіння зі збереженням чіткості мовлення.", "Bakgrundsbrusfilter har använts för att dämpa jämnt brum och brus med bibehållen talklarhet.", "Filter derau latar diterapkan untuk meredam dengung/desis konstan sambil menjaga kejernihan suara."
-    },
-    [X_AND_TAKE_PILL_FMT] = {
-        "Take %d/%d", "Aufnahme %d/%d", "Toma %d/%d", "Prise %d/%d",
-        "Prova %d/%d", "Tomada %d/%d", "Opname %d/%d", "Próba %d/%d",
-        "Дубль %d/%d", "テイク %d/%d", "第 %d/%d 次", "테이크 %d/%d",
-        "Kayıt %d/%d", "Дубль %d/%d", "Tagning %d/%d", "Rekaman %d/%d"
-    },
-    [X_AND_BASELINE_TAKE_BADGE] = {
-        "Baseline (#1)", "Basiswert (#1)", "Referencia (#1)", "Référence (#1)",
-        "Riferimento (#1)", "Base (#1)", "Basis (#1)", "Baza (#1)",
-        "База (#1)", "基準 (#1)", "基准 (#1)", "기준 (#1)",
-        "Temel (#1)", "База (#1)", "Baslinje (#1)", "Dasar (#1)"
-    },
-    [X_AND_VS_PREV_TAKE_FMT] = {
-        "vs #%d", "ggü. #%d", "vs. #%d", "vs #%d",
-        "vs #%d", "vs. #%d", "t.o.v. #%d", "wzgl. #%d",
-        "к #%d", "#%d比", "对比#%d", "#%d 대비",
-        "#%d göre", "до #%d", "mot #%d", "thd. #%d"
     },
     [X_AND_ARCHIVED_TAKE_HINT] = {
         "Viewing earlier take", "Frühere Aufnahme", "Toma anterior", "Prise précédente",
@@ -1114,12 +876,6 @@ static const char *const VGA_EXT_STRS[X_EXT_COUNT][VGA_EXT_MAX_LANGS] = {
         "In target ✓", "Na meta ✓", "In doel ✓", "W celu ✓",
         "В цели ✓", "目標内 ✓", "达标 ✓", "목표 도달 ✓",
         "Hedefte ✓", "У цілі ✓", "I mål ✓", "Sesuai ✓"
-    },
-    [X_AND_MED_SHORT] = {
-        "Med", "Med", "Med", "Méd",
-        "Med", "Med", "Med", "Med",
-        "Мед", "中央", "中位", "중앙",
-        "Med", "Мед", "Med", "Med"
     },
     [X_AND_ERR_MIC_INIT] = {
         "Microphone initialization failed. Check permission and device audio.", "Mikrofon-Initialisierung fehlgeschlagen. Bitte Berechtigung und Audio prüfen.", "Error al iniciar el micrófono. Revisa los permisos y el audio del dispositivo.", "Échec d'initialisation du micro. Vérifiez l'autorisation et l'audio.",
@@ -1155,7 +911,7 @@ static const char *const VGA_EXT_STRS[X_EXT_COUNT][VGA_EXT_MAX_LANGS] = {
 
 static inline const char *vga_ext_str(int lang_idx, int key) {
     if (key < 0 || key >= (int)X_EXT_COUNT) return "";
-    if (lang_idx < 0 || lang_idx >= VGA_EXT_MAX_LANGS) lang_idx = 0;
+    if (lang_idx < 0 || lang_idx >= VGA_NUM_LANGS) lang_idx = 0;
     const char *s = VGA_EXT_STRS[key][lang_idx];
     return (s && s[0]) ? s : VGA_EXT_STRS[key][0];
 }

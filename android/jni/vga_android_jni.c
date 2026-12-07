@@ -232,7 +232,7 @@ static jstring finish_analysis_and_store(
     if (!an_ok) {
         return make_error_json_jstring(env, err[0] ? err : "Analysis failed.");
     }
-    if (force_noise_reduced || strcmp(audio->codec, "pcm_live_dn") == 0) r.noise_reduced = 1;
+    if (force_noise_reduced) r.noise_reduced = 1;
     double proc_ms = monotonic_ms() - t0;
 
     pthread_mutex_lock(&g_mutex);
@@ -276,10 +276,6 @@ Java_com_n3k0ch1_vga_NativeBridge_nativeNormalizeLang(JNIEnv *env, jclass cls, j
     (void)cls;
     char lang[32];
     copy_jstring_utf8(env, jlang, lang, sizeof(lang), "en");
-    /* Support legacy Android Java Locale 'in' -> Indonesian 'id' */
-    if (strncmp(lang, "in", 2) == 0 && (lang[2] == '\0' || lang[2] == '-' || lang[2] == '_')) {
-        return vga_jni_new_string(env, "id");
-    }
     int li = vga_lang_idx(lang);
     return vga_jni_new_string(env, VGA_LANG_CODES[li]);
 }
@@ -333,9 +329,6 @@ Java_com_n3k0ch1_vga_NativeBridge_nativeGetUiStrings(JNIEnv *env, jclass cls, js
     (void)cls;
     char lang[32];
     copy_jstring_utf8(env, jlang, lang, sizeof(lang), "en");
-    if (strncmp(lang, "in", 2) == 0 && (lang[2] == '\0' || lang[2] == '-' || lang[2] == '_')) {
-        snprintf(lang, sizeof(lang), "id");
-    }
     int li = vga_lang_idx(lang);
 
     jclass strCls = (*env)->FindClass(env, "java/lang/String");
@@ -362,18 +355,15 @@ Java_com_n3k0ch1_vga_NativeBridge_nativeGetExtStrings(JNIEnv *env, jclass cls, j
     (void)cls;
     char lang[32];
     copy_jstring_utf8(env, jlang, lang, sizeof(lang), "en");
-    if (strncmp(lang, "in", 2) == 0 && (lang[2] == '\0' || lang[2] == '-' || lang[2] == '_')) {
-        snprintf(lang, sizeof(lang), "id");
-    }
     int li = vga_lang_idx(lang);
 
     jclass strCls = (*env)->FindClass(env, "java/lang/String");
     if (!strCls) return NULL;
-    const int n_ext = (int)X_AND_KEY_COUNT;
+    const int n_ext = (int)X_EXT_COUNT;
     jobjectArray arr = (*env)->NewObjectArray(env, n_ext, strCls, NULL);
     if (!arr) { (*env)->DeleteLocalRef(env, strCls); return NULL; }
     for (int i = 0; i < n_ext; ++i) {
-        jstring s = vga_jni_new_string(env, vga_ext_str(li, (int)X_AND_FIRST_KEY + i));
+        jstring s = vga_jni_new_string(env, vga_ext_str(li, i));
         if (!s || (*env)->ExceptionCheck(env)) {
             if (s) (*env)->DeleteLocalRef(env, s);
             (*env)->DeleteLocalRef(env, arr);
@@ -392,9 +382,6 @@ Java_com_n3k0ch1_vga_NativeBridge_nativeGetPassages(JNIEnv *env, jclass cls, jst
     (void)cls;
     char lang[32];
     copy_jstring_utf8(env, jlang, lang, sizeof(lang), "en");
-    if (strncmp(lang, "in", 2) == 0 && (lang[2] == '\0' || lang[2] == '-' || lang[2] == '_')) {
-        snprintf(lang, sizeof(lang), "id");
-    }
 
     jclass strCls = (*env)->FindClass(env, "java/lang/String");
     if (!strCls) return NULL;
@@ -632,20 +619,6 @@ Java_com_n3k0ch1_vga_NativeBridge_nativeSaveCurrentToTakeSlot(JNIEnv *env, jclas
     return (jint)tid;
 }
 
-JNIEXPORT void JNICALL
-Java_com_n3k0ch1_vga_NativeBridge_nativeClearTakeSlots(JNIEnv *env, jclass cls) {
-    (void)env; (void)cls;
-    pthread_mutex_lock(&g_mutex);
-    for (int i = 0; i < VGA_MAX_SESSION_TAKES; ++i) {
-        if (g_jni_takes[i].valid) {
-            vga_free_result(&g_jni_takes[i].res);
-        }
-        memset(&g_jni_takes[i], 0, sizeof(g_jni_takes[i]));
-    }
-    g_next_take_ring = 0;
-    pthread_mutex_unlock(&g_mutex);
-}
-
 JNIEXPORT jstring JNICALL
 Java_com_n3k0ch1_vga_NativeBridge_nativeReformatTake(
     JNIEnv *env, jclass cls, jint jtakeId, jstring jlang, jstring jexpl, jstring jid, jboolean jincludeArrays
@@ -657,8 +630,9 @@ Java_com_n3k0ch1_vga_NativeBridge_nativeReformatTake(
     copy_jstring_utf8(env, jid, id, sizeof(id), "");
 
     pthread_mutex_lock(&g_mutex);
-    const VgaJniTakeSlot *slot = find_take_slot_locked((int)jtakeId);
-    const VgaResult *target = slot ? &slot->res : (g_has_result ? &g_res : NULL);
+    int tid = (int)jtakeId;
+    const VgaJniTakeSlot *slot = (tid > 0) ? find_take_slot_locked(tid) : NULL;
+    const VgaResult *target = (tid > 0) ? (slot ? &slot->res : NULL) : (g_has_result ? &g_res : NULL);
     double pms = slot ? slot->proc_ms : g_last_proc_ms;
     if (!target) {
         pthread_mutex_unlock(&g_mutex);
@@ -698,26 +672,18 @@ Java_com_n3k0ch1_vga_NativeBridge_nativeEvalLiveBuffer(
         int n = (count < (int)arr_len) ? (int)count : (int)arr_len;
         if (n > 0) {
             int sr = (int)jsr;
-            int max_tail = sr * 10;
-            int tail_n = (n > max_tail) ? max_tail : n;
-            int tail_off = n - tail_n;
-            jshort *raw = (jshort *)malloc((size_t)tail_n * sizeof(jshort));
-            float *flt = (float *)malloc((size_t)tail_n * sizeof(float));
+            jshort *raw = (jshort *)malloc((size_t)n * sizeof(jshort));
+            float *flt = (float *)malloc((size_t)n * sizeof(float));
             if (raw && flt) {
-                (*env)->GetShortArrayRegion(env, jpcm16, tail_off, tail_n, raw);
+                (*env)->GetShortArrayRegion(env, jpcm16, 0, n, raw);
                 if ((*env)->ExceptionCheck(env)) {
                     free(raw);
                     free(flt);
                     return NULL;
                 }
-                for (int i = 0; i < tail_n; ++i) flt[i] = (float)raw[i] / 32768.0f;
+                for (int i = 0; i < n; ++i) flt[i] = (float)raw[i] / 32768.0f;
                 VgaLiveSnapshot snap;
-                vga_eval_live_buffer(flt, tail_n, sr, (double)jgate > 0.1 ? (double)jgate : 1.0, &snap);
-                if (n > tail_n && snap.elapsed_s > 0.0) {
-                    double full_elapsed = (double)n / (double)sr;
-                    snap.voiced_s = full_elapsed * (snap.voiced_s / snap.elapsed_s);
-                    snap.elapsed_s = full_elapsed;
-                }
+                vga_eval_live_buffer(flt, n, sr, (double)jgate > 0.1 ? (double)jgate : 1.0, &snap);
                 out_vals[0]  = snap.elapsed_s;
                 out_vals[1]  = snap.voiced_s;
                 out_vals[2]  = snap.level_rms;
@@ -753,121 +719,15 @@ Java_com_n3k0ch1_vga_NativeBridge_nativeCountVoicedSec(
     if (n <= 0) return 0.0;
 
     jshort *raw = (jshort *)malloc((size_t)n * sizeof(jshort));
-    float *flt = (float *)malloc((size_t)n * sizeof(float));
-    if (!raw || !flt) { free(raw); free(flt); return 0.0; }
+    if (!raw) return 0.0;
     (*env)->GetShortArrayRegion(env, jpcm16, 0, n, raw);
-    if ((*env)->ExceptionCheck(env)) { free(raw); free(flt); return 0.0; }
-
-    double mean = 0.0;
-    for (int i = 0; i < n; ++i) mean += (double)raw[i] / 32768.0;
-    mean /= (double)n;
-    double max_abs = (isfinite((double)jrefPeak) && (double)jrefPeak > 1e-6) ? (double)jrefPeak : 1e-6;
-    for (int i = 0; i < n; ++i) {
-        double v = (double)raw[i] / 32768.0 - mean;
-        flt[i] = (float)v;
-        double av = fabs(v);
-        if (av > max_abs) max_abs = av;
+    if ((*env)->ExceptionCheck(env)) {
+        free(raw);
+        return 0.0;
     }
+    double sec = vga_count_voiced_sec_i16((const int16_t *)raw, n, (int)jsr, (double)jrefPeak, (double)jgate);
     free(raw);
-    if (max_abs < 0.0025) {
-        free(flt);
-        return 0.0;
-    }
-
-    int win_n = 0;
-    double *x = vga_resample_sinc(flt, n, (int)jsr, 16000, &win_n);
-    free(flt);
-    if (!x || win_n < 581) {
-        free(x);
-        return 0.0;
-    }
-
-    vga_butterworth_hp70_f64(x, win_n, 16000);
-    double filt_max = 0.0;
-    for (int i = 0; i < win_n; ++i) {
-        double av = fabs(x[i]);
-        if (av > filt_max) filt_max = av;
-    }
-    double ref_pk = (isfinite((double)jrefPeak) && (double)jrefPeak > 1e-6) ? (double)jrefPeak : 0.0;
-    if (filt_max < 0.0025 && ref_pk < 0.0025) { free(x); return 0.0; }
-    if (filt_max < 1e-9) { free(x); return 0.0; }
-
-    double norm_ref = filt_max;
-    int *vhist = (int *)calloc(256, sizeof(int));
-    if (vhist) {
-        for (int i = 0; i < win_n; ++i) {
-            int b = (int)((fabs(x[i]) / filt_max) * 255.0);
-            if (b < 0) b = 0;
-            if (b > 255) b = 255;
-            vhist[b]++;
-        }
-        int tgt_c = (int)(0.995 * (double)win_n);
-        int cum = 0, pbin = 255;
-        for (int b = 0; b < 256; ++b) {
-            cum += vhist[b];
-            if (cum >= tgt_c) { pbin = b; break; }
-        }
-        free(vhist);
-        double p995 = filt_max * ((double)(pbin + 1) / 256.0);
-        norm_ref = fmax(p995, 0.30 * filt_max);
-    }
-    if (ref_pk > 0.0 && norm_ref < 0.35 * ref_pk) norm_ref = 0.35 * ref_pk;
-    if (norm_ref < 0.0025) { free(x); return 0.0; }
-    double sc = 0.85 / norm_ref;
-    if (sc > 25.0) sc = 25.0;
-    for (int i = 0; i < win_n; ++i) x[i] = vga_soft_limit_095(x[i] * sc);
-
-    int hop = 320, w = 320, tau_min = 36, tau_max = 260;
-    int nf = (win_n - w - tau_max) / hop;
-    if (nf <= 0) { free(x); return 0.0; }
-
-    double *f0 = (double *)malloc((size_t)nf * sizeof(double));
-    double *ap = (double *)malloc((size_t)nf * sizeof(double));
-    double *hnr = (double *)malloc((size_t)nf * sizeof(double));
-    double *rms = (double *)malloc((size_t)nf * sizeof(double));
-    double *zcr = (double *)malloc((size_t)nf * sizeof(double));
-    uint8_t *lv_flag = (uint8_t *)calloc((size_t)nf, 1);
-    int nv = 0;
-    if (f0 && ap && hnr && rms && zcr && lv_flag) {
-        vga_yin_pitch_track(x, win_n, 16000, hop, w, tau_min, tau_max, f0, ap, hnr, rms, zcr, nf);
-        double live_p95 = 0.1, noise_rms = 0.0;
-        double *rs = (double *)malloc((size_t)nf * sizeof(double));
-        if (rs) {
-            memcpy(rs, rms, (size_t)nf * sizeof(double));
-            qsort(rs, (size_t)nf, sizeof(double), vga_cmp_double_asc);
-            live_p95 = vga_percentile_sorted(rs, nf, 0.95);
-            noise_rms = vga_percentile_sorted(rs, nf, 0.10);
-            free(rs);
-        }
-        if (noise_rms > 0.18 * live_p95) noise_rms = 0.18 * live_p95;
-        double gm = vga_clamp(((double)jgate > 0.1) ? (double)jgate : 1.0, 0.70, 1.45);
-        double ng_clip = (gm < 1.3) ? gm : 1.3;
-        double eth = fmax(0.015 * gm, 0.08 * live_p95 * ng_clip);
-        double eth_n = 1.85 * noise_rms * gm;
-        if (eth_n > eth) eth = eth_n;
-        for (int i = 0; i < nf; ++i) {
-            if (rms[i] >= eth && zcr[i] < 0.35 && ap[i] < 0.18 && hnr[i] >= 2.0 && f0[i] > 65.0) {
-                if (f0[i] < 140.0 && i * hop + w <= win_n &&
-                    vga_frame_diff_ratio_f64(x, i * hop, w) < 0.060) {
-                    continue;
-                }
-                lv_flag[i] = 1;
-            }
-        }
-        if (nf >= 3) {
-            for (int i = 0; i < nf; ++i) {
-                if (!lv_flag[i]) continue;
-                int left_on = (i > 0 && lv_flag[i - 1]);
-                int right_on = (i + 1 < nf && lv_flag[i + 1]);
-                if (!left_on && !right_on) lv_flag[i] = 0;
-            }
-        }
-        for (int i = 0; i < nf; ++i) {
-            if (lv_flag[i]) nv++;
-        }
-    }
-    free(x); free(f0); free(ap); free(hnr); free(rms); free(zcr); free(lv_flag);
-    return (double)nv * 0.020;
+    return sec;
 }
 
 JNIEXPORT jshortArray JNICALL
@@ -917,6 +777,29 @@ Java_com_n3k0ch1_vga_NativeBridge_nativeEncodeWav(JNIEnv *env, jclass cls, jbool
     return arr;
 }
 
+JNIEXPORT jbyteArray JNICALL
+Java_com_n3k0ch1_vga_NativeBridge_nativeEncodePngArgb(JNIEnv *env, jclass cls, jintArray jpixels, jint jw, jint jh) {
+    (void)cls;
+    if (!jpixels || jw <= 0 || jh <= 0 || jw > 8192 || jh > 8192) return NULL;
+    jsize len = (*env)->GetArrayLength(env, jpixels);
+    if ((int64_t)len < (int64_t)jw * (int64_t)jh) return NULL;
+
+    jint *px = (*env)->GetIntArrayElements(env, jpixels, NULL);
+    if (!px) return NULL;
+    size_t png_len = 0;
+    uint8_t *png = vga_encode_png_bgra_mem((const uint32_t *)px, (int)jw, (int)jh, &png_len);
+    (*env)->ReleaseIntArrayElements(env, jpixels, px, JNI_ABORT);
+
+    if (!png || png_len == 0 || png_len > 0x7FFFFFFFU) {
+        free(png);
+        return NULL;
+    }
+    jbyteArray arr = (*env)->NewByteArray(env, (jsize)png_len);
+    if (arr) (*env)->SetByteArrayRegion(env, arr, 0, (jsize)png_len, (const jbyte *)png);
+    free(png);
+    return arr;
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_n3k0ch1_vga_NativeBridge_nativeFormatTakeMarkdown(
     JNIEnv *env, jclass cls, jint jtakeId, jstring jlang, jstring jexpl, jstring jid, jstring jdate
@@ -929,8 +812,9 @@ Java_com_n3k0ch1_vga_NativeBridge_nativeFormatTakeMarkdown(
     copy_jstring_utf8(env, jdate, dstr, sizeof(dstr), "");
 
     pthread_mutex_lock(&g_mutex);
-    const VgaJniTakeSlot *slot = find_take_slot_locked((int)jtakeId);
-    const VgaResult *target = slot ? &slot->res : (g_has_result ? &g_res : NULL);
+    int tid = (int)jtakeId;
+    const VgaJniTakeSlot *slot = (tid > 0) ? find_take_slot_locked(tid) : NULL;
+    const VgaResult *target = (tid > 0) ? (slot ? &slot->res : NULL) : (g_has_result ? &g_res : NULL);
     double pms = slot ? slot->proc_ms : g_last_proc_ms;
     if (!target) {
         pthread_mutex_unlock(&g_mutex);

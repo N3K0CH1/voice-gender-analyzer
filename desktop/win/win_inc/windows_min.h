@@ -20,7 +20,6 @@ typedef void *   HWND;
 typedef void *   HDC;
 typedef void *   HBITMAP;
 typedef void *   HBRUSH;
-typedef void *   HPEN;
 typedef void *   HFONT;
 typedef void *   HGDIOBJ;
 typedef void *   HINSTANCE;
@@ -35,6 +34,9 @@ typedef void *   HWAVEOUT;
 #endif
 #ifndef FILE_FLAG_SEQUENTIAL_SCAN
 #define FILE_FLAG_SEQUENTIAL_SCAN 0x08000000U
+#endif
+#ifndef LOGPIXELSX
+#define LOGPIXELSX 88
 #endif
 
 typedef struct { int32_t left, top, right, bottom; } RECT;
@@ -63,7 +65,7 @@ typedef struct {
     uint32_t dwFlags;
 } MONITORINFO;
 
-/* Win32 style, message, hit-test, clipboard, sound & cursor constants */
+/* Win32 style, message, hit-test, clipboard & cursor constants */
 #ifndef WS_POPUP
 #define WS_POPUP         0x80000000U
 #define WS_THICKFRAME    0x00040000U
@@ -99,13 +101,6 @@ typedef struct {
 #define HTBOTTOMRIGHT    17
 #endif
 
-#ifndef SC_MINIMIZE
-#define SC_MINIMIZE      0xF020U
-#define SC_MAXIMIZE      0xF030U
-#define SC_CLOSE         0xF060U
-#define SC_RESTORE       0xF120U
-#endif
-
 #ifndef SW_MINIMIZE
 #define SW_SHOWNORMAL    1
 #define SW_SHOWMAXIMIZED 3
@@ -113,14 +108,11 @@ typedef struct {
 #define SW_RESTORE       9
 #endif
 
-#define TME_LEAVE             0x00000002U
-#define SPI_GETWORKAREA       0x0030U
+#define TME_LEAVE                0x00000002U
+#define SPI_GETWORKAREA          0x0030U
 #define MONITOR_DEFAULTTONEAREST 0x00000002U
-#define GMEM_MOVEABLE         0x0002U
-#define CF_UNICODETEXT        13U
-#define SND_ASYNC             0x0001U
-#define SND_NODEFAULT         0x0002U
-#define SND_MEMORY            0x0004U
+#define GMEM_MOVEABLE            0x0002U
+#define CF_UNICODETEXT           13U
 
 #define VGA_GET_X_LPARAM(lp) ((int)(int16_t)((uint64_t)(lp) & 0xFFFFU))
 #define VGA_GET_Y_LPARAM(lp) ((int)(int16_t)(((uint64_t)(lp) >> 16) & 0xFFFFU))
@@ -164,30 +156,30 @@ typedef struct {
 } PAINTSTRUCT;
 
 typedef struct {
-    uint32_t    lStructSize;
-    HWND        hwndOwner;
-    HINSTANCE   hInstance;
-    const char *lpstrFilter;
-    char       *lpstrCustomFilter;
-    uint32_t    nMaxCustFilter;
-    uint32_t    nFilterIndex;
-    char       *lpstrFile;
-    uint32_t    nMaxFile;
-    char       *lpstrFileTitle;
-    uint32_t    nMaxFileTitle;
-    const char *lpstrInitialDir;
-    const char *lpstrTitle;
-    uint32_t    Flags;
-    uint16_t    nFileOffset;
-    uint16_t    nFileExtension;
-    const char *lpstrDefExt;
-    uint64_t    lCustData;
-    void       *lpfnHook;
-    const char *lpTemplateName;
-    void       *pvReserved;
-    uint32_t    dwReserved;
-    uint32_t    FlagsEx;
-} OPENFILENAMEA;
+    uint32_t        lStructSize;
+    HWND            hwndOwner;
+    HINSTANCE       hInstance;
+    const uint16_t *lpstrFilter;
+    uint16_t       *lpstrCustomFilter;
+    uint32_t        nMaxCustFilter;
+    uint32_t        nFilterIndex;
+    uint16_t       *lpstrFile;
+    uint32_t        nMaxFile;
+    uint16_t       *lpstrFileTitle;
+    uint32_t        nMaxFileTitle;
+    const uint16_t *lpstrInitialDir;
+    const uint16_t *lpstrTitle;
+    uint32_t        Flags;
+    uint16_t        nFileOffset;
+    uint16_t        nFileExtension;
+    const uint16_t *lpstrDefExt;
+    uint64_t        lCustData;
+    void           *lpfnHook;
+    const uint16_t *lpTemplateName;
+    void           *pvReserved;
+    uint32_t        dwReserved;
+    uint32_t        FlagsEx;
+} OPENFILENAMEW;
 
 #pragma pack(push, 1)
 typedef struct {
@@ -204,22 +196,22 @@ typedef struct {
     uint16_t wMid;
     uint16_t wPid;
     uint32_t vDriverVersion;
-    char     szPname[32];
+    uint16_t szPname[32];
     uint32_t dwFormats;
     uint16_t wChannels;
     uint16_t wReserved1;
-} WAVEINCAPSA;
+} WAVEINCAPSW;
 
 typedef struct {
     uint16_t wMid;
     uint16_t wPid;
     uint32_t vDriverVersion;
-    char     szPname[32];
+    uint16_t szPname[32];
     uint32_t dwFormats;
     uint16_t wChannels;
     uint16_t wReserved1;
     uint32_t dwSupport;
-} WAVEOUTCAPSA;
+} WAVEOUTCAPSW;
 #pragma pack(pop)
 
 typedef struct {
@@ -268,116 +260,101 @@ typedef struct {
 #define DIB_RGB_COLORS 0U
 
 /* KERNEL32 */
-extern void   (MSABI *__imp_ExitProcess)(uint32_t);
-extern char * (MSABI *__imp_GetCommandLineA)(void);
-extern HINSTANCE (MSABI *__imp_GetModuleHandleA)(const char *);
-extern HANDLE (MSABI *__imp_GetStdHandle)(uint32_t);
-extern HANDLE (MSABI *__imp_CreateThread)(void *, size_t, uint32_t (MSABI *)(void *), void *, uint32_t, uint32_t *);
-extern BOOL   (MSABI *__imp_CloseHandle)(HANDLE);
-extern uint32_t (MSABI *__imp_WaitForSingleObject)(HANDLE, uint32_t);
-extern void   (MSABI *__imp_Sleep)(uint32_t);
-extern uint32_t (MSABI *__imp_GetTickCount)(void);
-extern BOOL   (MSABI *__imp_QueryPerformanceCounter)(int64_t *);
-extern BOOL   (MSABI *__imp_QueryPerformanceFrequency)(int64_t *);
-extern void   (MSABI *__imp_GetLocalTime)(SYSTEMTIME *);
-extern void   (MSABI *__imp_InitializeCriticalSection)(CRITICAL_SECTION *);
-extern void   (MSABI *__imp_EnterCriticalSection)(CRITICAL_SECTION *);
-extern void   (MSABI *__imp_LeaveCriticalSection)(CRITICAL_SECTION *);
-extern void   (MSABI *__imp_DeleteCriticalSection)(CRITICAL_SECTION *);
-extern void * (MSABI *__imp_GlobalAlloc)(uint32_t, size_t);
-extern void * (MSABI *__imp_GlobalLock)(void *);
-extern BOOL   (MSABI *__imp_GlobalUnlock)(void *);
-extern void * (MSABI *__imp_GlobalFree)(void *);
-extern HANDLE (MSABI *__imp_CreateFileA)(const char *, uint32_t, uint32_t, void *, uint32_t, uint32_t, HANDLE);
-extern BOOL   (MSABI *__imp_ReadFile)(HANDLE, void *, uint32_t, uint32_t *, void *);
-extern BOOL   (MSABI *__imp_WriteFile)(HANDLE, const void *, uint32_t, uint32_t *, void *);
-extern BOOL   (MSABI *__imp_GetFileSizeEx)(HANDLE, int64_t *);
+extern void       (MSABI *__imp_ExitProcess)(uint32_t);
+extern uint16_t * (MSABI *__imp_GetCommandLineW)(void);
+extern HINSTANCE  (MSABI *__imp_GetModuleHandleA)(const char *);
+extern HANDLE     (MSABI *__imp_GetStdHandle)(uint32_t);
+extern HANDLE     (MSABI *__imp_CreateThread)(void *, size_t, uint32_t (MSABI *)(void *), void *, uint32_t, uint32_t *);
+extern BOOL       (MSABI *__imp_CloseHandle)(HANDLE);
+extern uint32_t   (MSABI *__imp_WaitForSingleObject)(HANDLE, uint32_t);
+extern void       (MSABI *__imp_Sleep)(uint32_t);
+extern uint32_t   (MSABI *__imp_GetTickCount)(void);
+extern BOOL       (MSABI *__imp_QueryPerformanceCounter)(int64_t *);
+extern BOOL       (MSABI *__imp_QueryPerformanceFrequency)(int64_t *);
+extern void       (MSABI *__imp_GetLocalTime)(SYSTEMTIME *);
+extern uint32_t   (MSABI *__imp_GetEnvironmentVariableW)(const uint16_t *, uint16_t *, uint32_t);
+extern void       (MSABI *__imp_InitializeCriticalSection)(CRITICAL_SECTION *);
+extern void       (MSABI *__imp_EnterCriticalSection)(CRITICAL_SECTION *);
+extern void       (MSABI *__imp_LeaveCriticalSection)(CRITICAL_SECTION *);
+extern void       (MSABI *__imp_DeleteCriticalSection)(CRITICAL_SECTION *);
+extern void *     (MSABI *__imp_GlobalAlloc)(uint32_t, size_t);
+extern void *     (MSABI *__imp_GlobalLock)(void *);
+extern BOOL       (MSABI *__imp_GlobalUnlock)(void *);
+extern void *     (MSABI *__imp_GlobalFree)(void *);
+extern HANDLE     (MSABI *__imp_CreateFileW)(const uint16_t *, uint32_t, uint32_t, void *, uint32_t, uint32_t, HANDLE);
+extern BOOL       (MSABI *__imp_ReadFile)(HANDLE, void *, uint32_t, uint32_t *, void *);
+extern BOOL       (MSABI *__imp_WriteFile)(HANDLE, const void *, uint32_t, uint32_t *, void *);
+extern BOOL       (MSABI *__imp_GetFileSizeEx)(HANDLE, int64_t *);
 
 /* USER32 */
 extern uint16_t (MSABI *__imp_RegisterClassExA)(const WNDCLASSEXA *);
-extern HWND   (MSABI *__imp_CreateWindowExA)(uint32_t, const char *, const char *, uint32_t, int, int, int, int, HWND, HMENU, HINSTANCE, void *);
-extern BOOL   (MSABI *__imp_ShowWindow)(HWND, int);
-extern BOOL   (MSABI *__imp_UpdateWindow)(HWND);
-extern BOOL   (MSABI *__imp_GetMessageA)(MSG *, HWND, uint32_t, uint32_t);
-extern BOOL   (MSABI *__imp_TranslateMessage)(const MSG *);
-extern LRESULT (MSABI *__imp_DispatchMessageA)(const MSG *);
-extern LRESULT (MSABI *__imp_DefWindowProcA)(HWND, uint32_t, WPARAM, LPARAM);
-extern void   (MSABI *__imp_PostQuitMessage)(int);
-extern HDC    (MSABI *__imp_BeginPaint)(HWND, PAINTSTRUCT *);
-extern BOOL   (MSABI *__imp_EndPaint)(HWND, const PAINTSTRUCT *);
-extern BOOL   (MSABI *__imp_InvalidateRect)(HWND, const RECT *, BOOL);
-extern BOOL   (MSABI *__imp_GetClientRect)(HWND, RECT *);
+extern HWND     (MSABI *__imp_CreateWindowExA)(uint32_t, const char *, const char *, uint32_t, int, int, int, int, HWND, HMENU, HINSTANCE, void *);
+extern BOOL     (MSABI *__imp_ShowWindow)(HWND, int);
+extern BOOL     (MSABI *__imp_UpdateWindow)(HWND);
+extern BOOL     (MSABI *__imp_GetMessageA)(MSG *, HWND, uint32_t, uint32_t);
+extern BOOL     (MSABI *__imp_TranslateMessage)(const MSG *);
+extern LRESULT  (MSABI *__imp_DispatchMessageA)(const MSG *);
+extern LRESULT  (MSABI *__imp_DefWindowProcA)(HWND, uint32_t, WPARAM, LPARAM);
+extern void     (MSABI *__imp_PostQuitMessage)(int);
+extern HDC      (MSABI *__imp_BeginPaint)(HWND, PAINTSTRUCT *);
+extern BOOL     (MSABI *__imp_EndPaint)(HWND, const PAINTSTRUCT *);
+extern HDC      (MSABI *__imp_GetDC)(HWND);
+extern int      (MSABI *__imp_ReleaseDC)(HWND, HDC);
+extern BOOL     (MSABI *__imp_InvalidateRect)(HWND, const RECT *, BOOL);
+extern BOOL     (MSABI *__imp_GetClientRect)(HWND, RECT *);
 extern uint64_t (MSABI *__imp_SetTimer)(HWND, uint64_t, uint32_t, void *);
-extern BOOL   (MSABI *__imp_KillTimer)(HWND, uint64_t);
-extern int    (MSABI *__imp_MessageBoxA)(HWND, const char *, const char *, uint32_t);
-extern HCURSOR (MSABI *__imp_LoadCursorA)(HINSTANCE, const char *);
-extern HICON   (MSABI *__imp_LoadIconA)(HINSTANCE, const char *);
-extern BOOL   (MSABI *__imp_SetWindowTextA)(HWND, const char *);
-extern BOOL   (MSABI *__imp_SetWindowTextW)(HWND, const uint16_t *);
-extern BOOL   (MSABI *__imp_MoveWindow)(HWND, int, int, int, int, BOOL);
-extern LRESULT (MSABI *__imp_SendMessageA)(HWND, uint32_t, WPARAM, LPARAM);
-extern BOOL   (MSABI *__imp_PostMessageA)(HWND, uint32_t, WPARAM, LPARAM);
-extern int    (MSABI *__imp_FillRect)(HDC, const RECT *, HBRUSH);
-extern int    (MSABI *__imp_DrawTextA)(HDC, const char *, int, RECT *, uint32_t);
-extern int    (MSABI *__imp_DrawTextW)(HDC, const uint16_t *, int, RECT *, uint32_t);
-extern BOOL   (MSABI *__imp_DestroyWindow)(HWND);
-extern HWND   (MSABI *__imp_SetCapture)(HWND);
-extern BOOL   (MSABI *__imp_ReleaseCapture)(void);
-extern BOOL   (MSABI *__imp_TrackMouseEvent)(TRACKMOUSEEVENT *);
-extern BOOL   (MSABI *__imp_IsZoomed)(HWND);
-extern BOOL   (MSABI *__imp_OpenClipboard)(HWND);
-extern BOOL   (MSABI *__imp_EmptyClipboard)(void);
-extern void * (MSABI *__imp_SetClipboardData)(uint32_t, void *);
-extern BOOL   (MSABI *__imp_CloseClipboard)(void);
-extern BOOL   (MSABI *__imp_GetCursorPos)(POINT *);
-extern BOOL   (MSABI *__imp_ScreenToClient)(HWND, POINT *);
-extern HCURSOR (MSABI *__imp_SetCursor)(HCURSOR);
-extern BOOL   (MSABI *__imp_SystemParametersInfoA)(uint32_t, uint32_t, void *, uint32_t);
-extern HANDLE (MSABI *__imp_MonitorFromWindow)(HWND, uint32_t);
-extern BOOL   (MSABI *__imp_GetMonitorInfoA)(HANDLE, MONITORINFO *);
-extern BOOL   (MSABI *__imp_SetProcessDPIAware)(void);
+extern BOOL     (MSABI *__imp_KillTimer)(HWND, uint64_t);
+extern HCURSOR  (MSABI *__imp_LoadCursorA)(HINSTANCE, const char *);
+extern HICON    (MSABI *__imp_LoadIconA)(HINSTANCE, const char *);
+extern BOOL     (MSABI *__imp_PostMessageA)(HWND, uint32_t, WPARAM, LPARAM);
+extern int      (MSABI *__imp_DrawTextW)(HDC, const uint16_t *, int, RECT *, uint32_t);
+extern BOOL     (MSABI *__imp_DestroyWindow)(HWND);
+extern HWND     (MSABI *__imp_SetCapture)(HWND);
+extern BOOL     (MSABI *__imp_ReleaseCapture)(void);
+extern BOOL     (MSABI *__imp_TrackMouseEvent)(TRACKMOUSEEVENT *);
+extern BOOL     (MSABI *__imp_IsZoomed)(HWND);
+extern BOOL     (MSABI *__imp_OpenClipboard)(HWND);
+extern BOOL     (MSABI *__imp_EmptyClipboard)(void);
+extern void *   (MSABI *__imp_SetClipboardData)(uint32_t, void *);
+extern BOOL     (MSABI *__imp_CloseClipboard)(void);
+extern BOOL     (MSABI *__imp_ScreenToClient)(HWND, POINT *);
+extern HCURSOR  (MSABI *__imp_SetCursor)(HCURSOR);
+extern BOOL     (MSABI *__imp_SystemParametersInfoA)(uint32_t, uint32_t, void *, uint32_t);
+extern HANDLE   (MSABI *__imp_MonitorFromWindow)(HWND, uint32_t);
+extern BOOL     (MSABI *__imp_GetMonitorInfoA)(HANDLE, MONITORINFO *);
+extern BOOL     (MSABI *__imp_SetProcessDPIAware)(void);
 
 /* GDI32 */
-extern HDC     (MSABI *__imp_CreateCompatibleDC)(HDC);
-extern HBITMAP (MSABI *__imp_CreateCompatibleBitmap)(HDC, int, int);
-extern HBITMAP (MSABI *__imp_CreateDIBSection)(HDC, const BITMAPINFO *, uint32_t, void **, HANDLE, uint32_t);
-extern BOOL    (MSABI *__imp_GdiFlush)(void);
-extern HGDIOBJ (MSABI *__imp_SelectObject)(HDC, HGDIOBJ);
-extern BOOL    (MSABI *__imp_DeleteObject)(HGDIOBJ);
-extern BOOL    (MSABI *__imp_DeleteDC)(HDC);
-extern BOOL    (MSABI *__imp_BitBlt)(HDC, int, int, int, int, HDC, int, int, uint32_t);
-extern HBRUSH  (MSABI *__imp_CreateSolidBrush)(uint32_t);
-extern HPEN    (MSABI *__imp_CreatePen)(int, int, uint32_t);
-extern HFONT   (MSABI *__imp_CreateFontA)(int, int, int, int, int, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, const char *);
+extern HDC      (MSABI *__imp_CreateCompatibleDC)(HDC);
+extern HBITMAP  (MSABI *__imp_CreateDIBSection)(HDC, const BITMAPINFO *, uint32_t, void **, HANDLE, uint32_t);
+extern BOOL     (MSABI *__imp_GdiFlush)(void);
+extern int      (MSABI *__imp_GetDeviceCaps)(HDC, int);
+extern HGDIOBJ  (MSABI *__imp_SelectObject)(HDC, HGDIOBJ);
+extern BOOL     (MSABI *__imp_DeleteObject)(HGDIOBJ);
+extern BOOL     (MSABI *__imp_DeleteDC)(HDC);
+extern BOOL     (MSABI *__imp_BitBlt)(HDC, int, int, int, int, HDC, int, int, uint32_t);
+extern HFONT    (MSABI *__imp_CreateFontA)(int, int, int, int, int, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, const char *);
 extern uint32_t (MSABI *__imp_SetTextColor)(HDC, uint32_t);
-extern int     (MSABI *__imp_SetBkMode)(HDC, int);
-extern BOOL    (MSABI *__imp_TextOutA)(HDC, int, int, const char *, int);
-extern BOOL    (MSABI *__imp_TextOutW)(HDC, int, int, const uint16_t *, int);
-extern BOOL    (MSABI *__imp_RoundRect)(HDC, int, int, int, int, int, int);
-extern BOOL    (MSABI *__imp_Rectangle)(HDC, int, int, int, int);
-extern BOOL    (MSABI *__imp_Ellipse)(HDC, int, int, int, int);
-extern BOOL    (MSABI *__imp_MoveToEx)(HDC, int, int, POINT *);
-extern BOOL    (MSABI *__imp_LineTo)(HDC, int, int);
-extern BOOL    (MSABI *__imp_Polygon)(HDC, const POINT *, int);
-extern HGDIOBJ (MSABI *__imp_GetStockObject)(int);
-extern int     (MSABI *__imp_SaveDC)(HDC);
-extern BOOL    (MSABI *__imp_RestoreDC)(HDC, int);
-extern int     (MSABI *__imp_IntersectClipRect)(HDC, int, int, int, int);
+extern int      (MSABI *__imp_SetBkMode)(HDC, int);
+extern BOOL     (MSABI *__imp_TextOutW)(HDC, int, int, const uint16_t *, int);
+extern int      (MSABI *__imp_SaveDC)(HDC);
+extern BOOL     (MSABI *__imp_RestoreDC)(HDC, int);
+extern int      (MSABI *__imp_IntersectClipRect)(HDC, int, int, int, int);
 
 /* COMDLG32 */
-extern BOOL (MSABI *__imp_GetOpenFileNameA)(OPENFILENAMEA *);
-extern BOOL (MSABI *__imp_GetSaveFileNameA)(OPENFILENAMEA *);
+extern BOOL (MSABI *__imp_GetOpenFileNameW)(OPENFILENAMEW *);
+extern BOOL (MSABI *__imp_GetSaveFileNameW)(OPENFILENAMEW *);
 
 /* SHELL32 */
-extern void      (MSABI *__imp_DragAcceptFiles)(HWND, BOOL);
-extern uint32_t  (MSABI *__imp_DragQueryFileA)(void *, uint32_t, char *, uint32_t);
-extern void      (MSABI *__imp_DragFinish)(void *);
+extern void     (MSABI *__imp_DragAcceptFiles)(HWND, BOOL);
+extern uint32_t (MSABI *__imp_DragQueryFileW)(void *, uint32_t, uint16_t *, uint32_t);
+extern void     (MSABI *__imp_DragFinish)(void *);
 
 /* WINMM */
 extern uint32_t (MSABI *__imp_waveInGetNumDevs)(void);
-extern uint32_t (MSABI *__imp_waveInGetDevCapsA)(uint64_t, WAVEINCAPSA *, uint32_t);
+extern uint32_t (MSABI *__imp_waveInGetDevCapsW)(uint64_t, WAVEINCAPSW *, uint32_t);
 extern uint32_t (MSABI *__imp_waveOutGetNumDevs)(void);
-extern uint32_t (MSABI *__imp_waveOutGetDevCapsA)(uint64_t, WAVEOUTCAPSA *, uint32_t);
+extern uint32_t (MSABI *__imp_waveOutGetDevCapsW)(uint64_t, WAVEOUTCAPSW *, uint32_t);
 extern uint32_t (MSABI *__imp_waveInOpen)(HWAVEIN *, uint32_t, const WAVEFORMATEX *, uint64_t, uint64_t, uint32_t);
 extern uint32_t (MSABI *__imp_waveInPrepareHeader)(HWAVEIN, WAVEHDR *, uint32_t);
 extern uint32_t (MSABI *__imp_waveInUnprepareHeader)(HWAVEIN, WAVEHDR *, uint32_t);
