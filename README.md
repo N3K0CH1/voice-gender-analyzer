@@ -13,7 +13,7 @@
 ![16 Languages](https://img.shields.io/badge/Localization-16_Languages-f59e0b?style=flat-square)
 ![Unified Native C / Win32 / JNI](https://img.shields.io/badge/Engine-Unified_C_%2F_Win32_%2F_JNI-ec4899?style=flat-square)
 
-[**Download Binaries**](#direct-binary-downloads) · [**5-Pillar Engine**](#5-pillar-psychoacoustic-dsp-architecture) · [**Screenshots**](#visual-feature-tour) · [**CLI & Shortcuts**](#keyboard-shortcuts-and-cli-automation) · [**Build & QA Suite**](#build-from-source)
+[**Download Binaries**](#direct-binary-downloads) · [**Desktop & Android Tour**](#visual-feature-tour) · [**5-Pillar Engine**](#5-pillar-psychoacoustic-dsp-architecture) · [**CLI & Shortcuts**](#keyboard-shortcuts-and-cli-automation) · [**Build & QA Suite**](#build-from-source)
 
 </div>
 
@@ -40,12 +40,16 @@ All three platforms are built from the **Unified Multi-Platform Monorepo (`v1.5.
 | **Windows (`x86_64`)** | [`desktop/win/`](desktop/win/) + [`core/`](core/) | [**`VoiceGenderAnalyzer-windows-x86_64.exe`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.1/VoiceGenderAnalyzer-windows-x86_64.exe) | `1.02 MB` | Windows 10 / 11 (`x64`); standalone ASLR PE32+ executable (`0` external runtime DLLs) |
 | **Android (`Universal`)** | [`android/`](android/) + [`core/`](core/) | [**`VoiceGenderAnalyzer-android-universal.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.1/VoiceGenderAnalyzer-android-universal.apk) | `3.12 MB` | Android 7.0 – 15+ (`API 24–35`); `arm64-v8a`, `armeabi-v7a`, `x86_64`; `16 KB` page-aligned; GrapheneOS-ready (`0` internet permissions) |
 
-**Quick Start on Linux (`x86_64`):**
+**Quick Start — Linux (`x86_64`) & Android (`adb`):**
 
 ```bash
+# Linux (x86_64) — portable single-file native binary
 curl -fLO https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.1/VoiceGenderAnalyzer-linux-x86_64
-chmod +x VoiceGenderAnalyzer-linux-x86_64
-./VoiceGenderAnalyzer-linux-x86_64
+chmod +x VoiceGenderAnalyzer-linux-x86_64 && ./VoiceGenderAnalyzer-linux-x86_64
+
+# Android (arm64-v8a / armeabi-v7a / x86_64) — or tap the APK directly on your device
+curl -fLO https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.1/VoiceGenderAnalyzer-android-universal.apk
+adb install -r VoiceGenderAnalyzer-android-universal.apk
 ```
 
 Full SHA-256 checksums and release notes are published on the [**GitHub Release `v1.5.1` Page**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.5.1) and in [`CHANGELOG.md`](CHANGELOG.md).
@@ -54,7 +58,7 @@ Full SHA-256 checksums and release notes are published on the [**GitHub Release 
 
 ## Visual Feature Tour
 
-### Desktop Analytics, Multi-Take Biofeedback & Live Microphone Studio
+### Desktop Studio — Analytics, Multi-Take Biofeedback & Live Microphone (`Linux` · `Windows`)
 
 Explore five dedicated studio views: **Overview & 5-Corner Voice Profile Radar** (with multi-take `Δ %` / `Δ F0` / `Δ VTL` progress chips, spectrum ghost markers, and 1-click `🌐` 16-language switching), **Privacy-Gated Voice Coaching Roadmap**, **Interactive Pitch & Trend Timeline** (with paused playhead scrubbing and full-chart `t` / `Hz (Note)` hover inspection), **Resonance & Vowel Clarity Map** (`/i/ – /a/ – /u/` `F1`/`F2` scatter + `VTL`), and **Real-Time Live Microphone Studio** featuring a 24-LED dBFS signal meter, Voice Goal target pitch band, and guided reading passages.
 
@@ -62,18 +66,19 @@ Explore five dedicated studio views: **Overview & 5-Corner Voice Profile Radar**
   <img src="docs/screenshots/desktop-analytics-grid.png" alt="Desktop Coaching, Pitch Timeline, Vowel Clarity Map, and Live Studio" width="100%">
 </p>
 
-<details>
-<summary><strong>Android Mobile Studio (Multi-Take Biofeedback, Light Theme &amp; Decluttered Charts)</strong> — click to expand</summary>
 <br>
 
-Modular native Java + C99 JNI mobile studio featuring a C-backed 5-take session ring (`Take N/M ▾` with dynamic 16-language re-localization on archived takes), decluttered deep-dive chart tabs with compact top-bar `Open` / `Record` pills, adaptive `2x2` metric grids, Dark & Light themes, SAF file analysis without storage permissions, and zero network access:
+### Android Mobile Studio — Multi-Take Biofeedback, Adaptive Themes & Decluttered Charts
+
+Powered by the exact same [`core/`](core/) C psychoacoustic engine via [`android/jni/vga_android_jni.c`](android/jni/vga_android_jni.c) (`arm64-v8a`, `armeabi-v7a`, and `x86_64`, uncompressed and `16 KB` page-aligned for Android 15+ and GrapheneOS):
 
 <p align="center">
-  <img src="docs/screenshots/android-showcase.png" alt="Android Dark and Light Studio Showcase" width="100%">
+  <img src="docs/screenshots/android-showcase.png" alt="Android Multi-Take Dark Studio, Daylight Adaptive Studio, and Decluttered Vowel Clarity Map" width="100%">
 </p>
 
-See [`android/`](android/) and [`scripts/build_android_apk.sh`](scripts/build_android_apk.sh) for mobile architecture and Gradle-free APK build details.
-</details>
+- **C-Backed 5-Take Session Ring (`Take N/M ▾`)**: Compare up to 5 takes in memory with goal-aware `Δ %`, `Δ F0 Hz`, and `Δ VTL cm` progress badges, spectrum ghost markers, and instant 16-language re-localization & PNG/Markdown/JSON export on archived takes.
+- **Adaptive Dark & Daylight Themes + Responsive Layouts**: Scales cleanly across compact phones (bottom navigation + `2x2` metric grids), foldables (medium navigation rail), and tablets/DeX (expanded sidebar), with compact top-bar `Open` / `Record` pills on deep-dive chart tabs reclaiming ~`56 dp` of chart viewport.
+- **Zero Internet or Storage Permissions**: Declares only optional `RECORD_AUDIO` in [`android/AndroidManifest.xml`](android/AndroidManifest.xml) (`android:allowBackup="false"`), opening `WAV`, `MP3`, `FLAC`, `OGG`, `M4A/AAC`, `Opus`, and video tracks via SAF, `ACTION_VIEW` ("Open with"), and `ACTION_SEND` Share targets.
 
 <details>
 <summary><strong>1-Click High-Resolution Studio Report Card (<code>1400x1540</code> PNG Export)</strong> — click to expand</summary>
