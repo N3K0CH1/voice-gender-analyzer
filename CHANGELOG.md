@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux (`main`)**, **Windows (`windows`)**, and **Android (`android`)** are documented in this file.
+All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux**, **Windows**, and **Android** are documented in this file.
 
 ---
 
@@ -84,7 +84,7 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux (`mai
 ## [v1.2.2](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.2.2) — 2026-12-04
 
 ### Cross-Platform Standalone Workspaces & Portability
-- **Unified Multi-Platform Architecture**: Published standalone, IDE-ready native workspaces for [Linux (`main`)](https://github.com/N3K0CH1/voice-gender-analyzer/tree/main), [Windows (`windows`)](https://github.com/N3K0CH1/voice-gender-analyzer/tree/windows), and [Android (`android`)](https://github.com/N3K0CH1/voice-gender-analyzer/tree/android) sharing the core C psychoacoustic engine.
+- **Unified Multi-Platform Architecture**: Published standalone, IDE-ready native workspaces for Linux (`main`), Windows (`windows`), and Android (`android`) sharing the core C psychoacoustic engine.
 - **Linux Runtime Dynamic Loading**: Added `GLIBC_2.2.5`–`GLIBC_2.14` symbol-version wrappers and runtime `dlopen` backends for X11, Wayland, PulseAudio, and ALSA without requiring `-dev` headers at compile time.
 - **Freestanding Windows PE32+ Builder**: Refined `scripts/build_pe.py` and `scripts/gen_idata.py` for high-entropy ASLR relocations, `.pdata` unwind tables, DPI-aware manifest embedding, and zero MinGW runtime DLL dependencies.
 - **Android 16 KB Page-Size Readiness**: Configured `extractNativeLibs="false"` with `16 KB` (`0x4000`) ELF segment alignment and APK Signature Scheme v2/v3 verification targeting Android 7.0 through Android 15 (`API 24–35`).

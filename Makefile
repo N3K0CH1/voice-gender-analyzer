@@ -1,4 +1,4 @@
-.PHONY: default all linux windows android toolchain test run export-workspaces clean distclean
+.PHONY: default all linux windows android toolchain test run clean distclean
 
 default: linux
 	@if command -v python3 >/dev/null 2>&1; then $(MAKE) windows; fi
@@ -27,9 +27,6 @@ run: linux
 
 test:
 	bash tests/run_qa_all.sh
-
-export-workspaces:
-	python3 scripts/export_workspaces.py
 
 clean:
 	rm -rf android/build build tests/build

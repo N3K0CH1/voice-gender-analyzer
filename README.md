@@ -13,7 +13,7 @@
 ![16 Languages](https://img.shields.io/badge/Localization-16_Languages-f59e0b?style=flat-square)
 ![Unified Native C / Win32 / JNI](https://img.shields.io/badge/Engine-Unified_C_%2F_Win32_%2F_JNI-ec4899?style=flat-square)
 
-[**Download Binaries**](#platform-branches-and-direct-downloads) · [**5-Pillar Engine**](#5-pillar-psychoacoustic-dsp-architecture) · [**Screenshots**](#visual-feature-tour) · [**CLI & Shortcuts**](#keyboard-shortcuts-and-cli-automation) · [**Build & QA Suite**](#build-from-source)
+[**Download Binaries**](#direct-binary-downloads) · [**5-Pillar Engine**](#5-pillar-psychoacoustic-dsp-architecture) · [**Screenshots**](#visual-feature-tour) · [**CLI & Shortcuts**](#keyboard-shortcuts-and-cli-automation) · [**Build & QA Suite**](#build-from-source)
 
 </div>
 
@@ -30,15 +30,15 @@
 
 ---
 
-## Platform Branches and Direct Downloads
+## Direct Binary Downloads
 
-`main` hosts the **Unified Multi-Platform Monorepo (`v1.5.1`)** capable of building Linux, freestanding Windows PE32+, and the 3-ABI Android Universal APK from one shared `core/` C engine, while `windows` and `android` provide focused standalone platform workspaces:
+All three platforms are built from the **Unified Multi-Platform Monorepo (`v1.5.1`)** on `main` sharing one verified [`core/`](core/) 5-pillar C psychoacoustic engine:
 
-| Platform | Source Branch | Direct `v1.5.1` Binary Download | Size | Runtime & System Requirements |
+| Platform | Platform Source | Direct `v1.5.1` Binary Download | Size | Runtime & System Requirements |
 | :--- | :--- | :--- | :--- | :--- |
-| **Linux (`x86_64`)** | [**`main`** *(Unified Monorepo)*](https://github.com/N3K0CH1/voice-gender-analyzer/tree/main) | [**`VoiceGenderAnalyzer-linux-x86_64`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.1/VoiceGenderAnalyzer-linux-x86_64) | `1.06 MB` | Any `x86_64` distro (`<= GLIBC 2.14`); X11 or Wayland; PulseAudio, PipeWire, or ALSA loaded via `dlopen` |
-| **Windows (`x86_64`)** | [**`windows`** *(or `main`)*](https://github.com/N3K0CH1/voice-gender-analyzer/tree/windows) | [**`VoiceGenderAnalyzer-windows-x86_64.exe`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.1/VoiceGenderAnalyzer-windows-x86_64.exe) | `1.02 MB` | Windows 10 / 11 (`x64`); standalone ASLR PE32+ executable (`0` external runtime DLLs) |
-| **Android (`Universal`)** | [**`android`** *(or `main`)*](https://github.com/N3K0CH1/voice-gender-analyzer/tree/android) | [**`VoiceGenderAnalyzer-android-universal.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.1/VoiceGenderAnalyzer-android-universal.apk) | `3.12 MB` | Android 7.0 – 15+ (`API 24–35`); `arm64-v8a`, `armeabi-v7a`, `x86_64`; `16 KB` page-aligned; GrapheneOS-ready (`0` internet permissions) |
+| **Linux (`x86_64`)** | [`desktop/linux/`](desktop/linux/) + [`core/`](core/) | [**`VoiceGenderAnalyzer-linux-x86_64`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.1/VoiceGenderAnalyzer-linux-x86_64) | `1.06 MB` | Any `x86_64` distro (`<= GLIBC 2.14`); X11 or Wayland; PulseAudio, PipeWire, or ALSA loaded via `dlopen` |
+| **Windows (`x86_64`)** | [`desktop/win/`](desktop/win/) + [`core/`](core/) | [**`VoiceGenderAnalyzer-windows-x86_64.exe`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.1/VoiceGenderAnalyzer-windows-x86_64.exe) | `1.02 MB` | Windows 10 / 11 (`x64`); standalone ASLR PE32+ executable (`0` external runtime DLLs) |
+| **Android (`Universal`)** | [`android/`](android/) + [`core/`](core/) | [**`VoiceGenderAnalyzer-android-universal.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.1/VoiceGenderAnalyzer-android-universal.apk) | `3.12 MB` | Android 7.0 – 15+ (`API 24–35`); `arm64-v8a`, `armeabi-v7a`, `x86_64`; `16 KB` page-aligned; GrapheneOS-ready (`0` internet permissions) |
 
 **Quick Start on Linux (`x86_64`):**
 
@@ -72,7 +72,7 @@ Modular native Java + C99 JNI mobile studio featuring a C-backed 5-take session 
   <img src="docs/screenshots/android-showcase.png" alt="Android Dark and Light Studio Showcase" width="100%">
 </p>
 
-See [`android/`](android/) on `main` or the standalone [`android` branch](https://github.com/N3K0CH1/voice-gender-analyzer/tree/android) for mobile documentation and APK build scripts.
+See [`android/`](android/) and [`scripts/build_android_apk.sh`](scripts/build_android_apk.sh) for mobile architecture and Gradle-free APK build details.
 </details>
 
 <details>
@@ -232,7 +232,7 @@ The unified `main` monorepo builds **Linux (`GLIBC <= 2.14` ELF)** and **Windows
 │   ├── jni/vga_android_jni.c     # Thread-safe C99 JNI bridge + 5-slot native C take ring
 │   ├── java/com/n3k0ch1/vga/     # 19 modular Java UI, Canvas chart, AudioEngine, SAF & export classes
 │   └── res/                      # Adaptive/round launcher icons, themes, and resources
-├── scripts/                      # Build scripts (Linux ELF, Windows PE32+, Android APK, workspace exporter)
+├── scripts/                      # Build scripts (Linux ELF, Windows PE32+, Android APK & toolchain)
 ├── tests/                        # 4-phase automated QA suite (136,314 sanitizer/fuzz checks + binary audits)
 ├── docs/screenshots/             # Adaptive Dark/Light studio screenshots & app icon
 ├── CHANGELOG.md                  # Release history (v1.2.0 – v1.5.1)
@@ -252,9 +252,12 @@ make toolchain          # (Optional, first run) Installs user-space JDK 17 + And
 make android            # Builds 16 KB aligned, v2/v3 signed VoiceGenderAnalyzer-android-universal.apk
 make test               # Runs all 4 automated QA phases (UBSan/page-guard fuzz + ELF/PE/APK + 47 GUI shots)
 make run                # Builds and launches the Linux desktop studio GUI
-make export-workspaces  # Exports standalone source_linux/, source_win/, and source_android/ folders
 make clean              # Cleans intermediate build artifacts
 ```
+
+- **Linux (`scripts/build_linux.sh`)**: Resolves X11, Wayland, PangoCairo, PulseAudio, and ALSA at runtime via `dlopen` (`0` `-dev` header packages required) and pins symbol versions to `<= GLIBC_2.14`.
+- **Windows (`scripts/build_win_pe.py`)**: Cross-compiles `desktop/win/win_main.c` in freestanding MS-ABI mode (`-mabi=ms -ffreestanding -nostdinc`, `< 1.5 KB` bounded stack frames, `0` `__chkstk` or external DLL dependencies) and packs an ASLR PE32+ `.exe` with `.pdata` unwind tables, Per-Monitor HiDPI manifest, and `VS_VERSION_INFO`.
+- **Android (`scripts/build_android_apk.sh`)**: Compiles `libvga_native.so` in parallel across `arm64-v8a`, `armeabi-v7a`, and `x86_64` with `16 KB` ELF page alignment (`zipalign -P 16`), links resources with `aapt2`, dexes Java with `d8`, and signs via `apksigner` v2/v3 (auto-generating a local PKCS12 keystore if `android/vga_release.keystore` is absent).
 
 ---
 
