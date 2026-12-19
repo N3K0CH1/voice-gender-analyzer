@@ -115,14 +115,30 @@ static void init_pangocairo(void) {
     #undef LOAD_SYM
 
     if (!g_pc.cairo_image_surface_create_for_data || !g_pc.cairo_create ||
+        !g_pc.cairo_destroy || !g_pc.cairo_surface_destroy ||
+        !g_pc.cairo_surface_flush || !g_pc.cairo_surface_mark_dirty ||
+        !g_pc.cairo_save || !g_pc.cairo_restore ||
+        !g_pc.cairo_rectangle || !g_pc.cairo_clip ||
+        !g_pc.cairo_set_source_rgb || !g_pc.cairo_move_to ||
         !g_pc.pango_cairo_create_layout || !g_pc.pango_cairo_show_layout ||
-        !g_pc.pango_font_description_new || !g_pc.pango_layout_get_pixel_size ||
-        !g_pc.g_object_unref) return;
+        !g_pc.pango_font_description_new || !g_pc.pango_font_description_free ||
+        !g_pc.pango_font_description_set_family || !g_pc.pango_font_description_set_weight ||
+        !g_pc.pango_font_description_set_absolute_size ||
+        !g_pc.pango_layout_set_font_description || !g_pc.pango_layout_set_text ||
+        !g_pc.pango_layout_set_width || !g_pc.pango_layout_set_wrap ||
+        !g_pc.pango_layout_set_alignment || !g_pc.pango_layout_set_ellipsize ||
+        !g_pc.pango_layout_get_pixel_size || !g_pc.g_object_unref) return;
 
     const char *ui_fam = pango_ui_family_for_lang(g_lang);
     for (int i = 0; i < VGA_NUM_FONTS; ++i) {
         void *d = g_pc.pango_font_description_new();
-        if (!d) return;
+        if (!d) {
+            for (int k = 0; k < i; ++k) {
+                g_pc.pango_font_description_free(g_pc.descs[k]);
+                g_pc.descs[k] = NULL;
+            }
+            return;
+        }
         g_pc.pango_font_description_set_family(d, ui_fam);
         g_pc.pango_font_description_set_weight(d, VGA_LINUX_FONT_WEIGHT[i]);
         g_pc.pango_font_description_set_absolute_size(d, VGA_LINUX_FONT_PX[i] * 1024.0);
@@ -191,8 +207,10 @@ static inline int vga_clip_push(VgaCtx ctx, int x0, int y0, int x1, int y1) {
     if (g_pc.ready && g_pc.cr) {
         double cx0 = floor((double)x0 * s), cy0 = floor((double)y0 * s);
         double cx1 = ceil((double)x1 * s),  cy1 = ceil((double)y1 * s);
+        double cw = (cx1 > cx0) ? (cx1 - cx0) : 0.0;
+        double ch = (cy1 > cy0) ? (cy1 - cy0) : 0.0;
         g_pc.cairo_save(g_pc.cr);
-        g_pc.cairo_rectangle(g_pc.cr, cx0, cy0, cx1 - cx0, cy1 - cy0);
+        g_pc.cairo_rectangle(g_pc.cr, cx0, cy0, cw, ch);
         g_pc.cairo_clip(g_pc.cr);
     }
     set_sw_clip(x0, y0, x1, y1);
@@ -245,7 +263,8 @@ static uint32_t next_utf8_cp(const char **sp) {
         (*sp) += 3;
         return ((c & 0x0FU) << 12) | ((p[1] & 0x3FU) << 6) | (p[2] & 0x3FU);
     }
-    if ((c & 0xF8U) == 0xF0U && p[1] && p[2] && p[3]) {
+    if ((c & 0xF8U) == 0xF0U &&
+        (p[1] & 0xC0U) == 0x80U && (p[2] & 0xC0U) == 0x80U && (p[3] & 0xC0U) == 0x80U) {
         (*sp) += 4;
         return ((c & 0x07U) << 18) | ((p[1] & 0x3FU) << 12) | ((p[2] & 0x3FU) << 6) | (p[3] & 0x3FU);
     }

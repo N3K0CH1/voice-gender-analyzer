@@ -385,10 +385,16 @@ public final class AudioMediaHelper {
                 return containsAscii(hdr, off, "vorbis");
             }
             if (off >= 3 && hdr[0] == 'I' && hdr[1] == 'D' && hdr[2] == '3') {
-                return true;
+                return off >= 10 && (hdr[3] == 2 || hdr[3] == 3 || hdr[3] == 4);
             }
-            if (off >= 2 && (hdr[0] & 0xFF) == 0xFF && (hdr[1] & 0xE0) == 0xE0 && (hdr[1] & 0x06) != 0) {
-                return true;
+            if (off >= 4 && (hdr[0] & 0xFF) == 0xFF && (hdr[1] & 0xE0) == 0xE0) {
+                int ver = (hdr[1] >> 3) & 0x03;
+                int lyr = (hdr[1] >> 1) & 0x03;
+                int br  = (hdr[2] >> 4) & 0x0F;
+                int sri = (hdr[2] >> 2) & 0x03;
+                if (ver != 1 && lyr != 0 && br != 0 && br != 15 && sri != 3) {
+                    return true;
+                }
             }
             return false;
         }
@@ -439,8 +445,9 @@ public final class AudioMediaHelper {
 
             int sampleRate = format.containsKey(MediaFormat.KEY_SAMPLE_RATE)
                 ? format.getInteger(MediaFormat.KEY_SAMPLE_RATE) : 44100;
+            sampleRate = Math.max(4000, Math.min(384000, sampleRate));
             int channels = format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
-                ? format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 1;
+                ? Math.max(1, format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)) : 1;
             int bitRate = format.containsKey(MediaFormat.KEY_BIT_RATE)
                 ? format.getInteger(MediaFormat.KEY_BIT_RATE) : 0;
             double totalDurS = format.containsKey(MediaFormat.KEY_DURATION)
@@ -452,7 +459,7 @@ public final class AudioMediaHelper {
             codec.start();
 
             int maxSamples = Math.max(44100, sampleRate * MAX_ANALYZE_SECONDS);
-            float[] out = new float[Math.min(maxSamples, sampleRate * 16)];
+            float[] out = new float[Math.min(maxSamples, Math.min(sampleRate * 16, 44100 * 16))];
             int outLen = 0;
             int pcmEncoding = AudioFormat.ENCODING_PCM_16BIT;
             boolean sawInputEos = false;
@@ -489,8 +496,8 @@ public final class AudioMediaHelper {
                 } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     idleIters = 0;
                     MediaFormat of = codec.getOutputFormat();
-                    if (of.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                        sampleRate = Math.max(4000, of.getInteger(MediaFormat.KEY_SAMPLE_RATE));
+                    if (outLen == 0 && of.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                        sampleRate = Math.max(4000, Math.min(384000, of.getInteger(MediaFormat.KEY_SAMPLE_RATE)));
                         maxSamples = Math.max(44100, sampleRate * MAX_ANALYZE_SECONDS);
                     }
                     if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
@@ -499,12 +506,16 @@ public final class AudioMediaHelper {
                     if (Build.VERSION.SDK_INT >= 24 && of.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
                         pcmEncoding = of.getInteger(MediaFormat.KEY_PCM_ENCODING);
                     }
-                } else if (outIdx >= 0) {
+                } else if (outIdx < 0) {
+                    idleIters++;
+                    if (idleIters > 200) break;
+                } else {
                     idleIters = 0;
                     ByteBuffer outBuf = codec.getOutputBuffer(outIdx);
-                    if (outBuf != null && info.size > 0) {
+                    if (outBuf != null && info.size > 0 && info.offset >= 0 && info.offset <= outBuf.capacity()) {
                         outBuf.position(info.offset);
-                        int safeLimit = Math.min(outBuf.capacity(), info.offset + info.size);
+                        long endLim = (long) info.offset + (long) info.size;
+                        int safeLimit = (int) Math.min((long) outBuf.capacity(), endLim);
                         outBuf.limit(safeLimit);
                         ByteBuffer dup = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN);
                         int ch = Math.max(1, channels);

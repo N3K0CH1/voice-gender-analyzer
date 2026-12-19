@@ -133,10 +133,42 @@ static double win_now_ms(void) {
     return (g_qpc_freq > 0) ? ((double)c * 1000.0 / (double)g_qpc_freq) : (double)__imp_GetTickCount();
 }
 
+static int win_utf8_to_utf16(const char *src, uint16_t *dst, int cap);
+
 static void win_write_handle(uint32_t std_id, const char *s, size_t len) {
     if (!s || len == 0) return;
     HANDLE h = __imp_GetStdHandle(std_id);
+    if (!h || h == INVALID_HANDLE_VALUE) {
+        static int s_attached = 0;
+        if (!s_attached) {
+            s_attached = 1;
+            __imp_AttachConsole(0xFFFFFFFFU /* ATTACH_PARENT_PROCESS */);
+        }
+        h = __imp_GetStdHandle(std_id);
+    }
     if (!h || h == INVALID_HANDLE_VALUE) return;
+    uint32_t cmode = 0;
+    if (__imp_GetConsoleMode(h, &cmode)) {
+        uint16_t wchunk[512];
+        size_t off = 0;
+        while (off < len) {
+            size_t part = len - off;
+            if (part > 380U) {
+                part = 380U;
+                while (part > 1U && (((unsigned char)s[off + part] & 0xC0U) == 0x80U)) part--;
+            }
+            char tmp[388];
+            memcpy(tmp, s + off, part);
+            tmp[part] = '\0';
+            int wn = win_utf8_to_utf16(tmp, wchunk, 512);
+            if (wn > 0) {
+                uint32_t wr = 0;
+                __imp_WriteConsoleW(h, wchunk, (uint32_t)wn, &wr, NULL);
+            }
+            off += part;
+        }
+        return;
+    }
     size_t off = 0;
     while (off < len) {
         uint32_t chunk = (len - off > 65536U) ? 65536U : (uint32_t)(len - off);
@@ -163,17 +195,19 @@ static int win_utf8_to_utf16(const char *src, uint16_t *dst, int cap) {
         uint32_t cp;
         if (p[0] < 0x80) {
             cp = p[0]; p += 1;
-        } else if ((p[0] & 0xE0) == 0xC0 && (p[1] & 0xC0) == 0x80) {
+        } else if ((p[0] & 0xE0) == 0xC0 && p[0] >= 0xC2 && (p[1] & 0xC0) == 0x80) {
             cp = ((uint32_t)(p[0] & 0x1F) << 6) | (uint32_t)(p[1] & 0x3F);
             p += 2;
         } else if ((p[0] & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
             cp = ((uint32_t)(p[0] & 0x0F) << 12) | ((uint32_t)(p[1] & 0x3F) << 6) | (uint32_t)(p[2] & 0x3F);
+            if (cp < 0x800U || (cp >= 0xD800U && cp <= 0xDFFFU)) cp = 0xFFFDU;
             p += 3;
-        } else if ((p[0] & 0xF8) == 0xF0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80 && (p[3] & 0xC0) == 0x80) {
+        } else if ((p[0] & 0xF8) == 0xF0 && p[0] <= 0xF4 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80 && (p[3] & 0xC0) == 0x80) {
             cp = ((uint32_t)(p[0] & 0x07) << 18) | ((uint32_t)(p[1] & 0x3F) << 12) | ((uint32_t)(p[2] & 0x3F) << 6) | (uint32_t)(p[3] & 0x3F);
+            if (cp < 0x10000U || cp > 0x10FFFFU) cp = 0xFFFDU;
             p += 4;
         } else {
-            cp = '?'; p += 1;
+            cp = 0xFFFDU; p += 1;
         }
         if (cp <= 0xFFFFU) {
             dst[di++] = (uint16_t)cp;
@@ -181,6 +215,8 @@ static int win_utf8_to_utf16(const char *src, uint16_t *dst, int cap) {
             cp -= 0x10000U;
             dst[di++] = (uint16_t)(0xD800U | (cp >> 10));
             dst[di++] = (uint16_t)(0xDC00U | (cp & 0x3FFU));
+        } else {
+            break;
         }
     }
     dst[di] = 0;
@@ -204,6 +240,8 @@ static int win_utf16_to_utf8(const uint16_t *src, char *dst, size_t cap) {
         uint32_t cp = src[si++];
         if (cp >= 0xD800U && cp <= 0xDBFFU && src[si] >= 0xDC00U && src[si] <= 0xDFFFU) {
             cp = 0x10000U + (((cp - 0xD800U) << 10) | ((uint32_t)src[si++] - 0xDC00U));
+        } else if (cp >= 0xD800U && cp <= 0xDFFFU) {
+            cp = 0xFFFDU;
         }
         if (cp < 0x80U) {
             dst[di++] = (char)cp;
@@ -257,14 +295,16 @@ static uint8_t *win_read_file_alloc(const char *path, size_t *out_sz) {
     uint8_t *buf = (uint8_t *)malloc(cap);
     if (!buf) { __imp_CloseHandle(hf); return NULL; }
     size_t off = 0;
+    int read_ok = 1;
     while (off < cap) {
         uint32_t want = (cap - off > 4U * 1024U * 1024U) ? (4U * 1024U * 1024U) : (uint32_t)(cap - off);
         uint32_t got = 0;
-        if (!__imp_ReadFile(hf, buf + off, want, &got, NULL) || got == 0) break;
+        if (!__imp_ReadFile(hf, buf + off, want, &got, NULL)) { read_ok = 0; break; }
+        if (got == 0) break;
         off += (size_t)got;
     }
     __imp_CloseHandle(hf);
-    if (off == 0) { free(buf); return NULL; }
+    if (!read_ok || off != cap) { free(buf); return NULL; }
     *out_sz = off;
     return buf;
 }
@@ -305,7 +345,6 @@ static HWND         g_hwnd           = NULL;
 static HANDLE       g_play_thread    = NULL;
 static HANDLE       g_analyze_thread = NULL;
 static volatile int g_shutting_down  = 0;
-static int          g_ctrl_down      = 0;
 
 static uint32_t g_in_dev_ids[16];
 static uint32_t g_out_dev_ids[16];
@@ -401,7 +440,7 @@ static void init_fonts_for_scale(double sc) {
     for (int i = 0; i < 8; ++i) {
         int hpx = (int)floor((double)fspec[i].px * sc + 0.5);
         if (hpx < 8) hpx = 8;
-        *fptrs[i] = __imp_CreateFontA(hpx, 0, 0, 0, fspec[i].wt, 0, 0, 0, DEFAULT_CHARSET,
+        *fptrs[i] = __imp_CreateFontA(-hpx, 0, 0, 0, fspec[i].wt, 0, 0, 0, DEFAULT_CHARSET,
                                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                                       DEFAULT_PITCH, ui_face);
     }

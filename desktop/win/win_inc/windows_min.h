@@ -84,8 +84,12 @@ typedef struct {
 #define WM_MOUSEMOVE     0x0200U
 #define WM_LBUTTONDOWN   0x0201U
 #define WM_LBUTTONUP     0x0202U
-#define WM_MOUSEWHEEL    0x020AU
-#define WM_MOUSELEAVE    0x02A3U
+#define WM_MOUSEWHEEL     0x020AU
+#define WM_CAPTURECHANGED 0x0215U
+#define WM_MOUSELEAVE     0x02A3U
+#define WM_DPICHANGED     0x02E0U
+#define SWP_NOZORDER      0x0004U
+#define SWP_NOACTIVATE    0x0010U
 #endif
 
 #ifndef HTCLIENT
@@ -264,6 +268,9 @@ extern void       (MSABI *__imp_ExitProcess)(uint32_t);
 extern uint16_t * (MSABI *__imp_GetCommandLineW)(void);
 extern HINSTANCE  (MSABI *__imp_GetModuleHandleA)(const char *);
 extern HANDLE     (MSABI *__imp_GetStdHandle)(uint32_t);
+extern BOOL       (MSABI *__imp_AttachConsole)(uint32_t);
+extern BOOL       (MSABI *__imp_GetConsoleMode)(HANDLE, uint32_t *);
+extern BOOL       (MSABI *__imp_WriteConsoleW)(HANDLE, const uint16_t *, uint32_t, uint32_t *, void *);
 extern HANDLE     (MSABI *__imp_CreateThread)(void *, size_t, uint32_t (MSABI *)(void *), void *, uint32_t, uint32_t *);
 extern BOOL       (MSABI *__imp_CloseHandle)(HANDLE);
 extern uint32_t   (MSABI *__imp_WaitForSingleObject)(HANDLE, uint32_t);
@@ -323,6 +330,8 @@ extern BOOL     (MSABI *__imp_SystemParametersInfoA)(uint32_t, uint32_t, void *,
 extern HANDLE   (MSABI *__imp_MonitorFromWindow)(HWND, uint32_t);
 extern BOOL     (MSABI *__imp_GetMonitorInfoA)(HANDLE, MONITORINFO *);
 extern BOOL     (MSABI *__imp_SetProcessDPIAware)(void);
+extern int16_t  (MSABI *__imp_GetKeyState)(int);
+extern BOOL     (MSABI *__imp_SetWindowPos)(HWND, HWND, int, int, int, int, uint32_t);
 
 /* GDI32 */
 extern HDC      (MSABI *__imp_CreateCompatibleDC)(HDC);
@@ -355,7 +364,7 @@ extern uint32_t (MSABI *__imp_waveInGetNumDevs)(void);
 extern uint32_t (MSABI *__imp_waveInGetDevCapsW)(uint64_t, WAVEINCAPSW *, uint32_t);
 extern uint32_t (MSABI *__imp_waveOutGetNumDevs)(void);
 extern uint32_t (MSABI *__imp_waveOutGetDevCapsW)(uint64_t, WAVEOUTCAPSW *, uint32_t);
-extern uint32_t (MSABI *__imp_waveInOpen)(HWAVEIN *, uint32_t, const WAVEFORMATEX *, uint64_t, uint64_t, uint32_t);
+extern uint32_t (MSABI *__imp_waveInOpen)(HWAVEIN *, uint64_t, const WAVEFORMATEX *, uint64_t, uint64_t, uint32_t);
 extern uint32_t (MSABI *__imp_waveInPrepareHeader)(HWAVEIN, WAVEHDR *, uint32_t);
 extern uint32_t (MSABI *__imp_waveInUnprepareHeader)(HWAVEIN, WAVEHDR *, uint32_t);
 extern uint32_t (MSABI *__imp_waveInAddBuffer)(HWAVEIN, WAVEHDR *, uint32_t);
@@ -363,7 +372,7 @@ extern uint32_t (MSABI *__imp_waveInStart)(HWAVEIN);
 extern uint32_t (MSABI *__imp_waveInStop)(HWAVEIN);
 extern uint32_t (MSABI *__imp_waveInReset)(HWAVEIN);
 extern uint32_t (MSABI *__imp_waveInClose)(HWAVEIN);
-extern uint32_t (MSABI *__imp_waveOutOpen)(HWAVEOUT *, uint32_t, const WAVEFORMATEX *, uint64_t, uint64_t, uint32_t);
+extern uint32_t (MSABI *__imp_waveOutOpen)(HWAVEOUT *, uint64_t, const WAVEFORMATEX *, uint64_t, uint64_t, uint32_t);
 extern uint32_t (MSABI *__imp_waveOutPrepareHeader)(HWAVEOUT, WAVEHDR *, uint32_t);
 extern uint32_t (MSABI *__imp_waveOutUnprepareHeader)(HWAVEOUT, WAVEHDR *, uint32_t);
 extern uint32_t (MSABI *__imp_waveOutWrite)(HWAVEOUT, WAVEHDR *, uint32_t);

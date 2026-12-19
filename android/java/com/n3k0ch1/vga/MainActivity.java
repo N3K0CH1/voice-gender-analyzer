@@ -107,6 +107,7 @@ public class MainActivity extends Activity {
     private boolean choreoActive = false;
     PopupWindow activeDropdownPopup = null;
     private double lastLiveVoicedS = 0.0;
+    private int pendingRevertGateIdx = -1;
 
     // Live UI handles updated without full rebuild
     TextView liveFemaleTv, liveMaleTv, liveMetaTv, liveStatusTv, livePromptBodyTv, liveLevelStateTv;
@@ -399,6 +400,11 @@ public class MainActivity extends Activity {
         if (showHelpModal) { closeHelpModal(); return; }
         if (screenMode == ScreenMode.ANALYZING) {
             nextAnalysisSeq();
+            if (pendingRevertGateIdx >= 0 && pendingRevertGateIdx <= 2) {
+                gateIdx = pendingRevertGateIdx;
+                pendingRevertGateIdx = -1;
+                savePrefs();
+            }
             screenMode = (currentResult != null) ? ScreenMode.RESULT : ScreenMode.WELCOME;
             rebuildContent();
             return;
@@ -522,8 +528,17 @@ public class MainActivity extends Activity {
     private void computeMetricsAndClassifier() {
         DisplayMetrics dm = getResources().getDisplayMetrics();
         float d = dm.density > 0 ? dm.density : 1f;
-        int availW = Math.max(240, Math.round((dm.widthPixels - insetLeft - insetRight) / d));
-        int availH = Math.max(240, Math.round((dm.heightPixels - insetTop - insetBottom) / d));
+        int wPx = dm.widthPixels;
+        int hPx = dm.heightPixels;
+        if (Build.VERSION.SDK_INT >= 30 && getWindowManager() != null) {
+            android.graphics.Rect wb = getWindowManager().getCurrentWindowMetrics().getBounds();
+            if (wb.width() > 0 && wb.height() > 0) {
+                wPx = wb.width();
+                hPx = wb.height();
+            }
+        }
+        int availW = Math.max(240, Math.round((wPx - insetLeft - insetRight) / d));
+        int availH = Math.max(240, Math.round((hPx - insetTop - insetBottom) / d));
         pal = new ThemePalette(this, darkTheme);
         layout = LayoutClassifier.classify(availW, availH);
         updateWindowSystemBars();
@@ -589,6 +604,19 @@ public class MainActivity extends Activity {
         }
         if (target != null) {
             intent.setAction(null);
+            stopLiveMeterTicker();
+            if (identityConfirmed) {
+                showOnboardingModal = false;
+            }
+            showSettingsModal = false;
+            showHelpModal = false;
+            showExportSheet = false;
+            if (activeDropdownPopup != null) {
+                try { activeDropdownPopup.dismiss(); } catch (Throwable ignored) {}
+                activeDropdownPopup = null;
+            }
+            pendingRevertGateIdx = -1;
+            rebuildModalOverlay();
             loadAndAnalyzeUri(target);
         }
     }
@@ -849,7 +877,7 @@ public class MainActivity extends Activity {
                             finishAnalysisOnUi(json, seq, true, null, 44100, -1, false, 0L);
                             return;
                         }
-                        if (json == null || json.contains("\"UNSUPPORTED_CONTAINER\"") || json.contains("\"error\"")) {
+                        if (seq == analysisSeq.get() && (json == null || json.contains("\"UNSUPPORTED_CONTAINER\"") || json.contains("\"error_kind\":\"decode\""))) {
                             String prevJson = json;
                             try {
                                 AudioMediaHelper.DecodedPcm dec = AudioMediaHelper.decodeWithMediaCodec(MainActivity.this, uri, ext, langSnap);
@@ -990,8 +1018,10 @@ public class MainActivity extends Activity {
                         }
                     }
                     screenMode = ScreenMode.RESULT;
+                    pendingRevertGateIdx = -1;
                     copiedBanner = false;
                 } catch (Exception e) {
+                    pendingRevertGateIdx = -1;
                     if (revertGateIdxOnErr >= 0 && revertGateIdxOnErr <= 2) {
                         gateIdx = revertGateIdxOnErr;
                         savePrefs();
@@ -1082,6 +1112,7 @@ public class MainActivity extends Activity {
         final String idSnap = identity;
         final double gateSnap = gateMultiplier(gateIdx);
         Toast.makeText(this, ui[NativeBridge.U_TOAST_REANALYZING], Toast.LENGTH_SHORT).show();
+        pendingRevertGateIdx = prevGateIdx;
         analyzingLabel = (currentResult != null) ? currentResult.filename : "";
         screenMode = ScreenMode.ANALYZING;
         rebuildContent();
@@ -1104,16 +1135,29 @@ public class MainActivity extends Activity {
         }, "VgaReanalyzeGate").start();
     }
 
-    private void refreshCachedPlaybackPcm() {
-        if (!isViewingLatestAudioTake() || !NativeBridge.nativeHasAudio()) {
-            cachedPlayPcm = null;
-            return;
-        }
-        latestNativePlayPcm = NativeBridge.nativeGetPlaybackPcm(autoBoost);
-        int sr = NativeBridge.nativeGetPlaybackSampleRate();
-        latestNativePlaySr = (sr > 0) ? sr : 44100;
-        cachedPlayPcm = latestNativePlayPcm;
-        cachedPlaySr = latestNativePlaySr;
+    private void fetchPlaybackPcmAndRun(final Runnable onReady) {
+        final int mySeq = boostFetchSeq.incrementAndGet();
+        final boolean boostSnap = autoBoost;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                if (!NativeBridge.nativeHasAudio()) return;
+                final short[] pcm = NativeBridge.nativeGetPlaybackPcm(boostSnap);
+                final int sr = NativeBridge.nativeGetPlaybackSampleRate();
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed() || mySeq != boostFetchSeq.get()) return;
+                        latestNativePlayPcm = pcm;
+                        latestNativePlaySr = (sr > 0) ? sr : 44100;
+                        if (isViewingLatestAudioTake()) {
+                            cachedPlayPcm = pcm;
+                            cachedPlaySr = latestNativePlaySr;
+                            if (pcm != null && pcm.length > 0 && onReady != null) onReady.run();
+                        }
+                    }
+                });
+            }
+        }, "VgaFetchPcmRun").start();
     }
 
     void refreshCachedPlaybackPcmAsync(final boolean hotSwapPlayer) {
@@ -1179,16 +1223,19 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void startPlaybackAt(double startSec) {
+    private void startPlaybackAt(final double startSec) {
         if (!isViewingLatestAudioTake()) {
             Toast.makeText(this, UiStrings.archivedTakeHint(lang), Toast.LENGTH_SHORT).show();
             return;
         }
         if (cachedPlayPcm == null || cachedPlayPcm.length == 0) {
-            refreshCachedPlaybackPcm();
-        }
-        if (cachedPlayPcm == null || cachedPlayPcm.length == 0) {
-            Toast.makeText(this, ui[NativeBridge.U_TOAST_NEED_AUDIO], Toast.LENGTH_SHORT).show();
+            if (!NativeBridge.nativeHasAudio()) {
+                Toast.makeText(this, ui[NativeBridge.U_TOAST_NEED_AUDIO], Toast.LENGTH_SHORT).show();
+                return;
+            }
+            fetchPlaybackPcmAndRun(new Runnable() {
+                @Override public void run() { startPlaybackAt(startSec); }
+            });
             return;
         }
         double tot = getEffectivePlayTotalSec();
@@ -1225,7 +1272,7 @@ public class MainActivity extends Activity {
             });
     }
 
-    void handleTimelineOrScrubberSeek(double targetSec, boolean isDragging, boolean startIfPaused) {
+    void handleTimelineOrScrubberSeek(final double targetSec, final boolean isDragging, final boolean startIfPaused) {
         if (!isViewingLatestAudioTake()) {
             double totEst = getEffectivePlayTotalSec();
             lastPausedSec = Math.max(0.0, Math.min(Math.max(0.0, totEst - 0.02), targetSec));
@@ -1239,7 +1286,10 @@ public class MainActivity extends Activity {
                 syncPlayheadWidgets();
                 return;
             }
-            refreshCachedPlaybackPcm();
+            fetchPlaybackPcmAndRun(new Runnable() {
+                @Override public void run() { handleTimelineOrScrubberSeek(targetSec, isDragging, startIfPaused); }
+            });
+            return;
         }
         if (cachedPlayPcm == null || cachedPlayPcm.length == 0) return;
 
@@ -1510,6 +1560,12 @@ public class MainActivity extends Activity {
         if (gateChanged && screenMode != ScreenMode.ANALYZING && screenMode != ScreenMode.LIVE
                 && !recorder.isRecording() && isViewingLatestAudioTake()
                 && NativeBridge.nativeHasResult() && NativeBridge.nativeHasAudio()) {
+            if (boostChanged) {
+                cachedPlayPcm = null;
+                latestNativePlayPcm = null;
+            }
+            computeMetricsAndClassifier();
+            if (rootOverlayFrame != null) rootOverlayFrame.setBackgroundColor(pal.winBg);
             showSettingsModal = false;
             rebuildModalOverlay();
             reanalyzeWithNewGate(prevGate);

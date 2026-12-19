@@ -286,10 +286,31 @@ public final class LiveTransportViews {
             float midY = h * 0.5f;
 
             int nBars = Math.max(16, Math.min(88, (int) (sbW / (4.8f * s))));
-            int nCurve = (res != null) ? Math.min(res.pitchF0.length, res.pitchRms.length) : 0;
+            int nCurve = (res != null) ? Math.min(res.pitchF0.length, Math.min(res.pitchRms.length, res.pitchT.length)) : 0;
+            float tMax = 0f;
             float maxRms = 0.05f;
             for (int i = 0; i < nCurve; ++i) {
                 if (res.pitchRms[i] > maxRms) maxRms = res.pitchRms[i];
+                if (res.pitchT[i] > tMax) tMax = res.pitchT[i];
+            }
+            if (tMax <= 0.01f && res != null && res.analyzedDurationS > 0.05) {
+                tMax = (float) res.analyzedDurationS;
+            }
+            float[] binRms = new float[nBars];
+            float[] binF0Sum = new float[nBars];
+            int[] binF0Cnt = new int[nBars];
+            if (nCurve > 0 && tMax > 0.01f) {
+                for (int k = 0; k < nCurve; ++k) {
+                    int b = (int) Math.floor((res.pitchT[k] / tMax) * nBars);
+                    if (b < 0) b = 0;
+                    if (b >= nBars) b = nBars - 1;
+                    if (res.pitchRms[k] > binRms[b]) binRms[b] = res.pitchRms[k];
+                    float fk = res.pitchF0[k];
+                    if (!Float.isNaN(fk) && fk > 60f) {
+                        binF0Sum[b] += fk;
+                        binF0Cnt[b]++;
+                    }
+                }
             }
 
             for (int b = 0; b < nBars; ++b) {
@@ -298,21 +319,8 @@ public final class LiveTransportViews {
                 float bx = padX + u0 * sbW + 0.8f * s;
                 float bw = Math.max(1.8f * s, (u1 - u0) * sbW - 1.6f * s);
 
-                float rVal = 0.16f;
-                float fVal = -1f;
-                if (nCurve > 0) {
-                    int i0 = Math.min(nCurve - 1, (int) (u0 * nCurve));
-                    int i1 = Math.min(nCurve, Math.max(i0 + 1, (int) (u1 * nCurve)));
-                    float rMax = 0f, fSum = 0f;
-                    int fCnt = 0;
-                    for (int k = i0; k < i1; ++k) {
-                        if (res.pitchRms[k] > rMax) rMax = res.pitchRms[k];
-                        float fk = res.pitchF0[k];
-                        if (!Float.isNaN(fk) && fk > 60f) { fSum += fk; fCnt++; }
-                    }
-                    rVal = rMax / maxRms;
-                    if (fCnt > 0) fVal = fSum / fCnt;
-                }
+                float rVal = (nCurve > 0) ? (binRms[b] / maxRms) : 0.16f;
+                float fVal = (binF0Cnt[b] > 0) ? (binF0Sum[b] / binF0Cnt[b]) : -1f;
                 float bh = (3.5f + clamp(rVal, 0f, 1f) * 18.5f) * s;
                 boolean played = hasProgress && (u0 <= progressFrac);
                 int actC = (fVal >= 175f) ? pal.female
@@ -585,7 +593,8 @@ public final class LiveTransportViews {
                 } else {
                     baseY = y1 + 11.5f * s * fs;
                 }
-                c.drawText(ellipsizeText(ui[bKey[b]], bp, pw * 0.48f), px0 + 7f * s, baseY, bp);
+                float bandMaxW = (goalMode == b) ? (pw * 0.36f) : (pw * 0.48f);
+                c.drawText(ellipsizeText(ui[bKey[b]], bp, bandMaxW), px0 + 7f * s, baseY, bp);
             }
 
             // Highlight active Voice Goal target pitch band

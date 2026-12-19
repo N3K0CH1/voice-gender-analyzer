@@ -1,6 +1,7 @@
 package com.n3k0ch1.vga;
 
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /** JNI-backed 16-language extended UI string catalog sourced directly from core/vga_i18n_ext.h. */
 public final class UiStrings {
@@ -9,16 +10,24 @@ public final class UiStrings {
         "en", "de", "es", "fr", "it", "pt", "nl", "pl",
         "ru", "ja", "zh", "ko", "tr", "uk", "sv", "id"
     };
-    private static final String[][] EXT_CACHE = new String[NUM_LANGS][];
-    private static volatile String sLastRawLang = "en";
-    private static volatile int sLastLangIdx = 0;
+    private static final AtomicReferenceArray<String[]> EXT_CACHE = new AtomicReferenceArray<>(NUM_LANGS);
+
+    private static final class LangCache {
+        final String raw;
+        final int idx;
+        LangCache(String raw, int idx) {
+            this.raw = raw;
+            this.idx = idx;
+        }
+    }
+    private static volatile LangCache sLastLang = new LangCache("en", 0);
 
     private UiStrings() {}
 
     public static int langIdx(String lang) {
         if (lang == null || lang.isEmpty()) return 0;
-        String cachedRaw = sLastRawLang;
-        if (lang == cachedRaw || lang.equals(cachedRaw)) return sLastLangIdx;
+        LangCache cached = sLastLang;
+        if (lang == cached.raw || lang.equals(cached.raw)) return cached.idx;
         int end = 0;
         int n = lang.length();
         while (end < n && end < 7) {
@@ -37,8 +46,7 @@ public final class UiStrings {
                 if (LANG_CODES[i].equals(sub)) { idx = i; break; }
             }
         }
-        sLastLangIdx = idx;
-        sLastRawLang = lang;
+        sLastLang = new LangCache(lang, idx);
         return idx;
     }
 
@@ -48,16 +56,16 @@ public final class UiStrings {
 
     private static synchronized String[] tableFor(int li) {
         if (li < 0 || li >= NUM_LANGS) li = 0;
-        String[] cached = EXT_CACHE[li];
+        String[] cached = EXT_CACHE.get(li);
         if (cached != null) return cached;
         String[] loaded = NativeBridge.nativeGetExtStrings(LANG_CODES[li]);
-        if (loaded != null) EXT_CACHE[li] = loaded;
+        if (loaded != null) EXT_CACHE.set(li, loaded);
         return loaded;
     }
 
     public static String get(String lang, int keyIdx) {
         int li = langIdx(lang);
-        String[] tbl = EXT_CACHE[li];
+        String[] tbl = EXT_CACHE.get(li);
         if (tbl == null) tbl = tableFor(li);
         if (tbl != null && keyIdx >= 0 && keyIdx < tbl.length && tbl[keyIdx] != null) {
             return tbl[keyIdx];

@@ -491,8 +491,7 @@ static __attribute__((noinline)) void paint_hdr_lang_popover(VgaCtx hdc, int W, 
     int pw = (W - 24 < 324) ? (W - 24) : 324;
     int ph = 38 + n_rows * 33;
     int px = g_hdr_lang_btn_x + g_hdr_lang_btn_w - pw;
-    int py = 46;
-    if (px + pw > W - 12) px = W - pw - 12;
+    int py = (g_header_h > 46) ? g_header_h : 46;
     if (px < 12) px = 12;
     if (py + ph > H - 8) py = H - ph - 8;
     if (py < 8) py = 8;
@@ -575,14 +574,24 @@ static __attribute__((noinline)) void paint_take_popover(VgaCtx hdc, int W, int 
         if (tr->vtl_cm > 0.0) snprintf(vtl_s, sizeof(vtl_s), " · VTL %.1f cm", tr->vtl_cm);
         else vtl_s[0] = '\0';
         if (i > 0) {
-            double dv = goal_m ? (tr->male_pct - g_takes[i - 1].res.male_pct) : (tr->female_pct - g_takes[i - 1].res.female_pct);
-            snprintf(dlt_s, sizeof(dlt_s), "  (Δ %+.1f%%)", dv);
+            if (strcmp(g_identity, "nonbinary") == 0) {
+                double df = tr->female_pct - g_takes[i - 1].res.female_pct;
+                snprintf(dlt_s, sizeof(dlt_s), "  (Δ %+.1f%% F)", df);
+            } else {
+                double dv = goal_m ? (tr->male_pct - g_takes[i - 1].res.male_pct) : (tr->female_pct - g_takes[i - 1].res.female_pct);
+                snprintf(dlt_s, sizeof(dlt_s), "  (Δ %+.1f%%)", dv);
+            }
         } else {
             dlt_s[0] = '\0';
         }
-        snprintf(l2, sizeof(l2), "%.1f%% %s · F0 %.0f Hz%s%s",
-                 goal_m ? tr->male_pct : tr->female_pct, goal_m ? "M" : "F",
-                 tr->f0_median, vtl_s, dlt_s);
+        if (strcmp(g_identity, "nonbinary") == 0) {
+            snprintf(l2, sizeof(l2), "%.1f%% F · F0 %.0f Hz%s%s",
+                     tr->female_pct, tr->f0_median, vtl_s, dlt_s);
+        } else {
+            snprintf(l2, sizeof(l2), "%.1f%% %s · F0 %.0f Hz%s%s",
+                     goal_m ? tr->male_pct : tr->female_pct, goal_m ? "M" : "F",
+                     tr->f0_median, vtl_s, dlt_s);
+        }
 
         gdi_draw_rect_w(hdc, px + 50, ry + 4, pw - 66, 18, l1, sel ? g_fnt_bold : g_fnt_body,
                         pal->text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
@@ -600,7 +609,7 @@ static __attribute__((noinline)) void paint_export_popover(VgaCtx hdc, int W, in
     int px = g_export_btn_x + g_export_btn_w - pw;
     if (px + pw > W - 12) px = W - pw - 12;
     if (px < 12) px = 12;
-    int py = 46;
+    int py = (g_header_h > 46) ? g_header_h : 46;
     if (py + ph > H - 8) py = H - ph - 8;
     if (py < 8) py = 8;
     int dark = (strcmp(g_theme, "dark") == 0);
@@ -618,7 +627,7 @@ static __attribute__((noinline)) void paint_export_popover(VgaCtx hdc, int W, in
     if (bw_pill < 96) bw_pill = 96;
     if (bw_pill > 164) bw_pill = 164;
     gdi_round_rect(hdc, px + 10, sy, pw - 20, 32, 8, pal->win_bg, pal->card_border, 1);
-    int live_exp = ((g_mode == MODE_LIVE && g_live_len >= 4410) || (g_play_n <= 0 && g_live_len >= 4410));
+    int live_exp = (g_mode == MODE_LIVE && g_live_len >= 4410) || (g_play_n <= 0 && g_live_len >= 4410);
     const char *clip_lbl = live_exp ? vga_ui(li, U_LIVE_RECORD) : ((g_has_result && g_res.filename[0]) ? g_res.filename : vga_ui(li, U_LIVE_RECORD));
     gdi_draw_rect_w(hdc, px + 18, sy, pw - bw_pill - 36, 32, clip_lbl, g_fnt_small, pal->text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     int b_idx = add_hit(px + pw - bw_pill - 14, sy + 5, bw_pill, 22, ACT_SET_BOOST, 0, 0);
@@ -630,7 +639,7 @@ static __attribute__((noinline)) void paint_export_popover(VgaCtx hdc, int W, in
                    g_auto_boost ? pal->green : pal->muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     int can_aud = (g_play_n > 0 || g_live_len >= 4410);
-    int can_rep = g_has_result;
+    int can_rep = g_has_result && !live_exp;
 
     const struct {
         int act, icon, enabled, t_k, s_k;
@@ -786,7 +795,7 @@ static __attribute__((noinline)) void paint_report_image(
 
     char sub[192];
     snprintf(sub, sizeof(sub), "%s  ·  %.160s", VGA_APP_VERSION, g_res.filename);
-    gdi_draw_rect_w(hdc, mx + 74, y + 40, mw / 2 - 40, 20, sub, g_fnt_small, pal->muted, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+    gdi_draw_rect_w(hdc, mx + 74, y + 40, mw / 2 - 82, 20, sub, g_fnt_small, pal->muted, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
 
     char dbadge[96];
     snprintf(dbadge, sizeof(dbadge), "%s: %s", vga_ui(li, U_RPT_DATE), (date_str && date_str[0]) ? date_str : "--");

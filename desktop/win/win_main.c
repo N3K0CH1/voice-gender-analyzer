@@ -179,6 +179,27 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
             vga_on_pointer_up(vga_phys_to_log(VGA_GET_X_LPARAM(lp)), vga_phys_to_log(VGA_GET_Y_LPARAM(lp)));
             return 0;
 
+        case WM_CAPTURECHANGED:
+            g_scrub_act = 0;
+            g_scrub_dragged = 0;
+            g_down_idx = -1;
+            return 0;
+
+        case WM_DPICHANGED: {
+            uint32_t new_dpi = (uint32_t)(wp & 0xFFFFU);
+            if (new_dpi >= 72U && new_dpi <= 480U) {
+                g_ui_scale_pct = normalize_scale_pct((int)((new_dpi * 100U + 48U) / 96U));
+                RECT *nr = (RECT *)lp;
+                if (nr) {
+                    __imp_SetWindowPos(hwnd, NULL, nr->left, nr->top,
+                                       nr->right - nr->left, nr->bottom - nr->top,
+                                       SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+                __imp_InvalidateRect(hwnd, NULL, 0);
+            }
+            return 0;
+        }
+
         case WM_MOUSEWHEEL: {
             int delta = VGA_GET_WHEEL_DELTA(wp);
             vga_handle_scroll_notches(-(double)delta / 120.0);
@@ -186,17 +207,15 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
         }
 
         case WM_KEYUP:
-            if (wp == VK_CONTROL) g_ctrl_down = 0;
             return 0;
 
         case WM_KILLFOCUS:
-            g_ctrl_down = 0;
             return 0;
 
         case WM_KEYDOWN: {
-            if (wp == VK_CONTROL) { g_ctrl_down = 1; return 0; }
             int vk = win_vk_to_vkey(wp);
-            if (vk != VKEY_NONE) vga_handle_key(vk, g_ctrl_down);
+            int ctrl_now = (__imp_GetKeyState(VK_CONTROL) & (int16_t)0x8000) != 0;
+            if (vk != VKEY_NONE) vga_handle_key(vk, ctrl_now);
             return 0;
         }
 
@@ -225,11 +244,22 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
                 }
                 if (g_live_active && !g_shutting_down && g_wave_in) {
                     hdr->dwBytesRecorded = 0;
-                    __imp_waveInAddBuffer(g_wave_in, hdr, sizeof(WAVEHDR));
+                    if (__imp_waveInAddBuffer(g_wave_in, hdr, sizeof(WAVEHDR)) != 0) {
+                        stop_winmm_capture();
+                        vga_set_toast(vga_ui(vga_lang_idx(g_lang), U_NO_MIC), 1, 4000.0);
+                    }
                 }
             }
             return 0;
         }
+
+        case 0x03BFU /* MM_WIM_CLOSE */:
+            if (g_live_active && !g_shutting_down) {
+                g_live_active = 0;
+                g_wave_in = NULL;
+                vga_set_toast(vga_ui(vga_lang_idx(g_lang), U_NO_MIC), 1, 4000.0);
+            }
+            return 0;
 
         case WM_DROPFILES: {
             void *hdrop = (void *)wp;
@@ -323,13 +353,35 @@ static int parse_cmdline_tokens(const char *cmd, char *pool, size_t pool_cap, ch
         argv[argc++] = pool + po;
         int in_q = 0;
         while (*p && po + 2 < pool_cap) {
-            if (*p == '"') { in_q = !in_q; p++; continue; }
+            if (*p == '\\') {
+                size_t nbs = 0;
+                while (*p == '\\') { nbs++; p++; }
+                if (*p == '"') {
+                    for (size_t k = 0; k < nbs / 2 && po + 2 < pool_cap; ++k) pool[po++] = '\\';
+                    if (nbs & 1U) {
+                        if (po + 2 < pool_cap) pool[po++] = '"';
+                        p++;
+                    }
+                } else {
+                    for (size_t k = 0; k < nbs && po + 2 < pool_cap; ++k) pool[po++] = '\\';
+                }
+                continue;
+            }
+            if (*p == '"') {
+                if (in_q && p[1] == '"') {
+                    pool[po++] = '"';
+                    p += 2;
+                    continue;
+                }
+                in_q = !in_q;
+                p++;
+                continue;
+            }
             if (!in_q && (*p == ' ' || *p == '\t')) break;
             pool[po++] = *p++;
         }
         pool[po++] = '\0';
-        while (*p && *p != ' ' && *p != '\t') p++;
-        if (*p) p++;
+        if (*p) while (*p && *p != ' ' && *p != '\t') p++;
     }
     return argc;
 }
@@ -389,7 +441,12 @@ __attribute__((section(".text.startup"))) void MSABI mainCRTStartup(void) {
     vga_apply_cli_overrides(&args);
     enumerate_winmm_devices();
 
-    if (args.input_path) vga_sync_load_and_analyze_path(args.input_path, g_gate, NULL, 0);
+    if (args.input_path) {
+        char init_err[256] = "";
+        if (!vga_sync_load_and_analyze_path(args.input_path, g_gate, init_err, sizeof(init_err)) && init_err[0]) {
+            vga_set_toast(init_err, 1, 5000.0);
+        }
+    }
     if (!g_identity_confirmed) g_show_onboarding = 1;
 
     HINSTANCE hInst = __imp_GetModuleHandleA(NULL);

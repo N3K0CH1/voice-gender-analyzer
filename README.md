@@ -6,7 +6,7 @@
 
 **Studio-grade, 100% offline 5-pillar psychoacoustic voice resonance, pitch, vowel clarity & privacy-gated coaching suite — unified native C architecture for Linux, Windows, and Android.**
 
-[![Release v1.5.1](https://img.shields.io/badge/Release-v1.5.1-7c5cff?style=flat-square)](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.5.1)
+[![Release v1.5.2](https://img.shields.io/badge/Release-v1.5.2-7c5cff?style=flat-square)](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.5.2)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 ![100% Offline · Zero Telemetry](https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_Zero_Telemetry-10b981?style=flat-square)
 ![Linux · Windows · Android](https://img.shields.io/badge/Platforms-Linux_%C2%B7_Windows_%C2%B7_Android-3b82f6?style=flat-square)
@@ -32,27 +32,27 @@
 
 ## Direct Binary Downloads
 
-All three platforms are built from the **Unified Multi-Platform Monorepo (`v1.5.1`)** on `main` sharing one verified [`core/`](core/) 5-pillar C psychoacoustic engine:
+All three platforms are built from the **Unified Multi-Platform Monorepo (`v1.5.2`)** on `main` sharing one verified [`core/`](core/) 5-pillar C psychoacoustic engine:
 
-| Platform | Platform Source | Direct `v1.5.1` Binary Download | Size | Runtime & System Requirements |
+| Platform | Platform Source | Direct `v1.5.2` Binary Download | Size | Runtime & System Requirements |
 | :--- | :--- | :--- | :--- | :--- |
-| **Linux (`x86_64`)** | [`desktop/linux/`](desktop/linux/) + [`core/`](core/) | [**`VoiceGenderAnalyzer-linux-x86_64`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.1/VoiceGenderAnalyzer-linux-x86_64) | `1.06 MB` | Any `x86_64` distro (`<= GLIBC 2.14`); X11 or Wayland; PulseAudio, PipeWire, or ALSA loaded via `dlopen` |
-| **Windows (`x86_64`)** | [`desktop/win/`](desktop/win/) + [`core/`](core/) | [**`VoiceGenderAnalyzer-windows-x86_64.exe`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.1/VoiceGenderAnalyzer-windows-x86_64.exe) | `1.02 MB` | Windows 10 / 11 (`x64`); standalone ASLR PE32+ executable (`0` external runtime DLLs) |
-| **Android (`Universal`)** | [`android/`](android/) + [`core/`](core/) | [**`VoiceGenderAnalyzer-android-universal.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.1/VoiceGenderAnalyzer-android-universal.apk) | `3.12 MB` | Android 7.0 – 15+ (`API 24–35`); `arm64-v8a`, `armeabi-v7a`, `x86_64`; `16 KB` page-aligned; GrapheneOS-ready (`0` internet permissions) |
+| **Linux (`x86_64`)** | [`desktop/linux/`](desktop/linux/) + [`core/`](core/) | [**`VoiceGenderAnalyzer-linux-x86_64`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.2/VoiceGenderAnalyzer-linux-x86_64) | `1.07 MB` | Any `x86_64` distro (`<= GLIBC 2.14`); X11 or Wayland; PulseAudio, PipeWire, or ALSA loaded via `dlopen` |
+| **Windows (`x86_64`)** | [`desktop/win/`](desktop/win/) + [`core/`](core/) | [**`VoiceGenderAnalyzer-windows-x86_64.exe`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.2/VoiceGenderAnalyzer-windows-x86_64.exe) | `1.03 MB` | Windows 10 / 11 (`x64`); standalone ASLR PE32+ executable (`0` external runtime DLLs) |
+| **Android (`Universal`)** | [`android/`](android/) + [`core/`](core/) | [**`VoiceGenderAnalyzer-android-universal.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.2/VoiceGenderAnalyzer-android-universal.apk) | `3.13 MB` | Android 7.0 – 15+ (`API 24–35`); `arm64-v8a`, `armeabi-v7a`, `x86_64`; `16 KB` page-aligned; GrapheneOS-ready (`0` internet permissions) |
 
 **Quick Start — Linux (`x86_64`) & Android (`adb`):**
 
 ```bash
 # Linux (x86_64) — portable single-file native binary
-curl -fLO https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.1/VoiceGenderAnalyzer-linux-x86_64
+curl -fLO https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.2/VoiceGenderAnalyzer-linux-x86_64
 chmod +x VoiceGenderAnalyzer-linux-x86_64 && ./VoiceGenderAnalyzer-linux-x86_64
 
 # Android (arm64-v8a / armeabi-v7a / x86_64) — or tap the APK directly on your device
-curl -fLO https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.1/VoiceGenderAnalyzer-android-universal.apk
+curl -fLO https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v1.5.2/VoiceGenderAnalyzer-android-universal.apk
 adb install -r VoiceGenderAnalyzer-android-universal.apk
 ```
 
-Full SHA-256 checksums and release notes are published on the [**GitHub Release `v1.5.1` Page**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.5.1) and in [`CHANGELOG.md`](CHANGELOG.md).
+Full SHA-256 checksums and release notes are published on the [**GitHub Release `v1.5.2` Page**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.5.2) and in [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
@@ -224,7 +224,7 @@ The unified `main` monorepo builds **Linux (`GLIBC <= 2.14` ELF)** and **Windows
 │   ├── vga_decoders.h            # Multi-format decoder, LUT Blackman-sinc resampler & silence/hum guard
 │   ├── vga_dsp.h                 # 5-pillar YIN, Burg/LPC VTL, vowel space, Goertzel H1-H2 & /s/ CoG engine
 │   ├── vga_coaching.h            # Localized coaching roadmaps + unified Markdown & JSON formatters
-│   ├── vga_i18n.h                # Core 16-language localization catalog (VGA_APP_VERSION = "v1.5.1")
+│   ├── vga_i18n.h                # Core 16-language localization catalog (VGA_APP_VERSION = "v1.5.2")
 │   ├── vga_i18n_ext.h            # Unified 16-language extended desktop & Android UI catalog (2,032 strings)
 │   ├── vga_export.h              # Canonical 44.1 kHz PCM16 WAV & 1400x1540 PNG memory encoders
 │   └── vga_session.h             # 5-take session helpers, playable PCM boost pair & rollover-safe timers
@@ -238,9 +238,9 @@ The unified `main` monorepo builds **Linux (`GLIBC <= 2.14` ELF)** and **Windows
 │   ├── java/com/n3k0ch1/vga/     # 19 modular Java UI, Canvas chart, AudioEngine, SAF & export classes
 │   └── res/                      # Adaptive/round launcher icons, themes, and resources
 ├── scripts/                      # Build scripts (Linux ELF, Windows PE32+, Android APK & toolchain)
-├── tests/                        # 4-phase automated QA suite (136,314 sanitizer/fuzz checks + binary audits)
+├── tests/                        # 4-phase automated QA suite (136,333 sanitizer/fuzz checks + binary audits)
 ├── docs/screenshots/             # Adaptive Dark/Light studio screenshots & app icon
-├── CHANGELOG.md                  # Release history (v1.2.0 – v1.5.1)
+├── CHANGELOG.md                  # Release history (v1.2.0 – v1.5.2)
 ├── Makefile                      # `make`, `make linux`, `make windows`, `make android`, `make test`
 └── README.md
 ```

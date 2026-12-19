@@ -427,7 +427,6 @@ static __attribute__((noinline)) void paint_live_mode(VgaCtx hdc, int W, int H, 
     gdi_elevated_card(hdc, mx, y, mw, pcard_h, 14, pal->card_bg, pal->card_border, 1);
     const char *live_t = vga_ui(li, U_LIVE_TITLE);
     int lt_w = gdi_measure_text_w(hdc, live_t, g_fnt_h2);
-    gdi_draw_rect_w(hdc, mx + 20, y + 14, mw - 240, 26, live_t, g_fnt_h2, pal->text, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
 
     char dd_lbl[144];
     snprintf(dd_lbl, sizeof(dd_lbl), "%s  ▾", vga_get_passage_title(g_lang, g_prompt_idx));
@@ -438,6 +437,9 @@ static __attribute__((noinline)) void paint_live_mode(VgaCtx hdc, int W, int H, 
     if (dd_w > 340) dd_w = 340;
     if (dd_w > max_dd) dd_w = max_dd;
     int dd_x = mx + mw - dd_w - 16;
+    int lt_max_w = dd_x - (mx + 20) - 10;
+    if (lt_max_w < 60) lt_max_w = 60;
+    gdi_draw_rect_w(hdc, mx + 20, y + 14, lt_max_w, 26, live_t, g_fnt_h2, pal->text, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
     if (dd_x - (mx + 20 + lt_w) > 190) {
         gdi_draw_rect_w(hdc, dd_x - 210, y + 10, 200, 32,
                         vga_ui(li, U_PROMPT_MODE),
@@ -869,7 +871,7 @@ static __attribute__((noinline)) int paint_details_tab(VgaCtx hdc, int mx, int m
     for (int cid = 0; cid < 2; ++cid) {
         int n = card_rows[cid];
         int total_rows_h = 0;
-        char kbuf[96], vbuf[160];
+        char kbuf[96], vbuf[320];
         for (int r = 0; r < n; ++r) {
             fmt_detail_row(cid, r, li, kbuf, sizeof(kbuf), vbuf, sizeof(vbuf));
             int vh = gdi_measure_wrapped_h(hdc, vbuf, vw, g_fnt_bold);
@@ -928,7 +930,7 @@ static __attribute__((noinline)) int paint_details_tab(VgaCtx hdc, int mx, int m
                             g_fnt_body, pal->muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         } else {
             int ry = hy + 34;
-            double cur_ps = (g_play_n > 0) ? vga_get_play_pos_s() : -1.0;
+            double cur_ps = (g_play_n > 0) ? vga_get_play_pos_s_locked() : -1.0;
             for (int i = 0; i < n_seg; ++i) {
                 if (ry + 28 >= g_header_h && ry <= H) {
                     const VgaTimelineSeg *s = &g_res.segments[i];
@@ -1203,8 +1205,8 @@ static void fmt_coaching_cta_btn(int li, char *out, size_t cap) {
 static void paint_studio_transport_strip(VgaCtx hdc, int x, int y, int w, const ThemePal *pal, int li) {
     int can_play = (g_play_n > 0 && !g_analyzing);
     int dark_st = (strcmp(g_theme, "dark") == 0);
-    double tot_s = vga_play_total_dur_s();
-    double pos_s = (g_play_n > 0) ? vga_get_play_pos_s() : 0.0;
+    double tot_s = vga_play_total_dur_s_locked();
+    double pos_s = (g_play_n > 0) ? vga_get_play_pos_s_locked() : 0.0;
     double frac = (tot_s > 0.01) ? vga_clamp(pos_s / tot_s, 0.0, 1.0) : 0.0;
 
     gdi_round_rect(hdc, x, y, w, 32, 10, pal->chart_bg, pal->card_border, 1);
@@ -1449,7 +1451,12 @@ static __attribute__((noinline)) void paint_session_delta_strip(
     /* Chip 1: Verdict Likelihood Delta */
     {
         double dv = goal_m ? (cur->male_pct - prev->male_pct) : (cur->female_pct - prev->female_pct);
-        snprintf(c_txt[n_chips], sizeof(c_txt[0]), "Δ %+.1f%% %s", dv, goal_m ? "M" : "F");
+        if (goal_nb) {
+            double d_now = fabs(cur->female_pct - 50.0), d_prv = fabs(prev->female_pct - 50.0);
+            snprintf(c_txt[n_chips], sizeof(c_txt[0]), "Δ %+.1f%% F (%+.1f%%)", cur->female_pct - prev->female_pct, d_now - d_prv);
+        } else {
+            snprintf(c_txt[n_chips], sizeof(c_txt[0]), "Δ %+.1f%% %s", dv, goal_m ? "M" : "F");
+        }
         int good = 0, away = 0;
         if (goal_f)      { good = (dv >= 0.4);  away = (dv <= -0.8); }
         else if (goal_m) { good = (dv >= 0.4);  away = (dv <= -0.8); }
@@ -1625,11 +1632,20 @@ static __attribute__((noinline)) void paint_result_views(VgaCtx hdc, int W, int 
     if (g_tab == TAB_OVERVIEW) {
         /* Compact recording quality warning banner when triggered */
         char warn_line[256] = "";
-        int wn = 0;
-        if (g_res.clipped_pct > 0.5) wn += snprintf(warn_line + wn, sizeof(warn_line) - wn, "%s", vga_desk_str(li, DS_WARN_CLIP));
-        if (g_res.snr_db < 10.0)     wn += snprintf(warn_line + wn, sizeof(warn_line) - wn, "%s%s", wn ? "  ·  " : "", vga_desk_str(li, DS_WARN_SNR));
-        if (g_res.voiced_duration_s < 1.5) wn += snprintf(warn_line + wn, sizeof(warn_line) - wn, "%s%s", wn ? "  ·  " : "", vga_desk_str(li, DS_WARN_SHORT));
-        if (g_res.effective_bandwidth_hz > 0 && g_res.effective_bandwidth_hz < 7500) {
+        size_t wn = 0;
+        if (g_res.clipped_pct > 0.5 && wn + 1 < sizeof(warn_line)) {
+            int r = snprintf(warn_line + wn, sizeof(warn_line) - wn, "%s", vga_desk_str(li, DS_WARN_CLIP));
+            if (r > 0) wn += ((size_t)r < sizeof(warn_line) - wn) ? (size_t)r : (sizeof(warn_line) - wn - 1U);
+        }
+        if (g_res.snr_db < 10.0 && wn + 1 < sizeof(warn_line)) {
+            int r = snprintf(warn_line + wn, sizeof(warn_line) - wn, "%s%s", wn ? "  ·  " : "", vga_desk_str(li, DS_WARN_SNR));
+            if (r > 0) wn += ((size_t)r < sizeof(warn_line) - wn) ? (size_t)r : (sizeof(warn_line) - wn - 1U);
+        }
+        if (g_res.voiced_duration_s < 1.5 && wn + 1 < sizeof(warn_line)) {
+            int r = snprintf(warn_line + wn, sizeof(warn_line) - wn, "%s%s", wn ? "  ·  " : "", vga_desk_str(li, DS_WARN_SHORT));
+            if (r > 0) wn += ((size_t)r < sizeof(warn_line) - wn) ? (size_t)r : (sizeof(warn_line) - wn - 1U);
+        }
+        if (g_res.effective_bandwidth_hz > 0 && g_res.effective_bandwidth_hz < 7500 && wn + 1 < sizeof(warn_line)) {
             snprintf(warn_line + wn, sizeof(warn_line) - wn, "%s%s", wn ? "  ·  " : "", vga_desk_str(li, DS_WARN_BW));
         }
         if (warn_line[0]) {

@@ -68,7 +68,8 @@ public final class VgaShareProvider extends ContentProvider {
         String p = (uri != null && uri.getLastPathSegment() != null) ? uri.getLastPathSegment().toLowerCase(Locale.US) : "";
         if (p.endsWith(".wav")) return "audio/wav";
         if (p.endsWith(".png")) return "image/png";
-        if (p.endsWith(".md") || p.endsWith(".txt")) return "text/markdown";
+        if (p.endsWith(".md")) return "text/markdown";
+        if (p.endsWith(".txt")) return "text/plain";
         if (p.endsWith(".json")) return "application/json";
         return "application/octet-stream";
     }

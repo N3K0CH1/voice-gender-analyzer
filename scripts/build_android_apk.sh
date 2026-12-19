@@ -101,13 +101,13 @@ echo "=== Linking Resources (aapt2) ==="
 
 # 4. Compile Java sources -> classes -> classes.dex
 echo "=== Compiling Java & D8 Dexing ==="
-JAVA_SRCS=$(find "$AND_DIR/java" "$BUILD_DIR/gen" -name "*.java" | sort)
+mapfile -d '' JAVA_SRCS < <(find "$AND_DIR/java" "$BUILD_DIR/gen" -name "*.java" -print0 | sort -z)
 javac -encoding UTF-8 -source 1.8 -target 1.8 -Xlint:all,-serial,-options \
     -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
-    -proc:none -d "$BUILD_DIR/classes" $JAVA_SRCS
+    -proc:none -d "$BUILD_DIR/classes" "${JAVA_SRCS[@]}"
 
-CLASS_FILES=$(find "$BUILD_DIR/classes" -name "*.class" | sort)
-"$D8" --release --min-api 24 --lib "$ANDROID_JAR" --output "$BUILD_DIR/dex" $CLASS_FILES
+mapfile -d '' CLASS_FILES < <(find "$BUILD_DIR/classes" -name "*.class" -print0 | sort -z)
+"$D8" --release --min-api 24 --lib "$ANDROID_JAR" --output "$BUILD_DIR/dex" "${CLASS_FILES[@]}"
 
 # 5. Assemble APK (uncompressed .so for extractNativeLibs=false + compressed dex)
 echo "=== Assembling & Aligning APK ==="

@@ -8,6 +8,7 @@ import sys
 IMPORTS = [
     ("KERNEL32.dll", [
         "ExitProcess", "GetCommandLineW", "GetModuleHandleA", "GetStdHandle", "CreateThread",
+        "AttachConsole", "GetConsoleMode", "WriteConsoleW",
         "CloseHandle", "WaitForSingleObject", "Sleep", "GetTickCount",
         "QueryPerformanceCounter", "QueryPerformanceFrequency", "GetLocalTime",
         "GetEnvironmentVariableW",
@@ -19,7 +20,7 @@ IMPORTS = [
     ("MSVCRT.dll", [
         "malloc", "calloc", "realloc", "free", "qsort", "strtod", "atoi",
         "memcpy", "memmove", "memset", "memcmp", "strlen", "strcmp",
-        "strchr", "strrchr", "strstr", "_vsnprintf",
+        "strchr", "strrchr", "strstr", "_vsnprintf", "_vscprintf",
         "sin", "cos", "atan2", "sqrt", "pow", "exp", "log", "log10",
         "floor", "ceil", "ldexp",
     ]),
@@ -33,6 +34,7 @@ IMPORTS = [
         "OpenClipboard", "EmptyClipboard", "SetClipboardData", "CloseClipboard",
         "ScreenToClient", "SetCursor", "SystemParametersInfoA",
         "MonitorFromWindow", "GetMonitorInfoA", "SetProcessDPIAware",
+        "GetKeyState", "SetWindowPos",
     ]),
     ("GDI32.dll", [
         "CreateCompatibleDC", "CreateDIBSection", "GdiFlush", "GetDeviceCaps",

@@ -53,9 +53,9 @@ fi
 
 VER_OUT="$("$LINUX_BIN" --version)"
 echo "Version output: $VER_OUT"
-echo "$VER_OUT" | grep -q "v1.5.1"
+echo "$VER_OUT" | grep -q "v1.5.2"
 
-"$LINUX_BIN" --help | grep -q "v1.5.1"
+"$LINUX_BIN" --help | grep -q "v1.5.2"
 if "$LINUX_BIN" --cli /dev/null --identity invalid_goal >/dev/null 2>&1; then
     echo "FAIL: Invalid --identity should fail with exit code 1" >&2
     exit 1
@@ -66,6 +66,22 @@ if "$LINUX_BIN" --bogus-unknown-flag >/dev/null 2>&1; then
 fi
 if "$LINUX_BIN" --cli /dev/null --lang >/dev/null 2>&1; then
     echo "FAIL: Missing --lang value should fail with exit code 1" >&2
+    exit 1
+fi
+if "$LINUX_BIN" --cli /dev/null --lang xyz >/dev/null 2>&1; then
+    echo "FAIL: Invalid --lang code should fail with exit code 1" >&2
+    exit 1
+fi
+if "$LINUX_BIN" --cli /dev/null --scale 999 >/dev/null 2>&1; then
+    echo "FAIL: Invalid --scale value should fail with exit code 1" >&2
+    exit 1
+fi
+if "$LINUX_BIN" --cli /dev/null --noise-gate 999 >/dev/null 2>&1; then
+    echo "FAIL: Invalid --noise-gate value should fail with exit code 1" >&2
+    exit 1
+fi
+if "$LINUX_BIN" --dump-screenshots /tmp/vga_should_fail >/dev/null 2>&1; then
+    echo "FAIL: --dump-screenshots without --self-test-gui should fail with exit code 1" >&2
     exit 1
 fi
 
@@ -141,7 +157,7 @@ PYEOF
 
 for L in en de zh ko tr uk sv id; do
     MD_OUT="$("$LINUX_BIN" --cli "$TMP_QA/female_220hz.wav" --lang "$L" --expl combined --identity female)"
-    echo "$MD_OUT" | grep -q "v1.5.1"
+    echo "$MD_OUT" | grep -q "v1.5.2"
 done
 
 JSON_F="$("$LINUX_BIN" --json "$TMP_QA/female_220hz.wav" --arrays --lang de --expl combined --identity female)"
@@ -209,12 +225,12 @@ acc = ((acc & 0xFFFF) + (acc >> 16)) & 0xFFFF
 calc_csum = acc + len(data)
 assert stored_csum == calc_csum, f"PE CheckSum mismatch: stored={hex(stored_csum)} vs calc={hex(calc_csum)}"
 
-# Verify VS_FIXEDFILEINFO signature 0xFEEF04BD and version 1.5.1.0 (0x00010005, 0x00010000)
+# Verify VS_FIXEDFILEINFO signature 0xFEEF04BD and version 1.5.2.0 (0x00010005, 0x00020000)
 vs_idx = data.find(struct.pack("<I", 0xFEEF04BD))
 assert vs_idx > 0, "Missing VS_FIXEDFILEINFO"
 file_ver_ms, file_ver_ls = struct.unpack_from("<II", data, vs_idx + 8)
-assert file_ver_ms == 0x00010005 and file_ver_ls == 0x00010000, f"Unexpected PE file version: {hex(file_ver_ms)} {hex(file_ver_ls)}"
-assert "1.5.1.0".encode("utf-16le") in data, "Missing UTF-16LE 1.5.1.0 version string"
+assert file_ver_ms == 0x00010005 and file_ver_ls == 0x00020000, f"Unexpected PE file version: {hex(file_ver_ms)} {hex(file_ver_ls)}"
+assert "1.5.2.0".encode("utf-16le") in data, "Missing UTF-16LE 1.5.2.0 version string"
 
 # Disassembly audit: 0 chkstk calls, hardware SSE2 sqrtsd & andpd present
 dis = subprocess.check_output(["objdump", "-d", path], text=True, errors="replace")
@@ -222,7 +238,7 @@ assert "chkstk" not in dis.lower(), "FAIL: Found chkstk stack probe in freestand
 sqrtsd_n = dis.count("sqrtsd")
 andpd_n  = dis.count("andpd")
 assert sqrtsd_n >= 10 and andpd_n >= 50, f"Expected inline SSE2 sqrtsd/andpd, got sqrtsd={sqrtsd_n}, andpd={andpd_n}"
-print(f"Windows PE32+ verified: 1.5.1.0, CheckSum={hex(stored_csum)}, 0 chkstk, sqrtsd={sqrtsd_n}, andpd={andpd_n}")
+print(f"Windows PE32+ verified: 1.5.2.0, CheckSum={hex(stored_csum)}, 0 chkstk, sqrtsd={sqrtsd_n}, andpd={andpd_n}")
 PYEOF
 
 echo ""
@@ -239,8 +255,8 @@ if [ -x "$BT_DIR/apksigner" ] && [ -x "$BT_DIR/aapt2" ]; then
     JAVA_HOME="$TOOLCHAIN_ROOT/jdk-17" "$BT_DIR/apksigner" verify "$APK_PATH"
     BADGING="$("$BT_DIR/aapt2" dump badging "$APK_PATH")"
     echo "$BADGING" | awk 'NR<=2'
-    echo "$BADGING" | grep -q "versionCode='151'"
-    echo "$BADGING" | grep -q "versionName='1.5.1'"
+    echo "$BADGING" | grep -q "versionCode='152'"
+    echo "$BADGING" | grep -q "versionName='1.5.2'"
 fi
 
 python3 - "$APK_PATH" "$ROOT_DIR" <<'PYEOF'
@@ -282,7 +298,7 @@ assert len(ext_pairs) >= 80, f"Expected >=80 UiStrings getters, found {len(ext_p
 for idx_s, c_name in ext_pairs:
     assert c_name in c_ext and c_ext[c_name] == int(idx_s), f"UiStrings {c_name}={idx_s} != C {c_ext.get(c_name)}"
 
-# 2. Verify APK 3-ABI uncompressed 16 KB page alignment & v1.5.1 string
+# 2. Verify APK 3-ABI uncompressed 16 KB page alignment & v1.5.2 string
 expected_abis = {"lib/arm64-v8a/libvga_native.so", "lib/armeabi-v7a/libvga_native.so", "lib/x86_64/libvga_native.so"}
 with zipfile.ZipFile(apk, "r") as zf:
     names = set(zf.namelist())
@@ -296,11 +312,11 @@ with zipfile.ZipFile(apk, "r") as zf:
         data_off = lh_off + 30 + fn_len + ex_len
         assert data_off % 16384 == 0, f"{abi} data offset {data_off} is not 16 KB aligned!"
         so_bytes = zf.read(abi)
-        assert b"v1.5.1" in so_bytes, f"{abi} missing v1.5.1 version string"
-print(f"Android Universal APK verified: versionCode=151, versionName=1.5.1, C<->Java i18n parity OK, 3 ABIs uncompressed & 16 KB aligned!")
+        assert b"v1.5.2" in so_bytes, f"{abi} missing v1.5.2 version string"
+print(f"Android Universal APK verified: versionCode=152, versionName=1.5.2, C<->Java i18n parity OK, 3 ABIs uncompressed & 16 KB aligned!")
 PYEOF
 
 echo ""
 echo "==================================================================="
-echo " ALL 4 UNIFIED QA PHASES PASSED SUCCESSFULLY (v1.5.1)"
+echo " ALL 4 UNIFIED QA PHASES PASSED SUCCESSFULLY (v1.5.2)"
 echo "==================================================================="

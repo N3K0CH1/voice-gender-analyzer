@@ -169,15 +169,23 @@ static void copy_jstring_utf8(JNIEnv *env, jstring js, char *out, size_t cap, co
     (*env)->ReleaseStringChars(env, js, u16);
 }
 
-static jstring make_error_json_jstring(JNIEnv *env, const char *err_msg) {
+static jstring make_error_json_kind_jstring(JNIEnv *env, const char *err_msg, const char *kind) {
     VgaStrBuf sb;
     vga_sb_init(&sb, 512);
     vga_sb_append(&sb, "{\"error\":");
     vga_sb_json_str(&sb, err_msg ? err_msg : "Unknown error");
+    if (kind && kind[0]) {
+        vga_sb_append(&sb, ",\"error_kind\":");
+        vga_sb_json_str(&sb, kind);
+    }
     vga_sb_append(&sb, "}");
     jstring res = vga_jni_new_string(env, sb.data ? sb.data : "{\"error\":\"OOM\"}");
     free(sb.data);
     return res;
+}
+
+static jstring make_error_json_jstring(JNIEnv *env, const char *err_msg) {
+    return make_error_json_kind_jstring(env, err_msg, NULL);
 }
 
 static void store_playback_and_cache_locked(VgaAudioData *audio, const char *fname) {
@@ -441,9 +449,9 @@ Java_com_n3k0ch1_vga_NativeBridge_nativeAnalyzeEncodedBytes(
 
     if (!ok) {
         if (strstr(err, "Unsupported audio format") != NULL) {
-            return make_error_json_jstring(env, "UNSUPPORTED_CONTAINER");
+            return make_error_json_kind_jstring(env, "UNSUPPORTED_CONTAINER", "decode");
         }
-        return make_error_json_jstring(env, err[0] ? err : "Decode failed.");
+        return make_error_json_kind_jstring(env, err[0] ? err : "Decode failed.", "decode");
     }
 
     jstring res = finish_analysis_and_store(
@@ -474,6 +482,7 @@ Java_com_n3k0ch1_vga_NativeBridge_nativeAnalyzePcm(
 
     jsize n = (*env)->GetArrayLength(env, jpcm);
     if (n <= 0 || jsr < 4000 || jsr > 384000) return make_error_json_jstring(env, "Recording is too short or invalid sample rate.");
+    if ((size_t)n > SIZE_MAX / sizeof(jfloat)) return make_error_json_jstring(env, "Out of memory allocating PCM buffer.");
     jfloat *pcm_copy = (jfloat *)malloc((size_t)n * sizeof(jfloat));
     if (!pcm_copy) return make_error_json_jstring(env, "Out of memory allocating PCM buffer.");
     (*env)->GetFloatArrayRegion(env, jpcm, 0, n, pcm_copy);
@@ -533,7 +542,7 @@ Java_com_n3k0ch1_vga_NativeBridge_nativeReanalyzeCached(
         pthread_mutex_unlock(&g_mutex);
         return make_error_json_jstring(env, "No cached audio to re-analyze.");
     }
-    was_noise_reduced = (g_has_result && g_res.noise_reduced) || (strcmp(g_cached_audio.codec, "pcm_live_dn") == 0);
+    was_noise_reduced = (g_has_result && g_res.noise_reduced);
     int cloned = vga_clone_audio_data(&g_cached_audio, &local_audio);
     snprintf(local_fname, sizeof(local_fname), "%s", g_cached_fname);
     pthread_mutex_unlock(&g_mutex);

@@ -309,7 +309,10 @@ static void *playback_worker_thread(void *arg) {
                 if (ok_cp) memcpy(chunk_buf, src + pos, (size_t)chunk * sizeof(int16_t));
                 VGA_UNLOCK();
                 if (!ok_cp) break;
-                if (g_pa.pa_simple_write(s, chunk_buf, (size_t)chunk * 2U, &err) < 0) break;
+                if (g_pa.pa_simple_write(s, chunk_buf, (size_t)chunk * 2U, &err) < 0) {
+                    natural_end = 1;
+                    break;
+                }
                 pos += chunk;
             }
             if (!g_playing && g_pa.pa_simple_flush) g_pa.pa_simple_flush(s, &err);
@@ -367,6 +370,8 @@ static void *playback_worker_thread(void *arg) {
                     long w = g_alsa.snd_pcm_writei(pcm, chunk_buf, (unsigned long)chunk);
                     if (w < 0) {
                         if (g_alsa.snd_pcm_recover(pcm, (int)w, 1) < 0) break;
+                    } else if (w == 0) {
+                        usleep(2000);
                     } else pos += (int)w;
                 }
                 if (!g_playing && g_alsa.snd_pcm_drop) g_alsa.snd_pcm_drop(pcm);
@@ -456,13 +461,24 @@ static void *live_capture_worker(void *arg) {
         void *s = g_pa.pa_simple_new(NULL, "VoiceGenderAnalyzer", 2 /* RECORD */, dev, "Live Mic", &ss, NULL, &ba, &err);
         if (!s && dev) s = g_pa.pa_simple_new(NULL, "VoiceGenderAnalyzer", 2, NULL, "Live Mic", &ss, NULL, &ba, &err);
         if (s) {
+            int cap_err = 0;
             while (g_live_active) {
-                if (g_pa.pa_simple_read(s, cs->ibuf, sizeof(cs->ibuf), &err) < 0) break;
+                if (g_pa.pa_simple_read(s, cs->ibuf, sizeof(cs->ibuf), &err) < 0) {
+                    cap_err = 1;
+                    break;
+                }
                 for (int i = 0; i < 1024; ++i) cs->fbuf[i] = (float)cs->ibuf[i] * (1.0f / 32768.0f);
                 vga_live_append_samples(cs->fbuf, 1024);
             }
             g_pa.pa_simple_free(s);
             free(cs);
+            if (cap_err && g_live_active) {
+                VGA_LOCK();
+                snprintf(g_error_msg, sizeof(g_error_msg), "%s", vga_ui(vga_lang_idx(g_lang), U_NO_MIC));
+                g_live_active = 0;
+                VGA_UNLOCK();
+                request_redraw();
+            }
             return NULL;
         }
     }
@@ -473,20 +489,33 @@ static void *live_capture_worker(void *arg) {
             g_alsa.snd_pcm_open(&pcm, "default", 1, 0);
         }
         if (pcm) {
+            int cap_err = 0;
             if (g_alsa.snd_pcm_set_params(pcm, 2, 3, 1, 44100, 1, 60000) >= 0) {
                 if (g_alsa.snd_pcm_prepare) g_alsa.snd_pcm_prepare(pcm);
                 while (g_live_active) {
                     long r = g_alsa.snd_pcm_readi(pcm, cs->ibuf, 1024);
                     if (r < 0) {
-                        if (g_alsa.snd_pcm_recover(pcm, (int)r, 1) < 0) break;
+                        if (g_alsa.snd_pcm_recover(pcm, (int)r, 1) < 0) {
+                            cap_err = 1;
+                            break;
+                        }
                     } else if (r > 0) {
                         for (long i = 0; i < r; ++i) cs->fbuf[i] = (float)cs->ibuf[i] * (1.0f / 32768.0f);
                         vga_live_append_samples(cs->fbuf, (int)r);
                     }
                 }
+            } else {
+                cap_err = 1;
             }
             g_alsa.snd_pcm_close(pcm);
             free(cs);
+            if (cap_err && g_live_active) {
+                VGA_LOCK();
+                snprintf(g_error_msg, sizeof(g_error_msg), "%s", vga_ui(vga_lang_idx(g_lang), U_NO_MIC));
+                g_live_active = 0;
+                VGA_UNLOCK();
+                request_redraw();
+            }
             return NULL;
         }
     }

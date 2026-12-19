@@ -479,20 +479,34 @@ static int vga_session_select_take_locked(int idx) {
     return 1;
 }
 
-static inline double vga_play_total_dur_s(void) {
+static inline double vga_play_total_dur_s_locked(void) {
     if (g_play_n > 0 && g_play_sr > 0) return (double)g_play_n / (double)g_play_sr;
     if (g_has_result && g_res.analyzed_duration_s > 0.05) return g_res.analyzed_duration_s;
     return 0.0;
 }
 
-static inline double vga_get_play_pos_s(void) {
-    double tot = vga_play_total_dur_s();
+static inline double vga_get_play_pos_s_locked(void) {
+    double tot = vga_play_total_dur_s_locked();
     if (tot <= 0.0) return 0.0;
     if (g_playing && g_play_anchor_ms > 0.0) {
         double el = g_play_anchor_pos_s + (vga_now_ms() - g_play_anchor_ms) * 0.001;
         return vga_clamp(el, 0.0, tot);
     }
     return vga_clamp(g_play_pos_s, 0.0, tot);
+}
+
+static inline double vga_play_total_dur_s(void) {
+    VGA_LOCK();
+    double res = vga_play_total_dur_s_locked();
+    VGA_UNLOCK();
+    return res;
+}
+
+static inline double vga_get_play_pos_s(void) {
+    VGA_LOCK();
+    double res = vga_get_play_pos_s_locked();
+    VGA_UNLOCK();
+    return res;
 }
 
 static inline void fmt_mm_ss_tenths(double sec, char *out, size_t cap) {

@@ -57,15 +57,17 @@ static void copy_report_to_clipboard(void) {
         }
         close(pfd[0]);
         if (pid > 0) {
-            signal(SIGPIPE, SIG_IGN);
+            void (*old_sigpipe)(int) = signal(SIGPIPE, SIG_IGN);
             size_t len = strlen(md), off = 0;
             while (off < len) {
                 ssize_t w = write(pfd[1], md + off, len - off);
+                if (w < 0 && errno == EINTR) continue;
                 if (w <= 0) break;
                 off += (size_t)w;
             }
             close(pfd[1]);
-            waitpid(pid, NULL, 0);
+            while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+            signal(SIGPIPE, old_sigpipe);
         } else {
             close(pfd[1]);
         }
@@ -86,10 +88,13 @@ typedef struct {
     char dir[512];
     char sel_name[224];
     char title[96];
-    FdlgEntry entries[1024];
+    FdlgEntry *entries;
+    int cap_entries;
     int n_entries;
     int sel_idx;
     int scroll_row;
+    double scroll_accum;
+    char confirm_overwrite[1024];
     uint8_t *pending_export;
     size_t pending_export_len;
     double last_click_ms;
@@ -129,7 +134,7 @@ static void fdlg_scan_dir(void) {
     DIR *d = opendir(g_fdlg.dir);
     if (!d) return;
     struct dirent *de;
-    while ((de = readdir(d)) != NULL && g_fdlg.n_entries < 1024) {
+    while ((de = readdir(d)) != NULL) {
         if (de->d_name[0] == '.') continue;
         char full[768];
         if (strcmp(g_fdlg.dir, "/") == 0) snprintf(full, sizeof(full), "/%s", de->d_name);
@@ -145,6 +150,14 @@ static void fdlg_scan_dir(void) {
         if (!is_d && access(full, R_OK) != 0) continue;
         if (!is_d && !g_fdlg.save_mode && g_fdlg.audio_filter && !is_audio_filename(de->d_name)) continue;
 
+        if (g_fdlg.n_entries >= g_fdlg.cap_entries) {
+            if (g_fdlg.cap_entries >= 16384) break;
+            int ncap = g_fdlg.cap_entries > 0 ? g_fdlg.cap_entries * 2 : 256;
+            FdlgEntry *ne = (FdlgEntry *)realloc(g_fdlg.entries, (size_t)ncap * sizeof(FdlgEntry));
+            if (!ne) break;
+            g_fdlg.entries = ne;
+            g_fdlg.cap_entries = ncap;
+        }
         FdlgEntry *e = &g_fdlg.entries[g_fdlg.n_entries++];
         snprintf(e->name, sizeof(e->name), "%s", de->d_name);
         e->is_dir = is_d;
@@ -313,7 +326,7 @@ static int run_native_picker_cmd(char *const argv[], char *out_path, size_t cap)
     while (pos > 0 && (out_path[pos - 1] == '\n' || out_path[pos - 1] == '\r')) out_path[--pos] = '\0';
     int st = 1;
     while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
-    if (!WIFEXITED(st)) return 0;
+    if (!WIFEXITED(st)) return -1;
     if (WEXITSTATUS(st) == 127) return -1;
     return (WEXITSTATUS(st) == 0 && out_path[0]) ? 1 : 0; /* 1=selected, 0=cancelled */
 }
@@ -362,7 +375,24 @@ static int try_system_file_dialog(int save_mode, int save_fmt, const char *def_n
                 rc = run_native_picker_cmd(av, out_path, cap);
             }
         }
-        if (rc >= 0) return rc;
+        if (rc >= 0) {
+            if (rc == 1 && save_mode && out_path[0]) {
+                static const char *const exts[4] = {".md", ".json", ".wav", ".png"};
+                const char *ext = exts[fi];
+                size_t pl = strlen(out_path), el = strlen(ext);
+                int has_ext = (pl > el);
+                if (has_ext) {
+                    const char *s = out_path + pl - el;
+                    for (size_t k = 0; k < el; ++k) {
+                        if (tolower((unsigned char)s[k]) != tolower((unsigned char)ext[k])) { has_ext = 0; break; }
+                    }
+                }
+                if (!has_ext && pl + el + 1 < cap) {
+                    memcpy(out_path + pl, ext, el + 1);
+                }
+            }
+            return rc;
+        }
     }
     return -1; /* neither tool available -> open built-in modal */
 }
@@ -546,7 +576,12 @@ static void vga_plat_on_analysis_finished(int ok) {
 }
 
 static void vga_plat_handle_fdlg_scroll(double dy_notches) {
-    g_fdlg.scroll_row += (int)(dy_notches > 0 ? 2 : -2);
+    if (dy_notches == 0.0) return;
+    g_fdlg.scroll_accum += dy_notches * 2.0;
+    int delta = (int)g_fdlg.scroll_accum;
+    if (delta == 0) return;
+    g_fdlg.scroll_accum -= (double)delta;
+    g_fdlg.scroll_row += delta;
     if (g_fdlg.scroll_row < 0) g_fdlg.scroll_row = 0;
     request_redraw();
 }
@@ -571,6 +606,7 @@ static int vga_plat_handle_fdlg_key(int vkey) {
 static void vga_plat_handle_fdlg_action(int act, int param) {
     switch (act) {
         case ACT_FDLG_CLOSE:
+            g_fdlg.confirm_overwrite[0] = '\0';
             free(g_fdlg.pending_export); g_fdlg.pending_export = NULL; g_fdlg.pending_export_len = 0;
             g_show_fdlg = 0;
             break;
@@ -619,6 +655,7 @@ static void vga_plat_handle_fdlg_action(int act, int param) {
                         fdlg_scan_dir();
                     }
                 } else {
+                    g_fdlg.confirm_overwrite[0] = '\0';
                     snprintf(g_fdlg.sel_name, sizeof(g_fdlg.sel_name), "%.223s", g_fdlg.entries[param].name);
                     if (dbl) vga_trigger_action(ACT_FDLG_CONFIRM, 0);
                 }
@@ -641,6 +678,15 @@ static void vga_plat_handle_fdlg_action(int act, int param) {
                     if (strcmp(g_fdlg.dir, "/") == 0) snprintf(full, 1024U, "/%s", g_fdlg.sel_name);
                     else snprintf(full, 1024U, "%s/%s", g_fdlg.dir, g_fdlg.sel_name);
                     if (g_fdlg.save_mode) {
+                        if (access(full, F_OK) == 0 && strcmp(g_fdlg.confirm_overwrite, full) != 0) {
+                            snprintf(g_fdlg.confirm_overwrite, sizeof(g_fdlg.confirm_overwrite), "%s", full);
+                            char wmsg[256];
+                            snprintf(wmsg, sizeof(wmsg), "File exists — press Save again to overwrite: %.160s", g_fdlg.sel_name);
+                            vga_set_toast(wmsg, 1, 4000.0);
+                            free(full);
+                            break;
+                        }
+                        g_fdlg.confirm_overwrite[0] = '\0';
                         int ok = 0;
                         if (g_fdlg.pending_export && g_fdlg.pending_export_len > 0) {
                             ok = linux_write_file_bytes(full, g_fdlg.pending_export, g_fdlg.pending_export_len);
@@ -663,6 +709,12 @@ static void vga_plat_handle_fdlg_action(int act, int param) {
 }
 
 static void vga_plat_save_settings(void) { save_linux_settings(); }
+
+static void vga_plat_update_def_dev_labels(const char *def_lbl) {
+    if (!def_lbl) return;
+    if (g_in_dev_count > 0 && !g_in_dev_ids[0][0]) snprintf(g_in_dev_names[0], sizeof(g_in_dev_names[0]), "%s", def_lbl);
+    if (g_out_dev_count > 0 && !g_out_dev_ids[0][0]) snprintf(g_out_dev_names[0], sizeof(g_out_dev_names[0]), "%s", def_lbl);
+}
 
 #include "vga_desktop_ctrl.h"
 

@@ -76,14 +76,25 @@ static double vga_median_copy(const double *vals, int n) {
    Core C DSP Kernels (exact match to voice_analyzer.py _C_DSP_SOURCE)
    ------------------------------------------------------------------------- */
 
-static void vga_yin_pitch_track(
+static int vga_yin_pitch_track(
     const double *x, int n_samples, int sr, int hop, int w_len,
     int tau_min, int tau_max, double *out_f0, double *out_ap,
     double *out_hnr, double *out_rms, double *out_zcr, int n_frames
 ) {
     double *d = (double *)malloc((size_t)(tau_max + 1) * sizeof(double));
     double *cmndf = (double *)malloc((size_t)(tau_max + 1) * sizeof(double));
-    if (!d || !cmndf) { free(d); free(cmndf); return; }
+    if (!d || !cmndf) {
+        free(d);
+        free(cmndf);
+        for (int f = 0; f < n_frames; ++f) {
+            if (out_f0)  out_f0[f]  = -1.0;
+            if (out_ap)  out_ap[f]  = 1.0;
+            if (out_hnr) out_hnr[f] = -10.0;
+            if (out_rms) out_rms[f] = 0.0;
+            if (out_zcr) out_zcr[f] = 0.0;
+        }
+        return 0;
+    }
 
     for (int f = 0; f < n_frames; ++f) {
         int start = f * hop;
@@ -227,6 +238,7 @@ static void vga_yin_pitch_track(
 
     free(d);
     free(cmndf);
+    return 1;
 }
 
 /* Exact Goertzel power |X(omega)|^2 on pre-windowed real buffer (1 cos call vs 2*N sin/cos) */
@@ -287,7 +299,9 @@ static void vga_dft_harmonics_batch(
             double f3_c = f3_hints ? f3_hints[i] : 2750.0;
             if (f3_c < 1800.0 || f3_c > 3600.0) f3_c = 2750.0;
             double best_a3_p = 0.0;
+            double nyq_lim = 0.49 * (double)sr;
             for (double f = f3_c - 240.0; f <= f3_c + 240.0; f += 30.0) {
+                if (f <= 0.0 || f >= nyq_lim) continue;
                 double p = vga_goertzel_power_prewin(seg_w, win_len, sr, f);
                 if (p > best_a3_p) best_a3_p = p;
             }
@@ -1252,7 +1266,13 @@ static int vga_analyze_audio(
         out->noise_reduced = 1;
     }
 
-    vga_yin_pitch_track(x16_w, a->n16, sr16, hop16, w16, tau_min, tau_max, f0_raw, ap_raw, hnr_raw, rms_raw, zcr_raw, n_frames);
+    if (!vga_yin_pitch_track(x16_w, a->n16, sr16, hop16, w16, tau_min, tau_max, f0_raw, ap_raw, hnr_raw, rms_raw, zcr_raw, n_frames)) {
+        free(x16_w); free(x12_w); free(x10_w);
+        free(f0_raw); free(ap_raw); free(hnr_raw); free(rms_raw); free(zcr_raw);
+        free(f0_corr); free(voiced_idx); free(is_voiced); free(is_modal);
+        if (err_buf && err_cap > 0) snprintf(err_buf, (size_t)err_cap, "Out of memory during pitch analysis.");
+        return 0;
+    }
     memcpy(f0_corr, f0_raw, (size_t)n_frames * sizeof(double));
 
     double p95_rms = 0.0, p10_rms = 0.0, noise_rms = 0.0;
@@ -1392,7 +1412,7 @@ static int vga_analyze_audio(
                 for (int n = 0; n < 640; ++n) seg_w[n] = seg[n] * hann640[n];
                 h15 = vga_local_harmonic_peak_prewin(seg_w, hann_inv_hw, 640, sr16, 1.5 * f0_corr[idx]);
             }
-            if (!hann640 || (h15 / h1[k]) > 0.25) {
+            if (hann640 && (h15 / h1[k]) > 0.25) {
                 f0_corr[idx] *= 0.5;
                 octave_fixes++;
             }
@@ -1839,7 +1859,7 @@ static int vga_analyze_audio(
                     h1h2[nh12++] = d;
                     h12_sum += d;
                 }
-                if (h1[k] > 1e-9 && ca3[p] > 1e-9) {
+                if (a->orig_sr >= 6500 && h1[k] > 1e-9 && ca3[p] > 1e-9) {
                     h1a3[nha3++] = 20.0 * log10(h1[k] / ca3[p]);
                 }
             }
@@ -2226,6 +2246,8 @@ static void vga_eval_live_buffer(
     out->overall_male_pct = 50.0;
 
     if (sr <= 0) sr = 44100;
+    if (sr < 4000) sr = 4000;
+    if (sr > 384000) sr = 384000;
     int min_req = sr / 40;
     if (!pcm || total_samples < min_req) return;
     out->elapsed_s = (double)total_samples / (double)sr;
@@ -2318,7 +2340,9 @@ static void vga_eval_live_buffer(
     if (!f0 || !ap || !hnr || !rms || !zcr) {
         free(x); free(f0); free(ap); free(hnr); free(rms); free(zcr); return;
     }
-    vga_yin_pitch_track(x, win_n, 16000, hop, w, tau_min, tau_max, f0, ap, hnr, rms, zcr, nf);
+    if (!vga_yin_pitch_track(x, win_n, 16000, hop, w, tau_min, tau_max, f0, ap, hnr, rms, zcr, nf)) {
+        free(x); free(f0); free(ap); free(hnr); free(rms); free(zcr); return;
+    }
 
     /* Estimate live SNR, P95 RMS & background noise floor (matching offline noise-gate parity) */
     double live_snr = 18.0, live_p95 = 0.1, live_noise_rms = 0.0;
@@ -2711,8 +2735,8 @@ static inline double vga_count_voiced_sec_i16(
     double *zcr = (double *)malloc((size_t)nf * sizeof(double));
     uint8_t *lv_flag = (uint8_t *)calloc((size_t)nf, 1);
     int nv = 0;
-    if (f0 && ap && hnr && rms && zcr && lv_flag) {
-        vga_yin_pitch_track(x, win_n, 16000, hop, w, tau_min, tau_max, f0, ap, hnr, rms, zcr, nf);
+    if (f0 && ap && hnr && rms && zcr && lv_flag &&
+        vga_yin_pitch_track(x, win_n, 16000, hop, w, tau_min, tau_max, f0, ap, hnr, rms, zcr, nf)) {
         double live_p95 = 0.1, noise_rms = 0.0;
         double *rs = (double *)malloc((size_t)nf * sizeof(double));
         double *uv = (double *)malloc((size_t)nf * sizeof(double));

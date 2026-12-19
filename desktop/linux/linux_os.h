@@ -133,17 +133,19 @@ static uint8_t *linux_read_file_alloc(const char *path, size_t *out_sz) {
     uint8_t *buf = (uint8_t *)malloc(sz);
     if (!buf) { close(fd); return NULL; }
     size_t off = 0;
+    int read_err = 0;
     while (off < sz) {
         ssize_t r = read(fd, buf + off, sz - off);
         if (r < 0) {
             if (errno == EINTR) continue;
+            read_err = 1;
             break;
         }
         if (r == 0) break;
         off += (size_t)r;
     }
     close(fd);
-    if (off == 0) { free(buf); return NULL; }
+    if (read_err || off == 0) { free(buf); return NULL; }
     *out_sz = off;
     return buf;
 }
@@ -230,12 +232,19 @@ static int linux_decode_with_optional_ffmpeg(
     pid_t pid = fork();
     if (pid < 0) { close(pfd[0]); close(pfd[1]); return 0; }
     if (pid == 0) {
+        signal(SIGPIPE, SIG_DFL);
         close(pfd[0]);
         dup2(pfd[1], STDOUT_FILENO);
         int dn = open("/dev/null", O_WRONLY);
         if (dn >= 0) { dup2(dn, STDERR_FILENO); close(dn); }
         close(pfd[1]);
-        execlp("ffmpeg", "ffmpeg", "-v", "error", "-nostdin", "-i", path,
+        char safe_path[1028];
+        const char *ff_in = path;
+        if (path[0] == '-') {
+            snprintf(safe_path, sizeof(safe_path), "./%s", path);
+            ff_in = safe_path;
+        }
+        execlp("ffmpeg", "ffmpeg", "-v", "error", "-nostdin", "-i", ff_in,
                "-vn", "-sn", "-dn", "-t", "90", "-ac", "1", "-ar", "44100",
                "-f", "f32le", "pipe:1", (char *)NULL);
         _exit(127);
@@ -245,7 +254,11 @@ static int linux_decode_with_optional_ffmpeg(
     size_t cap = 44100 * 16;
     float *pcm = (float *)malloc(cap * sizeof(float));
     uint8_t *byte_buf = (uint8_t *)malloc(16384U);
-    if (!pcm || !byte_buf) { free(pcm); free(byte_buf); close(pfd[0]); waitpid(pid, NULL, 0); return 0; }
+    if (!pcm || !byte_buf) {
+        free(pcm); free(byte_buf); close(pfd[0]);
+        while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+        return 0;
+    }
 
     size_t cnt = 0, carry = 0;
     for (;;) {
@@ -277,7 +290,7 @@ static int linux_decode_with_optional_ffmpeg(
     int status = 1;
     while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
     int ok_exit = (WIFEXITED(status) && WEXITSTATUS(status) == 0) ||
-                  (cnt >= (size_t)(44100 * 90) && WIFSIGNALED(status) && WTERMSIG(status) == SIGPIPE);
+                  (cnt >= (size_t)(44100 * 90));
     if (!ok_exit || cnt < 11025) {
         free(pcm);
         return 0;

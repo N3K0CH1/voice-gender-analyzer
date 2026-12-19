@@ -200,12 +200,29 @@ static void copy_report_to_clipboard(void) {
     VGA_UNLOCK();
     if (!md) return;
 
-    size_t ml = strlen(md) + 16;
+    size_t md_len = strlen(md);
+    size_t nl_cnt = 0;
+    for (size_t i = 0; i < md_len; ++i) {
+        if (md[i] == '\n' && (i == 0 || md[i - 1] != '\r')) nl_cnt++;
+    }
+    size_t crlf_cap = md_len + nl_cnt + 1U;
+    char *crlf = (char *)malloc(crlf_cap);
+    const char *clip_src = md;
+    if (crlf) {
+        size_t o = 0;
+        for (size_t i = 0; i < md_len; ++i) {
+            if (md[i] == '\n' && (i == 0 || md[i - 1] != '\r')) crlf[o++] = '\r';
+            crlf[o++] = md[i];
+        }
+        crlf[o] = '\0';
+        clip_src = crlf;
+    }
+    size_t ml = strlen(clip_src) + 16;
     void *hmem = __imp_GlobalAlloc(GMEM_MOVEABLE, ml * sizeof(uint16_t));
     if (hmem) {
         uint16_t *wptr = (uint16_t *)__imp_GlobalLock(hmem);
         if (wptr) {
-            win_utf8_to_utf16(md, wptr, (int)ml);
+            win_utf8_to_utf16(clip_src, wptr, (int)ml);
             __imp_GlobalUnlock(hmem);
             if (__imp_OpenClipboard(g_hwnd)) {
                 __imp_EmptyClipboard();
@@ -218,6 +235,7 @@ static void copy_report_to_clipboard(void) {
         }
         if (hmem) __imp_GlobalFree(hmem);
     }
+    free(crlf);
     free(md);
 }
 
@@ -252,6 +270,12 @@ static int      vga_plat_handle_fdlg_key(int vkey) { (void)vkey; return 0; }
 static void     vga_plat_paint_extra_modal(VgaCtx ctx, int LW, int LH, const ThemePal *pal) { (void)ctx; (void)LW; (void)LH; (void)pal; }
 static void     vga_plat_write_stdout(const char *s, size_t len) { win_write_console(s, len); }
 static void     vga_plat_write_stderr(const char *s) { win_write_stderr(s); }
+
+static void vga_plat_update_def_dev_labels(const char *def_lbl) {
+    if (!def_lbl) return;
+    if (g_in_dev_count > 0 && g_in_dev_ids[0] == WAVE_MAPPER) snprintf(g_in_dev_names[0], sizeof(g_in_dev_names[0]), "%s", def_lbl);
+    if (g_out_dev_count > 0 && g_out_dev_ids[0] == WAVE_MAPPER) snprintf(g_out_dev_names[0], sizeof(g_out_dev_names[0]), "%s", def_lbl);
+}
 
 static int vga_execute_analyze_job(AnalyzeJob *job);
 static uint32_t MSABI win_analyze_thread_entry(void *arg) {

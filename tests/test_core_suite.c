@@ -65,7 +65,7 @@ static int extract_printf_tokens(const char *s, char tokens[16][16]) {
 }
 
 static void test_i18n_and_ext_catalog(void) {
-    CHECK(strcmp(VGA_APP_VERSION, "v1.5.1") == 0, "Expected VGA_APP_VERSION v1.5.1, got %s", VGA_APP_VERSION);
+    CHECK(strcmp(VGA_APP_VERSION, "v1.5.2") == 0, "Expected VGA_APP_VERSION v1.5.2, got %s", VGA_APP_VERSION);
     CHECK(VGA_NUM_LANGS == 16, "Expected 16 languages, got %d", VGA_NUM_LANGS);
 
     CHECK(vga_lang_idx("en") == 0, "en idx");
@@ -88,7 +88,7 @@ static void test_i18n_and_ext_catalog(void) {
             const char *s = vga_ui(li, k);
             CHECK(s && s[0] != '\0', "Empty UI key %d lang %d", k, li);
             if (k == U_RPT_FOOTER) {
-                CHECK(strstr(s, "v1.5.1") != NULL, "U_RPT_FOOTER[%d] missing v1.5.1: %s", li, s);
+                CHECK(strstr(s, "v1.5.2") != NULL, "U_RPT_FOOTER[%d] missing v1.5.2: %s", li, s);
             }
             char tok[16][16];
             int n = extract_printf_tokens(s, tok);
@@ -423,7 +423,7 @@ static void test_dsp_coaching_and_cloning(void) {
         VgaResult r_md_inj = r_clone;
         snprintf(r_md_inj.filename, sizeof(r_md_inj.filename), "clip`inj|col\n# fake.wav");
         char *md_inj = vga_format_markdown_ex(&r_md_inj, "en", "beginner", "female", 5.0, "2026-12-08");
-        CHECK(md_inj != NULL && strstr(md_inj, "\n# fake.wav") == NULL && strstr(md_inj, "`clip_inj_col_# fake.wav`") != NULL,
+        CHECK(md_inj != NULL && strstr(md_inj, "\n# fake.wav") == NULL && strstr(md_inj, "`clip_inj_col # fake.wav`") != NULL,
               "Markdown filename injection was not sanitized!");
         free(md_inj);
     }
@@ -440,7 +440,7 @@ static void test_dsp_coaching_and_cloning(void) {
             }
         }
         char *md = vga_format_markdown_ex(&r_clone, VGA_LANG_CODES[li], "combined", "female", 10.0, "2026-12-08 00:00:00");
-        CHECK(md != NULL && strstr(md, "v1.5.1") != NULL && strstr(md, "2026-12-08 00:00:00") != NULL, "Markdown check li=%d", li);
+        CHECK(md != NULL && strstr(md, "v1.5.2") != NULL && strstr(md, "2026-12-08 00:00:00") != NULL, "Markdown check li=%d", li);
         free(md);
     }
     vga_free_result(&r_clone);
@@ -658,6 +658,101 @@ int main(void) {
     test_session_formatters_and_exporters();
     printf("[3/4] Testing DSP accuracy, high-F0 formants, 95Hz parity, coaching & deep-cloning...\n");
     test_dsp_coaching_and_cloning();
+    /* v1.5.2 regression checks */
+    {
+        /* 1. Exact 0.25s audio at 96 kHz and 192 kHz must prepare cleanly (n16 >= 4000) */
+        const int srs[2] = {96000, 192000};
+        for (int s = 0; s < 2; ++s) {
+            int sr_hi = srs[s];
+            int n_hi = sr_hi / 4;
+            float *hi = (float *)malloc((size_t)n_hi * sizeof(float));
+            CHECK(hi != NULL, "alloc hi-sr");
+            for (int i = 0; i < n_hi; ++i) hi[i] = 0.25f * sinf(2.0f * (float)M_PI * 200.0f * (float)i / (float)sr_hi);
+            VgaAudioData ad_hi;
+            char eh[128] = "";
+            int ok_hi = vga_prepare_audio_from_pcm(hi, n_hi, sr_hi, 1, 0, 0.25, "wav", "pcm_f32", &ad_hi, eh, sizeof(eh));
+            CHECK(ok_hi == 1 && ad_hi.n16 >= 4000, "0.25s @ %d Hz failed: %s (n16=%d)", sr_hi, eh, ad_hi.n16);
+            /* 2. Self-clone safety on VgaAudioData */
+            CHECK(vga_clone_audio_data(&ad_hi, &ad_hi) == 1 && ad_hi.n16 >= 4000, "self-clone audio failed");
+            /* 3. +Inf sample in playable PCM16 pair must not silence boost */
+            if (ad_hi.x44 && ad_hi.n44 > 10) ad_hi.x44[5] = INFINITY;
+            int16_t *pr = NULL, *pb = NULL;
+            int pn = 0;
+            CHECK(vga_build_playable_pcm16_pair(&ad_hi, 10, &pr, &pb, &pn) == 1 && pn > 100, "inf playable pair");
+            int mx_b = 0;
+            for (int i = 0; i < pn; ++i) if (abs((int)pb[i]) > mx_b) mx_b = abs((int)pb[i]);
+            CHECK(mx_b > 1000, "+Inf poisoned boost peak: %d", mx_b);
+            free(pr); free(pb);
+            vga_free_audio_data(&ad_hi);
+            free(hi);
+        }
+
+        /* 4. Self-clone safety on VgaResult + NaN/Inf JSON sanitization + partial max_items coaching + MD sanitize */
+        VgaResult r_reg;
+        VgaAudioData ad_reg;
+        int nr = 0;
+        float *rpcm = synth_voice_clip(44100, 1.5, 195.0, 740.0, 1900.0, 2850.0, 3900.0, 7400.0, 1.25, 0.25, &nr);
+        analyze_synth("reg.wav", rpcm, nr, 44100, 1.0, &r_reg, &ad_reg);
+        CHECK(vga_clone_result(&r_reg, &r_reg) == 1 && r_reg.n_pitch_curve > 0, "self-clone result failed");
+        VgaCoachItem c3[3];
+        int nc3 = vga_build_coaching(&r_reg, "female", "en", c3, 3);
+        CHECK(nc3 == 3, "Expected 3 coaching items for max_items=3, got %d", nc3);
+        r_reg.f1_median = NAN;
+        char *jnan = vga_format_json(&r_reg, "en", "beginner", "female", NAN, 0);
+        CHECK(jnan != NULL, "vga_format_json returned NULL");
+        CHECK(strstr(jnan, "\"processing_time_ms\": 0.0,") != NULL &&
+              strstr(jnan, "\"f1_median\": null,") != NULL &&
+              strstr(jnan, ": nan") == NULL && strstr(jnan, ": -nan") == NULL &&
+              strstr(jnan, ": inf") == NULL && strstr(jnan, ": -inf") == NULL &&
+              strstr(jnan, ": NaN") == NULL && strstr(jnan, ": Infinity") == NULL,
+              "vga_format_json emitted non-finite JSON token!");
+        free(jnan);
+        snprintf(r_reg.format_name, sizeof(r_reg.format_name), "wav`bad\n");
+        snprintf(r_reg.codec, sizeof(r_reg.codec), "pcm|bad");
+        char *md_s = vga_format_markdown_ex(&r_reg, "en", "beginner", "female", 5.0, "2026-12-19\n#bad");
+        CHECK(md_s && strstr(md_s, "wav_bad ") != NULL && strstr(md_s, "pcm_bad") != NULL && strstr(md_s, "\n#bad") == NULL,
+              "Markdown metadata/date sanitization failed!");
+        free(md_s);
+        vga_free_audio_data(&ad_reg);
+        vga_free_result(&r_reg);
+        free(rpcm);
+
+        /* 5. Out-of-range sample rate in vga_eval_live_buffer must return safely */
+        float tiny[2048];
+        memset(tiny, 0, sizeof(tiny));
+        VgaLiveSnapshot ls;
+        vga_eval_live_buffer(tiny, 2048, 100, 1.0, &ls);
+        vga_eval_live_buffer(tiny, 2048, 9999999, 1.0, &ls);
+
+        /* 6. Truncated 28-byte WAVE_FORMAT_EXTENSIBLE WAV must be rejected safely */
+        uint8_t ext_wav[64];
+        memset(ext_wav, 0, sizeof(ext_wav));
+        memcpy(ext_wav + 0, "RIFF", 4);
+        uint32_t riff_sz = sizeof(ext_wav) - 8;
+        memcpy(ext_wav + 4, &riff_sz, 4);
+        memcpy(ext_wav + 8, "WAVE", 4);
+        memcpy(ext_wav + 12, "fmt ", 4);
+        uint32_t fmt_sz = 28;
+        memcpy(ext_wav + 16, &fmt_sz, 4);
+        uint16_t fmt_tag = 0xFFFE, ch = 1, ba = 2, bps = 16, cb = 10, subfmt = 1;
+        uint32_t sr = 44100, br = 88200;
+        memcpy(ext_wav + 20, &fmt_tag, 2);
+        memcpy(ext_wav + 22, &ch, 2);
+        memcpy(ext_wav + 24, &sr, 4);
+        memcpy(ext_wav + 28, &br, 4);
+        memcpy(ext_wav + 32, &ba, 2);
+        memcpy(ext_wav + 34, &bps, 2);
+        memcpy(ext_wav + 36, &cb, 2);
+        memcpy(ext_wav + 44, &subfmt, 2);
+        memcpy(ext_wav + 48, "data", 4);
+        uint32_t dsz = 8;
+        memcpy(ext_wav + 52, &dsz, 4);
+        float *wmono = NULL; int wn = 0, wsr = 0, wch = 0, wbr = 0; double wdur = 0.0; char wcod[32];
+        CHECK(vga_try_decode_wav(ext_wav, sizeof(ext_wav), &wmono, &wn, &wsr, &wch, &wbr, &wdur, wcod, (int)sizeof(wcod)) == 0,
+              "Truncated 28-byte WAVE_FORMAT_EXTENSIBLE should be rejected!");
+        free(wmono);
+    }
+
     printf("[4/4] Testing PROT_NONE page-guarded multi-format audio decoder fuzzing...\n");
     test_page_guarded_decoders();
     printf("SUCCESS: All %d unified core checks passed with 0 sanitizer/guard errors!\n", g_checks_passed);

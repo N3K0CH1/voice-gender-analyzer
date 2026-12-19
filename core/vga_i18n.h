@@ -4,7 +4,7 @@
 #include <string.h>
 
 #define VGA_NUM_LANGS 16
-#define VGA_APP_VERSION "v1.5.1"
+#define VGA_APP_VERSION "v1.5.2"
 
 static const char *const VGA_LANG_CODES[VGA_NUM_LANGS] = {
     "en", "de", "es", "fr", "it", "pt", "nl", "pl", "ru", "ja",

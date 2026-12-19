@@ -4,6 +4,29 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux**, **
 
 ---
 
+## [v1.5.2](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.5.2) — 2026-12-19
+
+### Whole-Codebase Bug Hunt & Reliability Fixes (Core C, Linux, Windows, Android)
+- **Core C DSP, Decoders, Session & Formatters (`core/`)**:
+  - Fixed `vga_yin_pitch_track()` returning early without initializing outputs on OOM (now returns `int` with safe sentinel initialization and caller checks) and fixed `hann640` subharmonic guard blindly halving `F0` on OOM.
+  - Fixed exact `0.25s` clips at `96/192/384 kHz` being wrongly rejected after `-> 44100 -> 16000` cascade resampling (`floor(n_in * sr_out / sr_in + 1e-9)`).
+  - Fixed self-clone destruction/leak in `vga_clone_result()` and `vga_clone_audio_data()` (`if (src == dst)` guard before `memset`), added `isfinite()` guards to `vga_build_playable_pcm16_pair()` peak scan and `vga_format_json()` numeric serialization (eliminating invalid `nan`/`inf` JSON tokens).
+  - Hardened `WAVE_FORMAT_EXTENSIBLE` WAV parsing (require `>= 40` bytes + KS GUID match), extensionless MP3 sync scanning (scan full 4 KB window), little-endian IEEE float/double reads, FLAC/OGG `realloc` OOM failure propagation, `H1-A3` Nyquist guard (`orig_sr >= 6500`), `vga_eval_live_buffer()` sample-rate clamping (`4–384 kHz`), and `vga_sb_reserve()`/`vga_sb_vprintf_impl()` overflow and error propagation.
+  - Fixed `vga_build_coaching()` for `1 <= max_items < 6`, sanitized `format_name`/`codec`/`date_str`/multi-line coaching text in Markdown reports, and aligned `li >= 2` nonbinary airy+fry and female fry-only coaching messages with EN/DE.
+- **Desktop Shared UI & Linux Backend (`desktop/ui/`, `desktop/linux/`)**:
+  - Fixed global `SIGPIPE` staying `SIG_IGN` after copying report to clipboard (which broke `ffmpeg` `>90s` pipe decoding in the child process); restored `SIG_DFL` in `ffmpeg` child and saved/restored `SIGPIPE` around clipboard writes.
+  - Fixed non-recursive mutex deadlock inside `vga_paint_desktop_scene()` by splitting `vga_play_total_dur_s_locked()` / `vga_get_play_pos_s_locked()`, and added `VGA_LOCK()` synchronization around `vga_set_toast()` and toast expiry in `vga_tick_anim_20ms()`.
+  - Fixed Russian/Ukrainian `Details` noise-reduction truncation (`char vbuf[160] -> char vbuf[320]`), header popover `y`-anchor (`g_header_h`), PNG Report Card left subtitle width, Live prompt title width, nonbinary take delta chips, tooltip viewport clamping, unconditional radar hit-rect registration, `ACT_SET_LANG` non-blocking default device relabeling, `ACT_TAB_SELECT` active-recording safety, and strict CLI validation (`--lang`, `--scale`, `--noise-gate`, `--`, duplicate positional args, `--dump-screenshots` requiring `--self-test-gui`).
+  - Hardened Linux capture error reporting (PulseAudio/ALSA unplug clears `g_live_active` with toast), Wayland `POLLHUP|POLLERR` disconnect exit, deferred busy `wl_buffer` destruction, seat unplug & keyboard-leave modifier clearing, X11 `%00` URI rejection, `XdndFinished` accuracy, `ConfigureNotify` coalescing, dynamic `>1024`-entry built-in file dialog with overwrite confirmation & fractional scroll accumulation, and full PangoCairo symbol/clip/UTF-8 validation.
+- **Windows Freestanding PE32+ (`desktop/win/`, `scripts/`)**:
+  - Fixed `MSVCRT._vsnprintf` silent JSON/Markdown truncation by importing `_vscprintf` (`133` total DLL imports across `7` System32 DLLs), added `AttachConsole`/`GetConsoleMode`/`WriteConsoleW` for interactive console CLI/error output, and implemented exact `CommandLineToArgvW` backslash/quote escaping in `parse_cmdline_tokens()`.
+  - Fixed `CreateFontA` em-height (`-hpx`), C99 `NaN` handling in `fmax`/`fmin` and exact halfway `round()`, strict UTF-8/UTF-16 surrogate & overlong validation, `win_read_file_alloc()` short-read rejection, `\r\n` clipboard conversion, `waveInOpen`/`waveOutOpen` `uint64_t` device IDs, per-playback-job generation token + `prepared_count == 0` guard, `MM_WIM_CLOSE`/`waveInAddBuffer` error handling, `GetKeyState(VK_CONTROL)`, `WM_CAPTURECHANGED`, `WM_DPICHANGED`, startup error toast, and explicit relocation-type error in `build_win_pe.py`.
+- **Android JNI, Java & Build Script (`android/`, `scripts/`)**:
+  - Replaced dual-`volatile` `UiStrings` cache race with immutable `LangCache` + `AtomicReferenceArray<String[]>`, added `ACTION_VIEW`/`ACTION_SEND` stale-modal dismissal & `stopLiveMeterTicker()`, `pendingRevertGateIdx` rollback on Back cancel, async playback PCM fetch (eliminating UI-thread ANR risk on 90s clips), and fixed `resetSettingsToDefaults()` theme/system-bar/boost refresh when `gateChanged == true`.
+  - Scoped `LiveRecorder` session lifecycle (`AtomicBoolean sessionActive`, local `NoiseSuppressor`/`AcousticEchoCanceler`) and synchronized `AudioPlayer.thread` shutdown, distinguished JNI decode errors (`"error_kind":"decode"`) for `MediaCodec` fallback, hardened `MediaCodec` sample-rate/offset/limit bounds and MPEG header probing, fixed `TransportScrubberView` time-binned waveform bars, narrow-width live band label overlap, `ChartViews` `NaN`/tooltip width capping, `ExportController` `ApplicationContext` & share-sheet `safPickerOpen` handling, `VgaShareProvider` `.txt` MIME type, API 30+ `getCurrentWindowMetrics()`, and array-safe quoting in `build_android_apk.sh`.
+
+---
+
 ## [v1.5.1](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.5.1) — 2026-12-08
 
 ### Cross-Platform Unification Completion & Verified Dead-Code Pruning

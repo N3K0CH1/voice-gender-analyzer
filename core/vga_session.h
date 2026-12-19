@@ -19,6 +19,7 @@
 
 static int vga_clone_result(const VgaResult *src, VgaResult *dst) {
     if (!dst) return 0;
+    if (src == dst) return 1;
     memset(dst, 0, sizeof(*dst));
     if (!src) return 0;
     *dst = *src;
@@ -60,6 +61,7 @@ static int vga_clone_result(const VgaResult *src, VgaResult *dst) {
 
 static int vga_clone_audio_data(const VgaAudioData *src, VgaAudioData *dst) {
     if (!dst) return 0;
+    if (src == dst) return (src->x44 && src->n44 > 0 && src->x16 && src->n16 > 0) ? 1 : 0;
     memset(dst, 0, sizeof(*dst));
     if (!src || !src->x44 || src->n44 <= 0 || !src->x16 || src->n16 <= 0) return 0;
     *dst = *src;
@@ -125,13 +127,14 @@ static int vga_build_playable_pcm16_pair(
     double peak = 0.001;
     for (int i = 0; i < n; ++i) {
         double av = fabs(audio->x44[i]);
-        if (av > peak) peak = av;
+        if (isfinite(av) && av > peak) peak = av;
     }
     double boost_gain = 0.90 / peak;
     if (boost_gain > 10.0) boost_gain = 10.0;
     for (int i = 0; i < n; ++i) {
-        double vr = vga_clamp(audio->x44[i] * undo_scale, -1.0, 1.0);
-        double vb = vga_clamp(audio->x44[i] * boost_gain, -1.0, 1.0);
+        double s = isfinite(audio->x44[i]) ? audio->x44[i] : 0.0;
+        double vr = vga_clamp(s * undo_scale, -1.0, 1.0);
+        double vb = vga_clamp(s * boost_gain, -1.0, 1.0);
         raw[i] = (int16_t)(vr * 32767.0);
         bst[i] = (int16_t)(vb * 32767.0);
     }

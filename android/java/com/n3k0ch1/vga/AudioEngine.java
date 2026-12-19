@@ -28,7 +28,7 @@ public final class AudioEngine {
         }
 
         private final AtomicBoolean active = new AtomicBoolean(false);
-        private Thread thread;
+        private volatile Thread thread;
         private Thread evalThread;
         private short[] pcmBuf = new short[0];
         private int pcmLen = 0;
@@ -102,7 +102,8 @@ public final class AudioEngine {
             }
 
             final AudioRecord rec = ar;
-            releaseAudioEffects();
+            NoiseSuppressor localNs = null;
+            AcousticEchoCanceler localAec = null;
             if (micMode == 0) {
                 try {
                     int sid = rec.getAudioSessionId();
@@ -111,19 +112,22 @@ public final class AudioEngine {
                             NoiseSuppressor ns = NoiseSuppressor.create(sid);
                             if (ns != null) {
                                 ns.setEnabled(true);
-                                noiseSuppressor = ns;
+                                localNs = ns;
                             }
                         }
                         if (AcousticEchoCanceler.isAvailable()) {
                             AcousticEchoCanceler aec = AcousticEchoCanceler.create(sid);
                             if (aec != null) {
                                 aec.setEnabled(true);
-                                echoCanceler = aec;
+                                localAec = aec;
                             }
                         }
                     }
                 } catch (Throwable ignored) {}
             }
+            final NoiseSuppressor sessionNs = localNs;
+            final AcousticEchoCanceler sessionAec = localAec;
+            final AtomicBoolean sessionActive = new AtomicBoolean(true);
             final int sr = chosenSr;
             final int readChunk = Math.max(1024, sr / 20); // ~50ms low-latency capture chunks
             this.sampleRate = sr;
@@ -147,11 +151,12 @@ public final class AudioEngine {
                     try {
                         rec.startRecording();
                         if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                            sessionActive.set(false);
                             active.set(false);
                             if (cb != null) cb.onError(UiStrings.errMicStart(safeLang));
                             return;
                         }
-                        while (active.get()) {
+                        while (active.get() && sessionActive.get()) {
                             int n = rec.read(chunk, 0, chunk.length);
                             if (n > 0) {
                                 double sumSq = 0.0;
@@ -178,6 +183,7 @@ public final class AudioEngine {
                                     curLen = pcmLen;
                                 }
                                 if (curLen >= maxCap || (autoStopSec > 0 && curLen >= sr * autoStopSec)) {
+                                    sessionActive.set(false);
                                     if (active.compareAndSet(true, false)) {
                                         if (cb != null) cb.onAutoStopTriggered();
                                     }
@@ -191,15 +197,22 @@ public final class AudioEngine {
                             }
                         }
                     } catch (Throwable t) {
+                        sessionActive.set(false);
                         if (active.compareAndSet(true, false) && cb != null) {
                             cb.onError("Live recording error: " + t.getMessage());
                         }
                     } finally {
+                        sessionActive.set(false);
                         active.set(false);
                         fastRms = 0f;
                         fastPeak = 0f;
                         try { rec.stop(); } catch (Exception ignored) {}
-                        releaseAudioEffects();
+                        if (sessionNs != null) {
+                            try { sessionNs.release(); } catch (Throwable ignored) {}
+                        }
+                        if (sessionAec != null) {
+                            try { sessionAec.release(); } catch (Throwable ignored) {}
+                        }
                         try { rec.release(); } catch (Exception ignored) {}
                     }
                 }
@@ -308,7 +321,7 @@ public final class AudioEngine {
                                 pitchHist[239] = (f0 > 0.0) ? f0 : Double.NaN;
                                 probHist[239] = pf;
                             }
-                            if (active.get() && cb != null && snap != null) {
+                            if (active.get() && sessionActive.get() && cb != null && snap != null) {
                                 cb.onSnapshot(
                                     snap,
                                     Arrays.copyOf(pitchHist, histLen), histLen,
@@ -319,7 +332,7 @@ public final class AudioEngine {
 
                         long elapsedMs = System.currentTimeMillis() - tStartMs;
                         long sleepMs = Math.max(25L, 140L - elapsedMs);
-                        if (!active.get()) break;
+                        if (!active.get() || !sessionActive.get()) break;
                         try {
                             Thread.sleep(sleepMs);
                         } catch (InterruptedException ie) {
@@ -332,20 +345,6 @@ public final class AudioEngine {
             thread.start();
             evalThread.start();
             return true;
-        }
-
-        private NoiseSuppressor noiseSuppressor;
-        private AcousticEchoCanceler echoCanceler;
-
-        private synchronized void releaseAudioEffects() {
-            if (noiseSuppressor != null) {
-                try { noiseSuppressor.release(); } catch (Throwable ignored) {}
-                noiseSuppressor = null;
-            }
-            if (echoCanceler != null) {
-                try { echoCanceler.release(); } catch (Throwable ignored) {}
-                echoCanceler = null;
-            }
         }
 
         private void joinThreads() {
@@ -363,15 +362,14 @@ public final class AudioEngine {
                 try { evT.join(800); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
             }
             synchronized (this) {
-                if (thread == capT) thread = null;
-                if (evalThread == evT) evalThread = null;
+                if (thread == capT && (capT == null || !capT.isAlive())) thread = null;
+                if (evalThread == evT && (evT == null || !evT.isAlive())) evalThread = null;
             }
         }
 
         public void stopAndDiscard() {
             active.set(false);
             joinThreads();
-            releaseAudioEffects();
             synchronized (this) {
                 pcmBuf = new short[0];
                 pcmLen = 0;
@@ -381,7 +379,6 @@ public final class AudioEngine {
         public AudioMediaHelper.DecodedPcm stopAndExtract() {
             active.set(false);
             joinThreads();
-            releaseAudioEffects();
             synchronized (this) {
                 float[] flt = new float[pcmLen];
                 for (int i = 0; i < pcmLen; ++i) {
@@ -416,7 +413,7 @@ public final class AudioEngine {
         private volatile int anchorSample = 0;
         private volatile long headBaseFrames = 0L;
         private volatile long fallbackAnchorNs = 0L;
-        private Thread thread;
+        private volatile Thread thread;
 
         public void updatePcmSource(short[] pcm) {
             if (pcm != null && pcm.length == totalSamples) {
@@ -721,11 +718,16 @@ public final class AudioEngine {
             synchronized (trackLock) {
                 trackLock.notifyAll();
             }
-            Thread tThread = thread;
+            Thread tThread;
+            synchronized (this) {
+                tThread = thread;
+            }
             if (tThread != null && tThread != Thread.currentThread()) {
                 tThread.interrupt();
                 try { tThread.join(450); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
-                thread = null;
+                synchronized (this) {
+                    if (thread == tThread && !tThread.isAlive()) thread = null;
+                }
             }
         }
 

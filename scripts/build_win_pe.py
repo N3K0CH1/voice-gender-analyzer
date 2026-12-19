@@ -86,11 +86,11 @@ def parse_elf_and_relocs(elf_path: str):
                 r_type = r_info & 0xFFFFFFFF
                 if r_type == 1:  # R_X86_64_64 (absolute 64-bit VMA pointer)
                     reloc_rvas_dir64.append(r_offset - BASE_ADDR)
-                elif r_type in (2, 4, 9, 41, 42):
-                    # PC32 / PLT32 / GOTPCREL / GOTPCRELX / REX_GOTPCRELX -> all RIP-relative in code
+                elif r_type in (0, 2, 4, 9, 41, 42):
+                    # NONE / PC32 / PLT32 / GOTPCREL / GOTPCRELX / REX_GOTPCRELX -> all RIP-relative in code
                     pass
-                elif r_type == 11:  # R_X86_64_32S
-                    raise RuntimeError(f"Unexpected signed 32-bit absolute reloc in {tname} at {r_offset:#x}")
+                else:
+                    raise RuntimeError(f"Unexpected relocation type {r_type} in {tname} at {r_offset:#x}")
 
     func_ranges.sort()
     return e_entry, sections, syms, sorted(set(reloc_rvas_dir64)), func_ranges

@@ -43,9 +43,25 @@ static inline double ldexp(double x, int e) { return __imp_ldexp(x, e); }
 
 /* C99 helpers implemented in terms of SSE2 / guaranteed ANSI C89 MSVCRT exports */
 static inline double log2(double x) { return __imp_log(x) * 1.44269504088896340736; }
-static inline double round(double x) { return x >= 0.0 ? __imp_floor(x + 0.5) : __imp_ceil(x - 0.5); }
-static inline double fmax(double a, double b) { return a >= b ? a : b; }
-static inline double fmin(double a, double b) { return a <= b ? a : b; }
+static inline double round(double x) {
+    if (__builtin_isnan(x) || __builtin_isinf(x)) return x;
+    if (x >= 0.0) {
+        double f = __imp_floor(x);
+        return (x - f >= 0.5) ? (f + 1.0) : f;
+    }
+    double c = __imp_ceil(x);
+    return (c - x >= 0.5) ? (c - 1.0) : c;
+}
+static inline double fmax(double a, double b) {
+    if (__builtin_isnan(a)) return b;
+    if (__builtin_isnan(b)) return a;
+    return a >= b ? a : b;
+}
+static inline double fmin(double a, double b) {
+    if (__builtin_isnan(a)) return b;
+    if (__builtin_isnan(b)) return a;
+    return a <= b ? a : b;
+}
 
 static inline float sinf(float x) { return (float)__imp_sin((double)x); }
 static inline float cosf(float x) { return (float)__imp_cos((double)x); }

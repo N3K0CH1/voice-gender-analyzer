@@ -84,10 +84,13 @@ static void stop_audio_playback(void) {
 #define PLAY_CHUNK_SAMPLES 1024
 #define PLAY_NUM_HDRS      4
 
+static volatile int g_play_job_gen = 0;
+
 typedef struct {
     int n_samples;
     int sr;
     int dev_idx;
+    int job_gen;
 } PlayJob;
 
 typedef struct {
@@ -102,8 +105,10 @@ static uint32_t MSABI playback_worker_thread(void *arg) {
     WinPlayRing *ring = (WinPlayRing *)calloc(1, sizeof(WinPlayRing));
     if (!ring) {
         VGA_LOCK();
-        g_playing = 0;
-        g_play_anchor_ms = 0.0;
+        if (pj->job_gen == g_play_job_gen) {
+            g_playing = 0;
+            g_play_anchor_ms = 0.0;
+        }
         VGA_UNLOCK();
         free(pj);
         return 0;
@@ -129,74 +134,79 @@ static uint32_t MSABI playback_worker_thread(void *arg) {
     }
     if (hwo) {
         played = 1;
+        int prepared_count = 0;
         for (int i = 0; i < PLAY_NUM_HDRS; ++i) {
             ring->hdrs[i].lpData = (char *)ring->bufs[i];
             ring->hdrs[i].dwBufferLength = (uint32_t)(PLAY_CHUNK_SAMPLES * sizeof(int16_t));
             if (__imp_waveOutPrepareHeader(hwo, &ring->hdrs[i], sizeof(WAVEHDR)) == 0) {
                 ring->prepared[i] = 1;
+                prepared_count++;
             }
         }
+        if (prepared_count > 0) {
+            VGA_LOCK();
+            int seen_gen = g_play_seek_gen;
+            int pos = g_play_sample_idx;
+            if (pos < 0) pos = 0;
+            if (pos > pj->n_samples) pos = pj->n_samples;
+            g_play_anchor_pos_s = (pj->sr > 0) ? ((double)pos / (double)pj->sr) : 0.0;
+            g_play_anchor_ms = win_now_ms();
+            VGA_UNLOCK();
 
-        VGA_LOCK();
-        int seen_gen = g_play_seek_gen;
-        int pos = g_play_sample_idx;
-        if (pos < 0) pos = 0;
-        if (pos > pj->n_samples) pos = pj->n_samples;
-        g_play_anchor_pos_s = (pj->sr > 0) ? ((double)pos / (double)pj->sr) : 0.0;
-        g_play_anchor_ms = win_now_ms();
-        VGA_UNLOCK();
-
-        while (g_playing) {
-            if (g_play_seek_gen != seen_gen) {
-                __imp_waveOutReset(hwo);
-                for (int i = 0; i < PLAY_NUM_HDRS; ++i) ring->queued[i] = 0;
-                VGA_LOCK();
-                seen_gen = g_play_seek_gen;
-                pos = g_play_sample_idx;
-                if (pos < 0) pos = 0;
-                if (pos > pj->n_samples) pos = pj->n_samples;
-                g_play_anchor_pos_s = (pj->sr > 0) ? ((double)pos / (double)pj->sr) : 0.0;
-                g_play_anchor_ms = win_now_ms();
-                VGA_UNLOCK();
-            }
-
-            int aborted = 0;
-            for (int i = 0; i < PLAY_NUM_HDRS && pos < pj->n_samples && g_playing; ++i) {
-                if (!ring->prepared[i]) continue;
-                if (ring->queued[i] && !(ring->hdrs[i].dwFlags & WHDR_DONE)) continue;
-                int chunk = pj->n_samples - pos;
-                if (chunk > PLAY_CHUNK_SAMPLES) chunk = PLAY_CHUNK_SAMPLES;
-                VGA_LOCK();
-                const int16_t *src = g_auto_boost ? g_play_pcm_boost : g_play_pcm_raw;
-                int ok_cp = (src && g_play_n == pj->n_samples && pos + chunk <= g_play_n);
-                if (ok_cp) memcpy(ring->bufs[i], src + pos, (size_t)chunk * sizeof(int16_t));
-                VGA_UNLOCK();
-                if (!ok_cp) { aborted = 1; break; }
-                ring->hdrs[i].dwBufferLength = (uint32_t)chunk * 2U;
-                ring->hdrs[i].dwFlags &= ~WHDR_DONE;
-                if (__imp_waveOutWrite(hwo, &ring->hdrs[i], sizeof(WAVEHDR)) != 0) {
-                    aborted = 1;
-                    break;
+            while (g_playing && pj->job_gen == g_play_job_gen) {
+                if (g_play_seek_gen != seen_gen) {
+                    __imp_waveOutReset(hwo);
+                    for (int i = 0; i < PLAY_NUM_HDRS; ++i) ring->queued[i] = 0;
+                    VGA_LOCK();
+                    seen_gen = g_play_seek_gen;
+                    pos = g_play_sample_idx;
+                    if (pos < 0) pos = 0;
+                    if (pos > pj->n_samples) pos = pj->n_samples;
+                    g_play_anchor_pos_s = (pj->sr > 0) ? ((double)pos / (double)pj->sr) : 0.0;
+                    g_play_anchor_ms = win_now_ms();
+                    VGA_UNLOCK();
                 }
-                ring->queued[i] = 1;
-                pos += chunk;
-            }
-            if (aborted) break;
 
-            if (pos >= pj->n_samples) {
-                int all_done = 1;
-                for (int i = 0; i < PLAY_NUM_HDRS; ++i) {
-                    if (ring->queued[i] && !(ring->hdrs[i].dwFlags & WHDR_DONE)) {
-                        all_done = 0;
+                int aborted = 0;
+                for (int i = 0; i < PLAY_NUM_HDRS && pos < pj->n_samples && g_playing && pj->job_gen == g_play_job_gen; ++i) {
+                    if (!ring->prepared[i]) continue;
+                    if (ring->queued[i] && !(ring->hdrs[i].dwFlags & WHDR_DONE)) continue;
+                    int chunk = pj->n_samples - pos;
+                    if (chunk > PLAY_CHUNK_SAMPLES) chunk = PLAY_CHUNK_SAMPLES;
+                    VGA_LOCK();
+                    const int16_t *src = g_auto_boost ? g_play_pcm_boost : g_play_pcm_raw;
+                    int ok_cp = (src && g_play_n == pj->n_samples && pos + chunk <= g_play_n);
+                    if (ok_cp) memcpy(ring->bufs[i], src + pos, (size_t)chunk * sizeof(int16_t));
+                    VGA_UNLOCK();
+                    if (!ok_cp) { aborted = 1; break; }
+                    ring->hdrs[i].dwBufferLength = (uint32_t)chunk * 2U;
+                    ring->hdrs[i].dwFlags &= ~WHDR_DONE;
+                    if (__imp_waveOutWrite(hwo, &ring->hdrs[i], sizeof(WAVEHDR)) != 0) {
+                        aborted = 1;
+                        break;
+                    }
+                    ring->queued[i] = 1;
+                    pos += chunk;
+                }
+                if (aborted) break;
+
+                if (pos >= pj->n_samples) {
+                    int all_done = 1;
+                    for (int i = 0; i < PLAY_NUM_HDRS; ++i) {
+                        if (ring->queued[i] && !(ring->hdrs[i].dwFlags & WHDR_DONE)) {
+                            all_done = 0;
+                            break;
+                        }
+                    }
+                    if (all_done && g_play_seek_gen == seen_gen) {
+                        natural_end = (g_playing && pj->job_gen == g_play_job_gen) ? 1 : 0;
                         break;
                     }
                 }
-                if (all_done && g_play_seek_gen == seen_gen) {
-                    natural_end = g_playing ? 1 : 0;
-                    break;
-                }
+                __imp_Sleep(8U);
             }
-            __imp_Sleep(8U);
+        } else {
+            played = 0;
         }
 
         __imp_waveOutReset(hwo);
@@ -207,13 +217,16 @@ static uint32_t MSABI playback_worker_thread(void *arg) {
     }
 
     VGA_LOCK();
-    if (natural_end || !played) g_play_pos_s = 0.0;
-    g_play_anchor_ms = 0.0;
-    g_playing = 0;
+    int is_curr = (pj->job_gen == g_play_job_gen);
+    if (is_curr) {
+        if (natural_end || !played) g_play_pos_s = 0.0;
+        g_play_anchor_ms = 0.0;
+        g_playing = 0;
+    }
     VGA_UNLOCK();
     free(ring);
     free(pj);
-    if (!g_shutting_down && g_hwnd) __imp_PostMessageA(g_hwnd, WM_APP_PLAY_DONE, 0, 0);
+    if (is_curr && !g_shutting_down && g_hwnd) __imp_PostMessageA(g_hwnd, WM_APP_PLAY_DONE, 0, 0);
     return 0;
 }
 
@@ -241,8 +254,11 @@ static void start_audio_playback_at(double start_sec) {
 
     PlayJob *pj = (PlayJob *)calloc(1, sizeof(PlayJob));
     if (!pj) return;
-    pj->n_samples = n; pj->sr = sr; pj->dev_idx = dev_idx;
+    VGA_LOCK();
+    int jgen = ++g_play_job_gen;
     g_playing = 1;
+    VGA_UNLOCK();
+    pj->n_samples = n; pj->sr = sr; pj->dev_idx = dev_idx; pj->job_gen = jgen;
     g_play_thread = __imp_CreateThread(NULL, 0, playback_worker_thread, pj, 0, NULL);
     if (!g_play_thread) { g_playing = 0; free(pj); }
 }
@@ -297,14 +313,17 @@ static int start_winmm_capture(int dev_idx) {
     }
 
     g_live_active = 1;
+    int queued_cnt = 0;
     for (int i = 0; i < LIVE_NUM_HDRS; ++i) {
         memset(&g_wave_hdrs[i], 0, sizeof(WAVEHDR));
         g_wave_hdrs[i].lpData = (char *)g_wave_bufs[i];
         g_wave_hdrs[i].dwBufferLength = (uint32_t)(LIVE_CHUNK_SAMPLES * sizeof(int16_t));
-        __imp_waveInPrepareHeader(g_wave_in, &g_wave_hdrs[i], sizeof(WAVEHDR));
-        __imp_waveInAddBuffer(g_wave_in, &g_wave_hdrs[i], sizeof(WAVEHDR));
+        if (__imp_waveInPrepareHeader(g_wave_in, &g_wave_hdrs[i], sizeof(WAVEHDR)) == 0 &&
+            __imp_waveInAddBuffer(g_wave_in, &g_wave_hdrs[i], sizeof(WAVEHDR)) == 0) {
+            queued_cnt++;
+        }
     }
-    if (__imp_waveInStart(g_wave_in) != 0) {
+    if (queued_cnt == 0 || __imp_waveInStart(g_wave_in) != 0) {
         stop_winmm_capture();
         return 0;
     }

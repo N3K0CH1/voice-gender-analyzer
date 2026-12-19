@@ -19,7 +19,7 @@ import java.util.Locale;
 
 public final class ChartViews {
     static String hzToNote(double hz) {
-        if (hz <= 16.0) return "--";
+        if (!Double.isFinite(hz) || hz <= 16.0) return "--";
         final String[] notes = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
         int midi = (int) Math.round(69.0 + 12.0 * (Math.log(hz / 440.0) / Math.log(2.0)));
         int ni = ((midi % 12) + 12) % 12;
@@ -28,6 +28,7 @@ public final class ChartViews {
     }
 
     static float clamp(float v, float lo, float hi) {
+        if (Float.isNaN(v)) return lo;
         return Math.max(lo, Math.min(hi, v));
     }
 
@@ -40,7 +41,7 @@ public final class ChartViews {
             end--;
             if (end > 1 && Character.isHighSurrogate(s.charAt(end - 1))) end--;
         }
-        return s.substring(0, end) + ell;
+        return (end > 0 ? s.substring(0, end) : "") + ell;
     }
 
     private static float clampCenterTextX(float cx, String txt, Paint p, float minX, float maxX) {
@@ -147,8 +148,12 @@ public final class ChartViews {
         Paint p2 = textPaint(pal.mint, 10.8f * s, true, Paint.Align.LEFT);
         float w1 = p1.measureText(l1);
         float w2 = (l2 != null && !l2.isEmpty()) ? p2.measureText(l2) : 0f;
-        float bw = Math.max(154f * s, Math.max(w1, w2) + 24f * s);
-        float bh = (l2 != null && !l2.isEmpty()) ? 45f * s : 28f * s;
+        float maxBw = Math.max(96f * s, cw - 16f * s);
+        float bw = Math.min(maxBw, Math.max(154f * s, Math.max(w1, w2) + 24f * s));
+        float textMaxW = Math.max(24f * s, bw - 24f * s);
+        String dl1 = ellipsizeText(l1, p1, textMaxW);
+        String dl2 = (l2 != null && !l2.isEmpty()) ? ellipsizeText(l2, p2, textMaxW) : "";
+        float bh = !dl2.isEmpty() ? 45f * s : 28f * s;
         float bx = ax - bw * 0.5f;
         if (bx + bw > cw - 8f * s) bx = cw - bw - 8f * s;
         if (bx < 8f * s) bx = 8f * s;
@@ -161,9 +166,9 @@ public final class ChartViews {
         RectF cardRf = new RectF(bx, by, bx + bw, by + bh);
         c.drawRoundRect(cardRf, 9f * s, 9f * s, fillPaint(ThemePalette.withAlpha(pal.cardBg, 246)));
         c.drawRoundRect(cardRf, 9f * s, 9f * s, strokePaint(pal.mint, 1.4f * s));
-        c.drawText(l1, bx + 12f * s, by + 17.5f * s, p1);
-        if (l2 != null && !l2.isEmpty()) {
-            c.drawText(l2, bx + 12f * s, by + 34.5f * s, p2);
+        c.drawText(dl1, bx + 12f * s, by + 17.5f * s, p1);
+        if (!dl2.isEmpty()) {
+            c.drawText(dl2, bx + 12f * s, by + 34.5f * s, p2);
         }
     }
 

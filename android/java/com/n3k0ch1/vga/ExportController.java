@@ -2,6 +2,7 @@ package com.n3k0ch1.vga;
 
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -229,6 +230,7 @@ final class ExportController {
             act.safPickerOpen = false;
             act.pendingExportJob = null;
             if (Build.VERSION.SDK_INT >= 29) {
+                final Context appCtx = act.getApplicationContext();
                 act.exportBusy = true;
                 act.rebuildModalOverlay();
                 new Thread(new Runnable() {
@@ -237,7 +239,7 @@ final class ExportController {
                         try {
                             byte[] payload = job.awaitBytes();
                             if (payload != null && payload.length > 0) {
-                                AudioMediaHelper.saveToDownloadsMediaStore(act, snap.safeName, snap.mime, payload);
+                                AudioMediaHelper.saveToDownloadsMediaStore(appCtx, snap.safeName, snap.mime, payload);
                                 ok = true;
                             }
                         } catch (Throwable ignored) {}
@@ -272,8 +274,9 @@ final class ExportController {
         if (act.safPickerOpen && (nowMs - act.lastExportLaunchMs) > 120_000L) {
             act.safPickerOpen = false;
         }
-        if (act.exportBusy || act.safPickerOpen || (nowMs - act.lastExportLaunchMs) < 500L) return;
+        if (act.exportBusy || (nowMs - act.lastExportLaunchMs) < 500L) return;
         act.lastExportLaunchMs = nowMs;
+        final Context appCtx = act.getApplicationContext();
         final ExportSnapshot snap = captureExportSnapshot(act, kind, mime, ext);
         act.exportBusy = true;
         act.rebuildModalOverlay();
@@ -294,7 +297,7 @@ final class ExportController {
                         });
                         return;
                     }
-                    File dir = VgaShareProvider.getSharedExportsDir(act);
+                    File dir = VgaShareProvider.getSharedExportsDir(appCtx);
                     long wallNow = System.currentTimeMillis();
                     File[] oldFiles = dir.listFiles();
                     if (oldFiles != null) {
@@ -344,9 +347,16 @@ final class ExportController {
     static void handleExportActivityResult(final MainActivity act, final int reqCode, final Uri uri) {
         final ExportJob job = act.pendingExportJob;
         act.pendingExportJob = null;
+        final Context appCtx = act.getApplicationContext();
+        final String fbMime = (reqCode == REQ_SAVE_WAV) ? "audio/wav"
+            : (reqCode == REQ_SAVE_PNG) ? "image/png"
+            : (reqCode == REQ_SAVE_MD) ? "text/markdown" : "application/json";
+        final String fbExt = (reqCode == REQ_SAVE_WAV) ? ".wav"
+            : (reqCode == REQ_SAVE_PNG) ? ".png"
+            : (reqCode == REQ_SAVE_MD) ? ".md" : ".json";
         final ExportSnapshot fallbackSnap = (job != null && job.snap.kind == reqCode)
             ? job.snap
-            : captureExportSnapshot(act, reqCode, "", "");
+            : captureExportSnapshot(act, reqCode, fbMime, fbExt);
         act.exportBusy = true;
         act.rebuildModalOverlay();
         new Thread(new Runnable() {
@@ -359,11 +369,11 @@ final class ExportController {
                     if (payload == null || payload.length == 0) {
                         throw new IllegalStateException("Empty export payload");
                     }
-                    AudioMediaHelper.writeBytesToUri(act, uri, payload);
+                    AudioMediaHelper.writeBytesToUri(appCtx, uri, payload);
                     ok = true;
                 } catch (Exception ignored) {
                     if (uri != null) {
-                        try { DocumentsContract.deleteDocument(act.getContentResolver(), uri); } catch (Throwable ignoredDel) {}
+                        try { DocumentsContract.deleteDocument(appCtx.getContentResolver(), uri); } catch (Throwable ignoredDel) {}
                     }
                 }
                 final boolean success = ok;
