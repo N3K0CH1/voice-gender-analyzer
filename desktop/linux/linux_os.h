@@ -150,9 +150,9 @@ static uint8_t *linux_read_file_alloc(const char *path, size_t *out_sz) {
     return buf;
 }
 
-static int linux_write_file_bytes(const char *path, const void *data, size_t len) {
+static int linux_write_file_bytes_ex(const char *path, const void *data, size_t len, int flags, mode_t mode) {
     if (!path || !path[0] || (!data && len > 0)) return 0;
-    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    int fd = open(path, flags, mode);
     if (fd < 0) return 0;
     const uint8_t *p = (const uint8_t *)data;
     size_t off = 0;
@@ -172,6 +172,18 @@ static int linux_write_file_bytes(const char *path, const void *data, size_t len
         off += (size_t)w;
     }
     return (close(fd) == 0);
+}
+
+static int linux_write_file_bytes(const char *path, const void *data, size_t len) {
+    return linux_write_file_bytes_ex(path, data, len, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+}
+
+static int linux_write_file_bytes_nofollow(const char *path, const void *data, size_t len) {
+    int flags = O_WRONLY | O_CREAT | O_TRUNC;
+#ifdef O_NOFOLLOW
+    flags |= O_NOFOLLOW;
+#endif
+    return linux_write_file_bytes_ex(path, data, len, flags, 0600);
 }
 
 static int find_in_path(const char *exe, char *out_buf, size_t cap) {
@@ -207,17 +219,24 @@ static void mkdir_p(const char *dir) {
 }
 
 static void get_settings_path(char *buf, size_t cap) {
+    if (!buf || cap == 0) return;
+    buf[0] = '\0';
     const char *xdg = getenv("XDG_CONFIG_HOME");
     const char *home = getenv("HOME");
+    const char *rt = getenv("XDG_RUNTIME_DIR");
     char dir[460];
-    if (xdg && xdg[0]) {
+    if (xdg && xdg[0] == '/') {
         snprintf(dir, sizeof(dir), "%s/voice-gender-analyzer", xdg);
-    } else if (home && home[0]) {
+    } else if (home && home[0] == '/') {
         snprintf(dir, sizeof(dir), "%s/.config/voice-gender-analyzer", home);
+    } else if (rt && rt[0] == '/') {
+        snprintf(dir, sizeof(dir), "%s/voice-gender-analyzer", rt);
     } else {
-        snprintf(dir, sizeof(dir), "/tmp/voice-gender-analyzer-cfg");
+        /* Never fall back to a predictable world-writable /tmp directory */
+        return;
     }
     mkdir_p(dir);
+    chmod(dir, 0700);
     snprintf(buf, cap, "%s/settings.ini", dir);
 }
 

@@ -4,6 +4,30 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux**, **
 
 ---
 
+## [v1.5.3](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.5.3) — 2026-12-22
+
+### Security Hardening, Audit-Driven Reliability Fixes & Expanded QA Harness
+- **Supply-Chain & Signing Security (`scripts/`, `desktop/linux/`)**:
+  - Removed the hardcoded keystore password from `scripts/build_android_apk.sh`; release builds now read `VGA_ANDROID_KEY_PASS` or `VGA_ANDROID_KEY_PASS_FILE` (defaulting to a private `chmod 600` `$HOME/.config/vga-release-signing.pass` file outside the repository) and fail loudly if unset.
+  - Added SHA-256 checksum verification for both Adoptium JDK 17 (`binary.package.checksum`) and Google `cmdline-tools` (`repository2-3.xml`) downloads in `scripts/setup_android_toolchain.sh` prior to archive extraction.
+  - Eliminated the world-writable `/tmp/voice-gender-analyzer-cfg` settings fallback in `desktop/linux/linux_os.h` (preferring `$XDG_CONFIG_HOME`, `$HOME/.config`, or `$XDG_RUNTIME_DIR` with `0700` permissions) and switched Linux settings writes to `O_NOFOLLOW` + `0600` (`linux_write_file_bytes_nofollow`).
+- **Core C Decoders & Report Safety (`core/`)**:
+  - Zeroed `out` (`memset(out, 0, sizeof(*out))`) at entry of `vga_decode_memory_file()` so failed decodes leave uninitialized caller structs safe for `vga_free_audio_data()`.
+  - Extended `vga_try_decode_wav()` to collect and concatenate multiple sequential `data` chunks (up to 32 chunks) instead of truncating at the first chunk.
+  - Added `vga_scrub_result_scalars()` to sanitize non-finite (`NaN`/`Inf`) scalar fields across `vga_format_markdown_dated()` and `vga_format_markdown_ex()` while keeping Win64 MS-ABI stack frames `< 2 KB`.
+- **Linux, Windows & Shared Desktop UI (`desktop/ui/`, `desktop/linux/`, `desktop/win/`, `scripts/`)**:
+  - Fixed Linux built-in file dialog `g_fdlg.entries` memory leak on reopen and shutdown (`desktop/linux/linux_fdlg.h`, `linux_main.c`), moved `signal(SIGPIPE, SIG_IGN)` to one-time startup initialization (restoring `SIG_DFL` in clipboard/ffmpeg child processes), added `usleep(2000)` backoff on ALSA `snd_pcm_readi() == 0`, and hardened X11 `WM_PROTOCOLS` + Xdnd `XGetWindowProperty` format/bounds checks (`desktop/linux/linux_x11.h`).
+  - Hardened Windows audio teardown (`desktop/win/win_audio.h`, `win_main.c`): `stop_win_audio_playback()` now resets the active `HWAVEOUT` with a race-free busy counter before waiting, `WM_DESTROY` uses a bounded `3000 ms` timeout instead of `INFINITE`, and `scripts/build_win_pe.py` raises `RuntimeError` instead of silently falling back to a stale version tuple if `VGA_APP_VERSION` fails to parse.
+  - Fixed `vga_launch_reanalysis_with_gate()` (`desktop/ui/vga_desktop_ctrl.h`) so changing room noise gate never interrupts active audio playback when cached audio is missing or `< 0.25s`, added NaN-safe range checks in `desktop/ui/vga_ui_charts.h`, and widened take-popover index buffer (`desktop/ui/vga_ui_modals.h`) for zero `-Wformat-truncation` warnings.
+- **Android High-Sample-Rate Memory Cap & Session Guard (`android/`)**:
+  - Added integer-factor boxcar decimation in `AudioMediaHelper.decodeWithMediaCodec()` for high-sample-rate streams (`> 48 kHz`, e.g., `96 / 192 / 384 kHz`), keeping full `90s` analysis duration and `<= 0.0%` acoustic delta while bounding Java + JNI PCM memory to `<= 48 kHz × 90s` (~17 MB instead of ~276 MB).
+  - Added an `AtomicInteger sessionGen` generation token to `AudioEngine.LiveRecorder` checked across capture/eval threads and under `synchronized` buffer writes so a stalled HAL thread can never interleave samples into a subsequent recording session.
+- **Expanded QA Suite & New Desktop UI Harness (`tests/`, `Makefile`)**:
+  - Added `tests/test_ui_harness.c` (`171` checks) exercising the shared desktop canvas, charts, modals, controller, INI roundtrip, CLI parser, NaN chart inputs, and gate re-analysis playback guard directly in pure C without windowing dependencies.
+  - Added `make test-core` (`tests/run_qa_all.sh --core-only`), honest sanitizer fallback warnings + strict `VGA_CI=1` ASan/UBSan enforcement, runtime printf-format-token parity checks across all 16-language tables in `core/vga_i18n.h` (`138,890` core checks), and ephemeral dev-keystore support for fresh-clone `make test`.
+
+---
+
 ## [v1.5.2](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v1.5.2) — 2026-12-19
 
 ### Whole-Codebase Bug Hunt & Reliability Fixes (Core C, Linux, Windows, Android)

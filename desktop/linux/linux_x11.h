@@ -131,7 +131,7 @@ typedef struct {
     XImageHead *ximg;
     int ximg_w, ximg_h;
 
-    Atom wm_del, motif, wm_state, wm_max_h, wm_max_v, wm_moveresize;
+    Atom wm_protocols, wm_del, motif, wm_state, wm_max_h, wm_max_v, wm_moveresize;
     Atom net_wm_name, utf8_str, net_wm_icon, xdnd_aware, xdnd_enter, xdnd_pos, xdnd_status, xdnd_drop, xdnd_sel, xdnd_fin, xdnd_uri, clipboard, targets;
     XID xdnd_src;
     unsigned long cur_arrow, cur_hand, cur_nwse, cur_nesw, cur_ns, cur_ew, active_cur;
@@ -520,6 +520,7 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
     g_wops.win_toggle_max = x11_toggle_max;
     g_wops.win_close      = x11_close;
 
+    g_x11.wm_protocols  = g_x11.XInternAtom(g_x11.dpy, "WM_PROTOCOLS", 0);
     g_x11.wm_del        = g_x11.XInternAtom(g_x11.dpy, "WM_DELETE_WINDOW", 0);
     g_x11.motif         = g_x11.XInternAtom(g_x11.dpy, "_MOTIF_WM_HINTS", 0);
     g_x11.wm_state      = g_x11.XInternAtom(g_x11.dpy, "_NET_WM_STATE", 0);
@@ -674,7 +675,8 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                     break;
                 }
                 case 33 /* ClientMessage */:
-                    if ((Atom)ev.xclient.data.l[0] == g_x11.wm_del) {
+                    if (ev.xclient.message_type == g_x11.wm_protocols && ev.xclient.format == 32 &&
+                        (Atom)ev.xclient.data.l[0] == g_x11.wm_del) {
                         g_running = 0;
                     } else if (ev.xclient.message_type == g_x11.xdnd_pos && ev.xclient.data.l[0]) {
                         g_x11.xdnd_src = (XID)ev.xclient.data.l[0];
@@ -694,12 +696,21 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                         Atom act_t = 0; int act_f = 0; unsigned long ni = 0, ba = 0; unsigned char *data = NULL;
                         int accepted = 0;
                         if (g_x11.XGetWindowProperty(g_x11.dpy, g_x11.win, ev.xselection.property, 0, 4096, 1, 0, &act_t, &act_f, &ni, &ba, &data) == 0 && data) {
-                            char dropped[1024] = "";
-                            if (!(g_show_onboarding && !g_identity_confirmed) && !g_analyzing && extract_dropped_filepath((const char *)data, dropped, sizeof(dropped))) {
-                                g_show_settings = 0; g_show_help = 0; g_show_fdlg = 0; g_show_onboarding = 0;
-                                vga_close_popovers();
-                                vga_launch_async_file_analysis(dropped);
-                                accepted = 1;
+                            if (act_f == 8 && ni > 0) {
+                                size_t clen = (ni < 4095UL) ? (size_t)ni : 4095U;
+                                char *ubuf = (char *)malloc(clen + 1U);
+                                if (ubuf) {
+                                    memcpy(ubuf, data, clen);
+                                    ubuf[clen] = '\0';
+                                    char dropped[1024] = "";
+                                    if (!(g_show_onboarding && !g_identity_confirmed) && !g_analyzing && extract_dropped_filepath(ubuf, dropped, sizeof(dropped))) {
+                                        g_show_settings = 0; g_show_help = 0; g_show_fdlg = 0; g_show_onboarding = 0;
+                                        vga_close_popovers();
+                                        vga_launch_async_file_analysis(dropped);
+                                        accepted = 1;
+                                    }
+                                    free(ubuf);
+                                }
                             }
                             g_x11.XFree(data);
                         }

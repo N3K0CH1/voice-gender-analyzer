@@ -64,8 +64,27 @@ static int extract_printf_tokens(const char *s, char tokens[16][16]) {
     return count;
 }
 
+static void check_fmt_row_parity(const char *tbl_name, int row_idx, const char *const row[VGA_NUM_LANGS]) {
+    char en_tok[16][16];
+    const char *en_s = row[0];
+    CHECK(en_s && en_s[0] != '\0', "Empty English %s[%d]", tbl_name, row_idx);
+    int en_n = extract_printf_tokens(en_s, en_tok);
+    for (int li = 0; li < VGA_NUM_LANGS; ++li) {
+        const char *s = row[li];
+        CHECK(s && s[0] != '\0', "Empty %s[%d][%d]", tbl_name, row_idx, li);
+        char tok[16][16];
+        int n = extract_printf_tokens(s, tok);
+        CHECK(n == en_n, "Format token count mismatch %s[%d][%d]: %d != %d (%s vs %s)", tbl_name, row_idx, li, n, en_n, s, en_s);
+        for (int t = 0; t < n; ++t) {
+            char c1 = en_tok[t][strlen(en_tok[t]) - 1];
+            char c2 = tok[t][strlen(tok[t]) - 1];
+            CHECK(c1 == c2, "Format specifier mismatch %s[%d][%d] arg %d: %s vs %s", tbl_name, row_idx, li, t, tok[t], en_tok[t]);
+        }
+    }
+}
+
 static void test_i18n_and_ext_catalog(void) {
-    CHECK(strcmp(VGA_APP_VERSION, "v1.5.2") == 0, "Expected VGA_APP_VERSION v1.5.2, got %s", VGA_APP_VERSION);
+    CHECK(strcmp(VGA_APP_VERSION, "v1.5.3") == 0, "Expected VGA_APP_VERSION v1.5.3, got %s", VGA_APP_VERSION);
     CHECK(VGA_NUM_LANGS == 16, "Expected 16 languages, got %d", VGA_NUM_LANGS);
 
     CHECK(vga_lang_idx("en") == 0, "en idx");
@@ -88,7 +107,7 @@ static void test_i18n_and_ext_catalog(void) {
             const char *s = vga_ui(li, k);
             CHECK(s && s[0] != '\0', "Empty UI key %d lang %d", k, li);
             if (k == U_RPT_FOOTER) {
-                CHECK(strstr(s, "v1.5.2") != NULL, "U_RPT_FOOTER[%d] missing v1.5.2: %s", li, s);
+                CHECK(strstr(s, "v1.5.3") != NULL, "U_RPT_FOOTER[%d] missing v1.5.3: %s", li, s);
             }
             char tok[16][16];
             int n = extract_printf_tokens(s, tok);
@@ -140,6 +159,25 @@ static void test_i18n_and_ext_catalog(void) {
             CHECK(av && av[0] != '\0', "Empty Android string ax=%d li=%d", ax, li);
         }
     }
+
+    /* Printf format-specifier parity across all runtime formatting tables in core/vga_i18n.h */
+    check_fmt_row_parity("VGA_MEAS_FMT_PITCH_BEG", 0, VGA_MEAS_FMT_PITCH_BEG);
+    check_fmt_row_parity("VGA_PILLAR_SIB_LOW_BW",  0, VGA_PILLAR_SIB_LOW_BW);
+    check_fmt_row_parity("VGA_SUM_LINE1",          0, VGA_SUM_LINE1);
+    check_fmt_row_parity("VGA_SUM_PITCH_FMT",      0, VGA_SUM_PITCH_FMT);
+    check_fmt_row_parity("VGA_SUM_VTL_FMT",        0, VGA_SUM_VTL_FMT);
+    check_fmt_row_parity("VGA_DIAG_MALE_BASIC",    0, VGA_DIAG_MALE_BASIC);
+    check_fmt_row_parity("VGA_DIAG_NOISE_REDUCED", 0, VGA_DIAG_NOISE_REDUCED);
+    for (int r = 0; r < 3; ++r) check_fmt_row_parity("VGA_WARN_TBL", r, VGA_WARN_TBL[r]);
+    for (int r = 0; r < 9; ++r) check_fmt_row_parity("VGA_DIAG_TBL", r, VGA_DIAG_TBL[r]);
+    for (int r = 0; r < 5; ++r) check_fmt_row_parity("VGA_VERDICT_TBL", r, VGA_VERDICT_TBL[r]);
+    for (int r = 0; r < 3; ++r) check_fmt_row_parity("VGA_CONF_TBL", r, VGA_CONF_TBL[r]);
+    for (int r = 0; r < 5; ++r) check_fmt_row_parity("VGA_PILLAR_NAME", r, VGA_PILLAR_NAME[r]);
+    for (int r = 0; r < 5; ++r) check_fmt_row_parity("VGA_PILLAR_NORMS", r, VGA_PILLAR_NORMS[r]);
+    for (int p = 0; p < 5; ++p)
+        for (int b = 0; b < 5; ++b)
+            check_fmt_row_parity("VGA_PILLAR_MSG", p * 5 + b, VGA_PILLAR_MSG[p][b]);
+    for (int r = 0; r < 6; ++r) check_fmt_row_parity("VGA_MD_LBL", r, VGA_MD_LBL[r]);
 }
 
 static uint32_t verify_crc32(const uint8_t *buf, size_t len) {
@@ -440,7 +478,7 @@ static void test_dsp_coaching_and_cloning(void) {
             }
         }
         char *md = vga_format_markdown_ex(&r_clone, VGA_LANG_CODES[li], "combined", "female", 10.0, "2026-12-08 00:00:00");
-        CHECK(md != NULL && strstr(md, "v1.5.2") != NULL && strstr(md, "2026-12-08 00:00:00") != NULL, "Markdown check li=%d", li);
+        CHECK(md != NULL && strstr(md, "v1.5.3") != NULL && strstr(md, "2026-12-08 00:00:00") != NULL, "Markdown check li=%d", li);
         free(md);
     }
     vga_free_result(&r_clone);
@@ -751,6 +789,106 @@ int main(void) {
         CHECK(vga_try_decode_wav(ext_wav, sizeof(ext_wav), &wmono, &wn, &wsr, &wch, &wbr, &wdur, wcod, (int)sizeof(wcod)) == 0,
               "Truncated 28-byte WAVE_FORMAT_EXTENSIBLE should be rejected!");
         free(wmono);
+
+        /* v1.5.3 regression checks */
+        /* 7. Markdown NaN/Inf scalar scrubbing on both vga_format_markdown_ex and vga_format_markdown_dated */
+        {
+            VgaResult r_nan;
+            memset(&r_nan, 0, sizeof(r_nan));
+            snprintf(r_nan.filename, sizeof(r_nan.filename), "nan_test.wav");
+            snprintf(r_nan.format_name, sizeof(r_nan.format_name), "wav");
+            snprintf(r_nan.codec, sizeof(r_nan.codec), "pcm_s16le");
+            r_nan.orig_sr = 44100;
+            r_nan.orig_ch = 1;
+            r_nan.female_pct = NAN;
+            r_nan.male_pct = INFINITY;
+            r_nan.f0_median = NAN;
+            r_nan.f0_mean = -INFINITY;
+            r_nan.vtl_cm = NAN;
+            r_nan.f1_median = NAN;
+            r_nan.f2_median = INFINITY;
+            r_nan.has_h1_h2 = 1;
+            r_nan.h1_h2_median_db = NAN;
+            r_nan.sibilant_frames = 8;
+            r_nan.sibilant_cog_hz = NAN;
+            r_nan.hnr_median_db = -INFINITY;
+            r_nan.snr_db = NAN;
+            r_nan.total_duration_s = INFINITY;
+            r_nan.analyzed_duration_s = NAN;
+            r_nan.voiced_duration_s = NAN;
+            for (int pass = 0; pass < 2; ++pass) {
+                char *md_nan = (pass == 0)
+                    ? vga_format_markdown_ex(&r_nan, "en", "combined", "female", NAN, "2026-12-22")
+                    : vga_format_markdown_dated(&r_nan, "de", "combined", INFINITY, "2026-12-22");
+                CHECK(md_nan != NULL, "Markdown NaN pass %d returned NULL", pass);
+                CHECK(strstr(md_nan, "nan%") == NULL && strstr(md_nan, "inf%") == NULL &&
+                      strstr(md_nan, "nan Hz") == NULL && strstr(md_nan, "inf Hz") == NULL &&
+                      strstr(md_nan, "nan cm") == NULL && strstr(md_nan, "inf cm") == NULL &&
+                      strstr(md_nan, "nan dB") == NULL && strstr(md_nan, "inf dB") == NULL &&
+                      strstr(md_nan, "nan ms") == NULL && strstr(md_nan, "inf ms") == NULL &&
+                      strstr(md_nan, "nan s") == NULL && strstr(md_nan, "inf s") == NULL &&
+                      strstr(md_nan, "-nan") == NULL && strstr(md_nan, "-inf") == NULL &&
+                      strstr(md_nan, "NaN") == NULL && strstr(md_nan, "Infinity") == NULL,
+                      "Markdown emitted non-finite token on pass %d!", pass);
+                free(md_nan);
+            }
+        }
+
+        /* 8. vga_decode_memory_file must zero dirty caller struct on failure so vga_free_audio_data is safe */
+        {
+            VgaAudioData dirty;
+            memset(&dirty, 0xAA, sizeof(dirty));
+            char derr[128] = "";
+            const uint8_t bad_bytes[8] = {'N', 'O', 'P', 'E', 1, 2, 3, 4};
+            int dok = vga_decode_memory_file(bad_bytes, sizeof(bad_bytes), "bad.wav", &dirty, derr, sizeof(derr));
+            CHECK(dok == 0 && dirty.x16 == NULL && dirty.x44 == NULL && dirty.n16 == 0 && dirty.n44 == 0,
+                  "vga_decode_memory_file left dirty VgaAudioData on failure!");
+            vga_free_audio_data(&dirty);
+        }
+
+        /* 9. Multi-data-chunk WAV must decode and concatenate all data chunks cleanly */
+        {
+            const int c1_samps = 12000, c2_samps = 12000;
+            const uint32_t c1_bytes = (uint32_t)c1_samps * 2U;
+            const uint32_t c2_bytes = (uint32_t)c2_samps * 2U;
+            const uint32_t junk_bytes = 8U;
+            const size_t total_len = 12U + 24U + (8U + c1_bytes) + (8U + junk_bytes) + (8U + c2_bytes);
+            uint8_t *mw = (uint8_t *)calloc(total_len, 1);
+            CHECK(mw != NULL, "alloc multi-data wav");
+            memcpy(mw + 0, "RIFF", 4);
+            uint32_t rsz = (uint32_t)(total_len - 8U);
+            memcpy(mw + 4, &rsz, 4);
+            memcpy(mw + 8, "WAVEfmt ", 8);
+            uint32_t fsz = 16U; memcpy(mw + 16, &fsz, 4);
+            uint16_t ft = 1, mch = 1, mba = 2, mbps = 16;
+            uint32_t msr = 44100, mbr = 88200;
+            memcpy(mw + 20, &ft, 2); memcpy(mw + 22, &mch, 2); memcpy(mw + 24, &msr, 4);
+            memcpy(mw + 28, &mbr, 4); memcpy(mw + 32, &mba, 2); memcpy(mw + 34, &mbps, 2);
+            size_t pos = 36;
+            memcpy(mw + pos, "data", 4); memcpy(mw + pos + 4, &c1_bytes, 4); pos += 8;
+            for (int i = 0; i < c1_samps; ++i) {
+                int16_t s = (int16_t)(sin(2.0 * 3.1415926535 * 220.0 * i / 44100.0) * 16000.0);
+                memcpy(mw + pos + (size_t)i * 2U, &s, 2);
+            }
+            pos += c1_bytes;
+            memcpy(mw + pos, "JUNK", 4); memcpy(mw + pos + 4, &junk_bytes, 4); pos += 8 + junk_bytes;
+            memcpy(mw + pos, "data", 4); memcpy(mw + pos + 4, &c2_bytes, 4); pos += 8;
+            for (int i = 0; i < c2_samps; ++i) {
+                int16_t s = (int16_t)(sin(2.0 * 3.1415926535 * 220.0 * (c1_samps + i) / 44100.0) * 16000.0);
+                memcpy(mw + pos + (size_t)i * 2U, &s, 2);
+            }
+            void *mb = NULL; size_t msz = 0;
+            uint8_t *gmw = alloc_page_guarded(total_len, &mb, &msz);
+            memcpy(gmw, mw, total_len);
+            VgaAudioData mad;
+            char merr[128] = "";
+            int mok = vga_decode_memory_file(gmw, total_len, "multi_data.wav", &mad, merr, sizeof(merr));
+            CHECK(mok == 1 && mad.n44 == (c1_samps + c2_samps),
+                  "Multi-data WAV failed: ok=%d n44=%d err=%s", mok, mad.n44, merr);
+            vga_free_audio_data(&mad);
+            munmap(mb, msz);
+            free(mw);
+        }
     }
 
     printf("[4/4] Testing PROT_NONE page-guarded multi-format audio decoder fuzzing...\n");

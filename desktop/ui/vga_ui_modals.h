@@ -560,7 +560,7 @@ static __attribute__((noinline)) void paint_take_popover(VgaCtx hdc, int W, int 
         uint32_t rbdr = sel ? pal->primary_bg : pal->card_border;
         gdi_round_rect(hdc, px + 8, ry, pw - 16, 42, 9, rbg, rbdr, 1);
 
-        char idx_s[12];
+        char idx_s[16];
         snprintf(idx_s, sizeof(idx_s), "#%d", i + 1);
         gdi_round_rect(hdc, px + 15, ry + 8, 28, 26, 7, sel ? pal->primary_bg : pal->sec_bg, sel ? pal->primary_bg : pal->card_border, 0);
         gdi_draw_rect_w(hdc, px + 15, ry + 8, 28, 26, idx_s, g_fnt_bold, sel ? rgb(255, 255, 255) : pal->text,

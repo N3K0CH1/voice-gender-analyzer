@@ -452,10 +452,25 @@ static void vga_stop_live_and_analyze_gui(void) {
     vga_plat_spawn_analyze_job(job);
 }
 
+static inline int vga_can_reanalyze_locked(void) {
+    int has_full = (g_has_cached_audio && g_cached_audio.x16 != NULL && g_cached_audio.n16 >= 4000);
+    int has_take = (g_cached_from_take_pcm && g_play_n >= 11025 &&
+                    (g_play_pcm_raw != NULL || g_play_pcm_boost != NULL));
+    return (has_full || has_take) && !g_analyzing;
+}
+
 static void vga_launch_reanalysis_with_gate(void) {
-    vga_plat_stop_playback();
     VGA_LOCK();
-    if ((!g_has_cached_audio && !(g_cached_from_take_pcm && g_play_n >= 11025)) || g_analyzing) {
+    if (!vga_can_reanalyze_locked()) {
+        VGA_UNLOCK();
+        return;
+    }
+    VGA_UNLOCK();
+
+    vga_plat_stop_playback();
+
+    VGA_LOCK();
+    if (!vga_can_reanalyze_locked()) {
         VGA_UNLOCK();
         return;
     }

@@ -67,9 +67,22 @@ static void enumerate_winmm_devices(void) {
     free(es);
 }
 
+static HWAVEOUT g_active_hwo = NULL;
+static int g_hwo_reset_busy = 0;
+
 static void stop_win_audio_playback(uint32_t timeout_ms) {
+    VGA_LOCK();
     g_playing = 0;
     g_play_anchor_ms = 0.0;
+    HWAVEOUT hwo = g_active_hwo;
+    if (hwo) g_hwo_reset_busy++;
+    VGA_UNLOCK();
+    if (hwo) {
+        __imp_waveOutReset(hwo);
+        VGA_LOCK();
+        g_hwo_reset_busy--;
+        VGA_UNLOCK();
+    }
     if (g_play_thread) {
         __imp_WaitForSingleObject(g_play_thread, timeout_ms);
         __imp_CloseHandle(g_play_thread);
@@ -133,6 +146,9 @@ static uint32_t MSABI playback_worker_thread(void *arg) {
         __imp_waveOutOpen(&hwo, WAVE_MAPPER, &wfx, 0, 0, 0);
     }
     if (hwo) {
+        VGA_LOCK();
+        if (g_playing && pj->job_gen == g_play_job_gen) g_active_hwo = hwo;
+        VGA_UNLOCK();
         played = 1;
         int prepared_count = 0;
         for (int i = 0; i < PLAY_NUM_HDRS; ++i) {
@@ -209,7 +225,17 @@ static uint32_t MSABI playback_worker_thread(void *arg) {
             played = 0;
         }
 
+        VGA_LOCK();
+        if (g_active_hwo == hwo) g_active_hwo = NULL;
+        VGA_UNLOCK();
         __imp_waveOutReset(hwo);
+        for (int spin = 0; spin < 500; ++spin) {
+            VGA_LOCK();
+            int busy = g_hwo_reset_busy;
+            VGA_UNLOCK();
+            if (busy <= 0) break;
+            __imp_Sleep(1U);
+        }
         for (int i = 0; i < PLAY_NUM_HDRS; ++i) {
             if (ring->prepared[i]) __imp_waveOutUnprepareHeader(hwo, &ring->hdrs[i], sizeof(WAVEHDR));
         }

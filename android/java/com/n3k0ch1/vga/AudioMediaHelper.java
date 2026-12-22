@@ -458,9 +458,13 @@ public final class AudioMediaHelper {
             codec.configure(format, null, null, 0);
             codec.start();
 
-            int maxSamples = Math.max(44100, sampleRate * MAX_ANALYZE_SECONDS);
-            float[] out = new float[Math.min(maxSamples, Math.min(sampleRate * 16, 44100 * 16))];
+            int decim = (sampleRate > 48000) ? ((sampleRate + 47999) / 48000) : 1;
+            int effSr = Math.max(4000, (int) Math.round((double) sampleRate / (double) decim));
+            int maxSamples = Math.max(44100, effSr * MAX_ANALYZE_SECONDS);
+            float[] out = new float[Math.min(maxSamples, Math.min(effSr * 16, 44100 * 16))];
             int outLen = 0;
+            double decimAcc = 0.0;
+            int decimCount = 0;
             int pcmEncoding = AudioFormat.ENCODING_PCM_16BIT;
             boolean sawInputEos = false;
             boolean sawOutputEos = false;
@@ -498,7 +502,11 @@ public final class AudioMediaHelper {
                     MediaFormat of = codec.getOutputFormat();
                     if (outLen == 0 && of.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                         sampleRate = Math.max(4000, Math.min(384000, of.getInteger(MediaFormat.KEY_SAMPLE_RATE)));
-                        maxSamples = Math.max(44100, sampleRate * MAX_ANALYZE_SECONDS);
+                        decim = (sampleRate > 48000) ? ((sampleRate + 47999) / 48000) : 1;
+                        effSr = Math.max(4000, (int) Math.round((double) sampleRate / (double) decim));
+                        maxSamples = Math.max(44100, effSr * MAX_ANALYZE_SECONDS);
+                        decimAcc = 0.0;
+                        decimCount = 0;
                     }
                     if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                         channels = Math.max(1, of.getInteger(MediaFormat.KEY_CHANNEL_COUNT));
@@ -533,12 +541,13 @@ public final class AudioMediaHelper {
                         }
                         int frameBytes = bytesPerSample * ch;
                         int frames = dup.remaining() / frameBytes;
-                        int toRead = Math.min(frames, maxSamples - outLen);
-                        if (toRead > 0 && outLen + toRead > out.length) {
-                            int newCap = Math.min(maxSamples, Math.max(outLen + toRead, out.length * 2));
-                            out = Arrays.copyOf(out, Math.max(newCap, outLen + toRead));
+                        int maxEmit = (decim <= 1) ? frames : ((decimCount + frames) / decim);
+                        int toEmit = Math.min(maxEmit, maxSamples - outLen);
+                        if (toEmit > 0 && outLen + toEmit > out.length) {
+                            int newCap = Math.min(maxSamples, Math.max(outLen + toEmit, out.length * 2));
+                            out = Arrays.copyOf(out, Math.max(newCap, outLen + toEmit));
                         }
-                        for (int f = 0; f < toRead && outLen < maxSamples; ++f) {
+                        for (int f = 0; f < frames && outLen < maxSamples; ++f) {
                             if (dup.remaining() < frameBytes) break;
                             double acc = 0.0;
                             for (int c = 0; c < ch; ++c) {
@@ -558,7 +567,18 @@ public final class AudioMediaHelper {
                                     acc += dup.getShort() / 32768.0;
                                 }
                             }
-                            out[outLen++] = (float) (acc / ch);
+                            double mono = acc / ch;
+                            if (decim <= 1) {
+                                out[outLen++] = (float) mono;
+                            } else {
+                                decimAcc += mono;
+                                decimCount++;
+                                if (decimCount >= decim) {
+                                    out[outLen++] = (float) (decimAcc / decimCount);
+                                    decimAcc = 0.0;
+                                    decimCount = 0;
+                                }
+                            }
                         }
                     }
                     codec.releaseOutputBuffer(outIdx, false);
@@ -568,13 +588,13 @@ public final class AudioMediaHelper {
                 }
             }
 
-            if (outLen < sampleRate / 4) {
+            if (outLen < effSr / 4) {
                 throw new IOException(UiStrings.errDecodeShort(langCode != null ? langCode : "en"));
             }
             String fmtName = (extHint != null && !extHint.isEmpty()) ? extHint : codecName;
-            double durOut = (totalDurS > 0.0) ? totalDurS : ((double) outLen / (double) sampleRate);
+            double durOut = (totalDurS > 0.0) ? totalDurS : ((double) outLen / (double) effSr);
             return new DecodedPcm(
-                Arrays.copyOf(out, outLen), sampleRate, channels, bitRate, durOut, fmtName, codecName
+                Arrays.copyOf(out, outLen), effSr, channels, bitRate, durOut, fmtName, codecName
             );
         } finally {
             if (codec != null) {

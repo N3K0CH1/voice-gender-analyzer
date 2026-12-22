@@ -1,4 +1,4 @@
-.PHONY: default all linux windows android toolchain test run clean distclean
+.PHONY: default all linux windows android toolchain test test-core run clean distclean
 
 default: linux
 	@if command -v python3 >/dev/null 2>&1; then $(MAKE) windows; fi
@@ -27,6 +27,9 @@ run: linux
 
 test:
 	bash tests/run_qa_all.sh
+
+test-core:
+	bash tests/run_qa_all.sh --core-only
 
 clean:
 	rm -rf android/build build tests/build

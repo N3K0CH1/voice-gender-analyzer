@@ -311,7 +311,7 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
             __imp_KillTimer(hwnd, TIMER_ANIM);
             __imp_KillTimer(hwnd, TIMER_LIVE);
             stop_winmm_capture();
-            stop_win_audio_playback(INFINITE);
+            stop_win_audio_playback(3000U);
             join_finished_win_analyze_thread(INFINITE);
             destroy_fonts();
             vga_free_studio_icon_cache();

@@ -10,6 +10,7 @@ VoiceGenderAnalyzer-windows-x86_64.exe
 VoiceGenderAnalyzer-android-universal.apk
 *.keystore
 *.jks
+*.pass
 *.o
 *.so
 *.apk

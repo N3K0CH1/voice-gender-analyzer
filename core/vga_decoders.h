@@ -276,8 +276,8 @@ static int vga_try_decode_wav(
     int found_fmt = 0;
     uint16_t audio_fmt = 0, ch = 0, bits = 0, block_align = 0;
     uint32_t sr = 0, byte_rate = 0;
-    const uint8_t *data_ptr = NULL;
-    uint32_t data_len = 0;
+    struct { const uint8_t *ptr; uint32_t len; } data_spans[32];
+    int n_data_spans = 0;
 
     size_t pos = 12;
     while (pos + 8 <= len) {
@@ -306,9 +306,10 @@ static int vga_try_decode_wav(
                 }
             }
             found_fmt = 1;
-        } else if (memcmp(ch_hdr, "data", 4) == 0 && avail > 0 && !data_ptr) {
-            data_ptr = buf + pos;
-            data_len = avail;
+        } else if (memcmp(ch_hdr, "data", 4) == 0 && avail > 0 && n_data_spans < 32) {
+            data_spans[n_data_spans].ptr = buf + pos;
+            data_spans[n_data_spans].len = avail;
+            n_data_spans++;
         }
         size_t rem = len - pos;
         if ((uint64_t)ch_sz >= (uint64_t)rem) break;
@@ -318,7 +319,7 @@ static int vga_try_decode_wav(
     }
 
     int fmt_ok = (audio_fmt == 1 || audio_fmt == 3 || audio_fmt == 6 || audio_fmt == 7);
-    if (!found_fmt || !data_ptr || ch == 0 || ch > 32 || sr < 4000u || sr > 384000u || !fmt_ok) {
+    if (!found_fmt || n_data_spans == 0 || ch == 0 || ch > 32 || sr < 4000u || sr > 384000u || !fmt_ok) {
         return 0;
     }
     if ((bits % 8u) != 0) return 0;
@@ -335,7 +336,10 @@ static int vga_try_decode_wav(
     int frame_bytes = (block_align >= (uint16_t)min_frame_bytes) ? (int)block_align : min_frame_bytes;
     if (frame_bytes <= 0) return 0;
 
-    size_t total_frames = (size_t)data_len / (size_t)frame_bytes;
+    size_t total_frames = 0;
+    for (int s = 0; s < n_data_spans; ++s) {
+        total_frames += (size_t)data_spans[s].len / (size_t)frame_bytes;
+    }
     double total_dur = (double)total_frames / (double)sr;
     size_t max_frames = (size_t)(VGA_MAX_ANALYSIS_SECONDS * (double)sr);
     int n_frames = (total_frames > max_frames) ? (int)max_frames : (int)total_frames;
@@ -344,47 +348,51 @@ static int vga_try_decode_wav(
     float *mono = (float *)malloc((size_t)n_frames * sizeof(float));
     if (!mono) return 0;
 
-    for (int f = 0; f < n_frames; ++f) {
-        const uint8_t *fp = data_ptr + (size_t)f * (size_t)frame_bytes;
-        double acc = 0.0;
-        for (int c = 0; c < ch; ++c) {
-            const uint8_t *sp = fp + (size_t)c * (size_t)bps;
-            double v = 0.0;
-            if (audio_fmt == 1) {
-                if (bps == 1) {
-                    v = ((double)sp[0] - 128.0) / 128.0;
-                } else if (bps == 2) {
-                    int16_t s16 = (int16_t)vga_rd_u16le(sp);
-                    v = (double)s16 / 32768.0;
-                } else if (bps == 3) {
-                    v = (double)vga_rd_i24le(sp) / 8388608.0;
-                } else if (bps == 4) {
-                    int32_t s32 = (int32_t)vga_rd_u32le(sp);
-                    v = (double)s32 / 2147483648.0;
+    int out_f = 0;
+    for (int s = 0; s < n_data_spans && out_f < n_frames; ++s) {
+        size_t span_frames = (size_t)data_spans[s].len / (size_t)frame_bytes;
+        for (size_t sf = 0; sf < span_frames && out_f < n_frames; ++sf) {
+            const uint8_t *fp = data_spans[s].ptr + sf * (size_t)frame_bytes;
+            double acc = 0.0;
+            for (int c = 0; c < ch; ++c) {
+                const uint8_t *sp = fp + (size_t)c * (size_t)bps;
+                double v = 0.0;
+                if (audio_fmt == 1) {
+                    if (bps == 1) {
+                        v = ((double)sp[0] - 128.0) / 128.0;
+                    } else if (bps == 2) {
+                        int16_t s16 = (int16_t)vga_rd_u16le(sp);
+                        v = (double)s16 / 32768.0;
+                    } else if (bps == 3) {
+                        v = (double)vga_rd_i24le(sp) / 8388608.0;
+                    } else if (bps == 4) {
+                        int32_t s32 = (int32_t)vga_rd_u32le(sp);
+                        v = (double)s32 / 2147483648.0;
+                    }
+                } else if (audio_fmt == 3) { /* IEEE float */
+                    if (bps == 4) {
+                        uint32_t u32 = vga_rd_u32le(sp);
+                        float f32;
+                        memcpy(&f32, &u32, 4);
+                        v = (double)f32;
+                    } else if (bps == 8) {
+                        uint64_t u64 = vga_rd_u64le(sp);
+                        double f64;
+                        memcpy(&f64, &u64, 8);
+                        v = f64;
+                    }
+                } else if (audio_fmt == 6) {
+                    v = vga_decode_alaw_byte(sp[0]);
+                } else if (audio_fmt == 7) {
+                    v = vga_decode_ulaw_byte(sp[0]);
                 }
-            } else if (audio_fmt == 3) { /* IEEE float */
-                if (bps == 4) {
-                    uint32_t u32 = vga_rd_u32le(sp);
-                    float f32;
-                    memcpy(&f32, &u32, 4);
-                    v = (double)f32;
-                } else if (bps == 8) {
-                    uint64_t u64 = vga_rd_u64le(sp);
-                    double f64;
-                    memcpy(&f64, &u64, 8);
-                    v = f64;
-                }
-            } else if (audio_fmt == 6) {
-                v = vga_decode_alaw_byte(sp[0]);
-            } else if (audio_fmt == 7) {
-                v = vga_decode_ulaw_byte(sp[0]);
+                if (!isfinite(v) || fabs(v) < 1e-30) v = 0.0;
+                if (v > 1.0) v = 1.0;
+                if (v < -1.0) v = -1.0;
+                acc += v;
             }
-            if (!isfinite(v) || fabs(v) < 1e-30) v = 0.0;
-            if (v > 1.0) v = 1.0;
-            if (v < -1.0) v = -1.0;
-            acc += v;
+            mono[out_f++] = (float)(acc / (double)ch);
         }
-        mono[f] = (float)(acc / (double)ch);
     }
 
     uint64_t br64 = (byte_rate > 0) ? ((uint64_t)byte_rate * 8ULL) : ((uint64_t)sr * (uint64_t)ch * (uint64_t)bits);
@@ -945,6 +953,7 @@ static int vga_decode_memory_file(
     const uint8_t *buf, size_t len, const char *filename,
     VgaAudioData *out, char *err_buf, int err_cap
 ) {
+    if (out) memset(out, 0, sizeof(*out));
     float *mono = NULL;
     int n_mono = 0, sr = 0, ch = 0, bitrate = 0;
     double total_dur = 0.0;

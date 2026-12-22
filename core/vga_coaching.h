@@ -1507,10 +1507,71 @@ static void vga_sanitize_md_inline(const char *src, char *dst, size_t cap) {
     dst[o] = '\0';
 }
 
+static void vga_scrub_result_scalars(const VgaResult *src, VgaResult *dst) {
+    *dst = *src;
+    dst->total_duration_s = vga_json_fin(dst->total_duration_s);
+    dst->analyzed_duration_s = vga_json_fin(dst->analyzed_duration_s);
+    dst->orig_peak_dbfs = vga_json_fin(dst->orig_peak_dbfs);
+    dst->orig_rms_dbfs = vga_json_fin(dst->orig_rms_dbfs);
+    dst->clipped_pct = vga_json_fin(dst->clipped_pct);
+    dst->snr_db = vga_json_fin(dst->snr_db);
+    dst->gain_applied_db = vga_json_fin(dst->gain_applied_db);
+    dst->female_pct = vga_json_fin(dst->female_pct);
+    dst->male_pct = vga_json_fin(dst->male_pct);
+    dst->voiced_duration_s = vga_json_fin(dst->voiced_duration_s);
+    dst->vocal_fry_pct = vga_json_fin(dst->vocal_fry_pct);
+    dst->f0_median = vga_json_fin(dst->f0_median);
+    dst->f0_mean = vga_json_fin(dst->f0_mean);
+    dst->f0_std_hz = vga_json_fin(dst->f0_std_hz);
+    dst->f0_std_st = vga_json_fin(dst->f0_std_st);
+    dst->f0_p10 = vga_json_fin(dst->f0_p10);
+    dst->f0_p25 = vga_json_fin(dst->f0_p25);
+    dst->f0_p75 = vga_json_fin(dst->f0_p75);
+    dst->f0_p90 = vga_json_fin(dst->f0_p90);
+    dst->f0_min = vga_json_fin(dst->f0_min);
+    dst->f0_max = vga_json_fin(dst->f0_max);
+    dst->jitter_local_pct = vga_json_fin(dst->jitter_local_pct);
+    dst->shimmer_local_pct = vga_json_fin(dst->shimmer_local_pct);
+    if (!isfinite(dst->f1_median)) dst->f1_median = -1.0;
+    if (!isfinite(dst->f2_median)) dst->f2_median = -1.0;
+    if (!isfinite(dst->f3_median)) dst->f3_median = -1.0;
+    if (!isfinite(dst->f4_median)) dst->f4_median = -1.0;
+    if (!isfinite(dst->delta_f_hz)) dst->delta_f_hz = -1.0;
+    if (!isfinite(dst->vtl_cm)) dst->vtl_cm = -1.0;
+    if (!isfinite(dst->f1_open_median)) dst->f1_open_median = -1.0;
+    if (!isfinite(dst->f2_front_median)) dst->f2_front_median = -1.0;
+    if (!isfinite(dst->f2_p75)) dst->f2_p75 = -1.0;
+    if (!isfinite(dst->h1_h2_median_db) || !isfinite(dst->h1_h2_mean_db)) {
+        dst->has_h1_h2 = 0;
+        dst->h1_h2_median_db = 0.0;
+        dst->h1_h2_mean_db = 0.0;
+    }
+    if (!isfinite(dst->h1_a3_median_db)) {
+        dst->has_h1_a3 = 0;
+        dst->h1_a3_median_db = 0.0;
+    }
+    if (!isfinite(dst->hnr_median_db)) dst->hnr_median_db = -100.0;
+    if (!isfinite(dst->sibilant_cog_hz) || !isfinite(dst->sibilant_peak_hz)) {
+        dst->sibilant_cog_hz = -1.0;
+        dst->sibilant_peak_hz = -1.0;
+    }
+    for (int i = 0; i < 5; ++i) {
+        if (!isfinite(dst->scores.probs[i])) {
+            dst->scores.has_prob[i] = 0;
+            dst->scores.probs[i] = 0.5;
+        }
+        dst->scores.norm_weights[i] = vga_json_fin(dst->scores.norm_weights[i]);
+    }
+}
+
 static char *vga_format_markdown_dated(
-    const VgaResult *r, const char *lang, const char *expl_mode, double proc_ms, const char *date_str
+    const VgaResult *r_in, const char *lang, const char *expl_mode, double proc_ms, const char *date_str
 ) {
+    if (!r_in) return NULL;
+    VgaResult *r = (VgaResult *)malloc(sizeof(VgaResult));
     if (!r) return NULL;
+    vga_scrub_result_scalars(r_in, r);
+    proc_ms = vga_json_fin(proc_ms);
     VgaStrBuf sb;
     vga_sb_init(&sb, 8192);
     int li = vga_lang_idx(lang);
@@ -1584,15 +1645,20 @@ static char *vga_format_markdown_dated(
                   vga_ui(li, U_AX_VOWEL), r->clean_vowel_frames,
                   s_f1, s_f2, s_f3, s_f4, s_vtl, s_hh, s_hnr, vga_ui(li, U_AX_SIB), s_sib);
 
+    free(r);
     return vga_sb_finish(&sb);
 }
 
 static char *vga_format_markdown_ex(
-    const VgaResult *r, const char *lang, const char *expl_mode,
+    const VgaResult *r_in, const char *lang, const char *expl_mode,
     const char *identity, double proc_ms, const char *date_str
 ) {
+    if (!r_in) return NULL;
+    VgaResult *r = (VgaResult *)malloc(sizeof(VgaResult));
+    if (!r) return NULL;
+    vga_scrub_result_scalars(r_in, r);
     char *base = vga_format_markdown_dated(r, lang, expl_mode, proc_ms, date_str);
-    if (!base) return NULL;
+    if (!base) { free(r); return NULL; }
     int li = vga_lang_idx(lang);
     VgaStrBuf sb;
     vga_sb_init(&sb, strlen(base) + 4096U);
@@ -1629,6 +1695,7 @@ static char *vga_format_markdown_ex(
         }
         free(items);
     }
+    free(r);
     vga_sb_printf(&sb, "\n---\n*%s*\n", vga_ui(li, U_RPT_FOOTER));
     return vga_sb_finish(&sb);
 }

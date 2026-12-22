@@ -4,6 +4,7 @@
 #include "linux_wayland.h"
 
 int main(int argc, char **argv) {
+    signal(SIGPIPE, SIG_IGN);
     VgaCliArgs args;
     vga_parse_cli_args(argc, argv, &args);
     if (args.invalid_err) return 1;
@@ -52,6 +53,7 @@ int main(int argc, char **argv) {
     vga_free_studio_icon_cache();
     free(g_px);
     free(g_clip_text);
+    free(g_fdlg.entries);
     free(g_fdlg.pending_export);
     free(g_live_pcm);
     vga_free_audio_data(&g_cached_audio);

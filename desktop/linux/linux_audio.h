@@ -502,6 +502,8 @@ static void *live_capture_worker(void *arg) {
                     } else if (r > 0) {
                         for (long i = 0; i < r; ++i) cs->fbuf[i] = (float)cs->ibuf[i] * (1.0f / 32768.0f);
                         vga_live_append_samples(cs->fbuf, (int)r);
+                    } else {
+                        usleep(2000);
                     }
                 }
             } else {

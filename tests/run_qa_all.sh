@@ -4,6 +4,14 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+CORE_ONLY=0
+for arg in "$@"; do
+    case "$arg" in
+        --core-only) CORE_ONLY=1 ;;
+        *) echo "Unknown option: $arg" >&2; exit 1 ;;
+    esac
+done
+
 TMP_QA="/tmp/vga_qa_suite_$$"
 mkdir -p "$TMP_QA" "$ROOT_DIR/tests/build"
 cleanup() {
@@ -12,18 +20,28 @@ cleanup() {
 trap cleanup EXIT
 
 echo "==================================================================="
-echo " [Phase 1/4] Unified C Core Sanitizer & Page-Guarded Fuzz Suite"
+echo " [Phase 1/4] Unified C Core + Desktop UI Sanitizer & Fuzz Suite"
 echo "==================================================================="
 SAN_FLAGS=""
+HAS_ASAN=0
 if echo "int main(void){return 0;}" | gcc -x c - -fsanitize=address,undefined -o "$TMP_QA/probe_san" >/dev/null 2>&1; then
     SAN_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"
+    HAS_ASAN=1
 elif echo "int main(void){return 0;}" | gcc -x c - -fsanitize=undefined -o "$TMP_QA/probe_san" >/dev/null 2>&1; then
     SAN_FLAGS="-fsanitize=undefined -fno-sanitize-recover=all"
 elif echo "int main(void){return 0;}" | gcc -x c - -fsanitize=undefined -fsanitize-trap=all -o "$TMP_QA/probe_san" >/dev/null 2>&1; then
     SAN_FLAGS="-fsanitize=undefined -fsanitize-trap=all"
 fi
 rm -f "$TMP_QA/probe_san"
-echo "Compiling tests/test_core_suite.c with: $SAN_FLAGS"
+if [ "$HAS_ASAN" -ne 1 ]; then
+    echo "WARNING: ASan/LSan (-fsanitize=address,undefined) unavailable on this host!" >&2
+    echo "WARNING: Falling back to '$SAN_FLAGS' — heap/leak sanitization is NOT active (install libasan)." >&2
+    if [ "${VGA_CI:-0}" = "1" ]; then
+        echo "FAIL: VGA_CI=1 requires ASan + UBSan (-fsanitize=address,undefined)!" >&2
+        exit 1
+    fi
+fi
+echo "Compiling tests/test_core_suite.c with: ${SAN_FLAGS:-<none>}"
 gcc -O1 -g -std=gnu11 -Wall -Wextra $SAN_FLAGS \
     -I"$ROOT_DIR/core" -I"$ROOT_DIR/core/third_party" \
     "$ROOT_DIR/tests/test_core_suite.c" \
@@ -31,6 +49,23 @@ gcc -O1 -g -std=gnu11 -Wall -Wextra $SAN_FLAGS \
 
 ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
     "$ROOT_DIR/tests/build/test_core_suite"
+
+echo "Compiling tests/test_ui_harness.c with: ${SAN_FLAGS:-<none>}"
+gcc -O1 -g -std=gnu11 -Wall -Wextra $SAN_FLAGS \
+    -I"$ROOT_DIR/core" -I"$ROOT_DIR/core/third_party" -I"$ROOT_DIR/desktop/ui" \
+    "$ROOT_DIR/tests/test_ui_harness.c" \
+    -o "$ROOT_DIR/tests/build/test_ui_harness" -lm
+
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+    "$ROOT_DIR/tests/build/test_ui_harness"
+
+if [ "$CORE_ONLY" -eq 1 ]; then
+    echo ""
+    echo "==================================================================="
+    echo " CORE + DESKTOP UI SANITIZER SUITE PASSED (--core-only, v1.5.3)"
+    echo "==================================================================="
+    exit 0
+fi
 
 echo ""
 echo "==================================================================="
@@ -53,9 +88,9 @@ fi
 
 VER_OUT="$("$LINUX_BIN" --version)"
 echo "Version output: $VER_OUT"
-echo "$VER_OUT" | grep -q "v1.5.2"
+echo "$VER_OUT" | grep -q "v1.5.3"
 
-"$LINUX_BIN" --help | grep -q "v1.5.2"
+"$LINUX_BIN" --help | grep -q "v1.5.3"
 if "$LINUX_BIN" --cli /dev/null --identity invalid_goal >/dev/null 2>&1; then
     echo "FAIL: Invalid --identity should fail with exit code 1" >&2
     exit 1
@@ -157,7 +192,7 @@ PYEOF
 
 for L in en de zh ko tr uk sv id; do
     MD_OUT="$("$LINUX_BIN" --cli "$TMP_QA/female_220hz.wav" --lang "$L" --expl combined --identity female)"
-    echo "$MD_OUT" | grep -q "v1.5.2"
+    echo "$MD_OUT" | grep -q "v1.5.3"
 done
 
 JSON_F="$("$LINUX_BIN" --json "$TMP_QA/female_220hz.wav" --arrays --lang de --expl combined --identity female)"
@@ -225,12 +260,12 @@ acc = ((acc & 0xFFFF) + (acc >> 16)) & 0xFFFF
 calc_csum = acc + len(data)
 assert stored_csum == calc_csum, f"PE CheckSum mismatch: stored={hex(stored_csum)} vs calc={hex(calc_csum)}"
 
-# Verify VS_FIXEDFILEINFO signature 0xFEEF04BD and version 1.5.2.0 (0x00010005, 0x00020000)
+# Verify VS_FIXEDFILEINFO signature 0xFEEF04BD and version 1.5.3.0 (0x00010005, 0x00030000)
 vs_idx = data.find(struct.pack("<I", 0xFEEF04BD))
 assert vs_idx > 0, "Missing VS_FIXEDFILEINFO"
 file_ver_ms, file_ver_ls = struct.unpack_from("<II", data, vs_idx + 8)
-assert file_ver_ms == 0x00010005 and file_ver_ls == 0x00020000, f"Unexpected PE file version: {hex(file_ver_ms)} {hex(file_ver_ls)}"
-assert "1.5.2.0".encode("utf-16le") in data, "Missing UTF-16LE 1.5.2.0 version string"
+assert file_ver_ms == 0x00010005 and file_ver_ls == 0x00030000, f"Unexpected PE file version: {hex(file_ver_ms)} {hex(file_ver_ls)}"
+assert "1.5.3.0".encode("utf-16le") in data, "Missing UTF-16LE 1.5.3.0 version string"
 
 # Disassembly audit: 0 chkstk calls, hardware SSE2 sqrtsd & andpd present
 dis = subprocess.check_output(["objdump", "-d", path], text=True, errors="replace")
@@ -238,7 +273,7 @@ assert "chkstk" not in dis.lower(), "FAIL: Found chkstk stack probe in freestand
 sqrtsd_n = dis.count("sqrtsd")
 andpd_n  = dis.count("andpd")
 assert sqrtsd_n >= 10 and andpd_n >= 50, f"Expected inline SSE2 sqrtsd/andpd, got sqrtsd={sqrtsd_n}, andpd={andpd_n}"
-print(f"Windows PE32+ verified: 1.5.2.0, CheckSum={hex(stored_csum)}, 0 chkstk, sqrtsd={sqrtsd_n}, andpd={andpd_n}")
+print(f"Windows PE32+ verified: 1.5.3.0, CheckSum={hex(stored_csum)}, 0 chkstk, sqrtsd={sqrtsd_n}, andpd={andpd_n}")
 PYEOF
 
 echo ""
@@ -247,7 +282,12 @@ echo " [Phase 4/4] Android Universal APK Signature, Version & 16KB Audit"
 echo "==================================================================="
 APK_PATH="$ROOT_DIR/VoiceGenderAnalyzer-android-universal.apk"
 if [ ! -f "$APK_PATH" ]; then
-    make android
+    if [ -z "${VGA_ANDROID_KEY_PASS:-}" ] && [ -z "${VGA_ANDROID_KEY_PASS_FILE:-}" ] && [ ! -r "$HOME/.config/vga-release-signing.pass" ]; then
+        EPHEM_PASS="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+        VGA_ANDROID_KEYSTORE="$TMP_QA/dev_ephemeral.keystore" VGA_ANDROID_KEY_PASS="$EPHEM_PASS" make android
+    else
+        make android
+    fi
 fi
 TOOLCHAIN_ROOT="${VGA_ANDROID_TOOLCHAIN:-$HOME/.local/vga-android-toolchain}"
 BT_DIR="$TOOLCHAIN_ROOT/sdk/build-tools/35.0.0"
@@ -255,8 +295,8 @@ if [ -x "$BT_DIR/apksigner" ] && [ -x "$BT_DIR/aapt2" ]; then
     JAVA_HOME="$TOOLCHAIN_ROOT/jdk-17" "$BT_DIR/apksigner" verify "$APK_PATH"
     BADGING="$("$BT_DIR/aapt2" dump badging "$APK_PATH")"
     echo "$BADGING" | awk 'NR<=2'
-    echo "$BADGING" | grep -q "versionCode='152'"
-    echo "$BADGING" | grep -q "versionName='1.5.2'"
+    echo "$BADGING" | grep -q "versionCode='153'"
+    echo "$BADGING" | grep -q "versionName='1.5.3'"
 fi
 
 python3 - "$APK_PATH" "$ROOT_DIR" <<'PYEOF'
@@ -298,7 +338,7 @@ assert len(ext_pairs) >= 80, f"Expected >=80 UiStrings getters, found {len(ext_p
 for idx_s, c_name in ext_pairs:
     assert c_name in c_ext and c_ext[c_name] == int(idx_s), f"UiStrings {c_name}={idx_s} != C {c_ext.get(c_name)}"
 
-# 2. Verify APK 3-ABI uncompressed 16 KB page alignment & v1.5.2 string
+# 2. Verify APK 3-ABI uncompressed 16 KB page alignment & v1.5.3 string
 expected_abis = {"lib/arm64-v8a/libvga_native.so", "lib/armeabi-v7a/libvga_native.so", "lib/x86_64/libvga_native.so"}
 with zipfile.ZipFile(apk, "r") as zf:
     names = set(zf.namelist())
@@ -312,11 +352,11 @@ with zipfile.ZipFile(apk, "r") as zf:
         data_off = lh_off + 30 + fn_len + ex_len
         assert data_off % 16384 == 0, f"{abi} data offset {data_off} is not 16 KB aligned!"
         so_bytes = zf.read(abi)
-        assert b"v1.5.2" in so_bytes, f"{abi} missing v1.5.2 version string"
-print(f"Android Universal APK verified: versionCode=152, versionName=1.5.2, C<->Java i18n parity OK, 3 ABIs uncompressed & 16 KB aligned!")
+        assert b"v1.5.3" in so_bytes, f"{abi} missing v1.5.3 version string"
+print(f"Android Universal APK verified: versionCode=153, versionName=1.5.3, C<->Java i18n parity OK, 3 ABIs uncompressed & 16 KB aligned!")
 PYEOF
 
 echo ""
 echo "==================================================================="
-echo " ALL 4 UNIFIED QA PHASES PASSED SUCCESSFULLY (v1.5.2)"
+echo " ALL 4 UNIFIED QA PHASES PASSED SUCCESSFULLY (v1.5.3)"
 echo "==================================================================="

@@ -28,6 +28,7 @@ public final class AudioEngine {
         }
 
         private final AtomicBoolean active = new AtomicBoolean(false);
+        private final AtomicInteger sessionGen = new AtomicInteger(0);
         private volatile Thread thread;
         private Thread evalThread;
         private short[] pcmBuf = new short[0];
@@ -128,6 +129,7 @@ public final class AudioEngine {
             final NoiseSuppressor sessionNs = localNs;
             final AcousticEchoCanceler sessionAec = localAec;
             final AtomicBoolean sessionActive = new AtomicBoolean(true);
+            final int myGen = sessionGen.incrementAndGet();
             final int sr = chosenSr;
             final int readChunk = Math.max(1024, sr / 20); // ~50ms low-latency capture chunks
             this.sampleRate = sr;
@@ -152,12 +154,15 @@ public final class AudioEngine {
                         rec.startRecording();
                         if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                             sessionActive.set(false);
-                            active.set(false);
-                            if (cb != null) cb.onError(UiStrings.errMicStart(safeLang));
+                            if (sessionGen.get() == myGen) {
+                                active.set(false);
+                                if (cb != null) cb.onError(UiStrings.errMicStart(safeLang));
+                            }
                             return;
                         }
-                        while (active.get() && sessionActive.get()) {
+                        while (active.get() && sessionActive.get() && sessionGen.get() == myGen) {
                             int n = rec.read(chunk, 0, chunk.length);
+                            if (sessionGen.get() != myGen) break;
                             if (n > 0) {
                                 double sumSq = 0.0;
                                 float pk = 0f;
@@ -167,30 +172,35 @@ public final class AudioEngine {
                                     if (av > pk) pk = av;
                                     sumSq += (double) fv * (double) fv;
                                 }
-                                fastRms = (float) Math.sqrt(sumSq / n);
-                                fastPeak = pk;
-                                int curLen;
+                                int curLen = 0;
+                                boolean stillMine;
                                 synchronized (LiveRecorder.this) {
-                                    if (pcmLen + n > pcmBuf.length && pcmBuf.length < maxCap) {
-                                        int nextCap = Math.min(maxCap, Math.max(pcmBuf.length * 2, pcmLen + n));
-                                        pcmBuf = Arrays.copyOf(pcmBuf, nextCap);
+                                    stillMine = (sessionGen.get() == myGen && active.get() && sessionActive.get());
+                                    if (stillMine) {
+                                        fastRms = (float) Math.sqrt(sumSq / n);
+                                        fastPeak = pk;
+                                        if (pcmLen + n > pcmBuf.length && pcmBuf.length < maxCap) {
+                                            int nextCap = Math.min(maxCap, Math.max(pcmBuf.length * 2, pcmLen + n));
+                                            pcmBuf = Arrays.copyOf(pcmBuf, nextCap);
+                                        }
+                                        int canCopy = Math.min(n, pcmBuf.length - pcmLen);
+                                        if (canCopy > 0) {
+                                            System.arraycopy(chunk, 0, pcmBuf, pcmLen, canCopy);
+                                            pcmLen += canCopy;
+                                        }
+                                        curLen = pcmLen;
                                     }
-                                    int canCopy = Math.min(n, pcmBuf.length - pcmLen);
-                                    if (canCopy > 0) {
-                                        System.arraycopy(chunk, 0, pcmBuf, pcmLen, canCopy);
-                                        pcmLen += canCopy;
-                                    }
-                                    curLen = pcmLen;
                                 }
+                                if (!stillMine) break;
                                 if (curLen >= maxCap || (autoStopSec > 0 && curLen >= sr * autoStopSec)) {
                                     sessionActive.set(false);
-                                    if (active.compareAndSet(true, false)) {
+                                    if (sessionGen.get() == myGen && active.compareAndSet(true, false)) {
                                         if (cb != null) cb.onAutoStopTriggered();
                                     }
                                     break;
                                 }
                             } else if (n < 0) {
-                                if (active.compareAndSet(true, false) && cb != null) {
+                                if (sessionGen.get() == myGen && active.compareAndSet(true, false) && cb != null) {
                                     cb.onError(String.format(Locale.US, UiStrings.errMicReadFmt(safeLang), n));
                                 }
                                 break;
@@ -198,14 +208,16 @@ public final class AudioEngine {
                         }
                     } catch (Throwable t) {
                         sessionActive.set(false);
-                        if (active.compareAndSet(true, false) && cb != null) {
+                        if (sessionGen.get() == myGen && active.compareAndSet(true, false) && cb != null) {
                             cb.onError("Live recording error: " + t.getMessage());
                         }
                     } finally {
                         sessionActive.set(false);
-                        active.set(false);
-                        fastRms = 0f;
-                        fastPeak = 0f;
+                        if (sessionGen.get() == myGen) {
+                            active.set(false);
+                            fastRms = 0f;
+                            fastPeak = 0f;
+                        }
                         try { rec.stop(); } catch (Exception ignored) {}
                         if (sessionNs != null) {
                             try { sessionNs.release(); } catch (Throwable ignored) {}
@@ -245,7 +257,7 @@ public final class AudioEngine {
                     double lastVoicedMedF0 = -1.0;
                     double lastVoicedVtlCm = -1.0;
 
-                    while (active.get()) {
+                    while (active.get() && sessionActive.get() && sessionGen.get() == myGen) {
                         long tStartMs = System.currentTimeMillis();
                         int curLen = 0;
                         int tailStart = 0;
@@ -253,6 +265,7 @@ public final class AudioEngine {
                         short[] deltaSlice = null;
 
                         synchronized (LiveRecorder.this) {
+                            if (sessionGen.get() != myGen) break;
                             curLen = pcmLen;
                             if (curLen >= sr / 8 && curLen > lastSeenLen) {
                                 lastSeenLen = curLen;
@@ -273,7 +286,7 @@ public final class AudioEngine {
                             }
                         }
 
-                        if (copyForEval != null && active.get()) {
+                        if (copyForEval != null && active.get() && sessionGen.get() == myGen) {
                             double[] snap = NativeBridge.nativeEvalLiveBuffer(
                                 copyForEval, copyForEval.length, sr, noiseGateMult
                             );
@@ -321,7 +334,7 @@ public final class AudioEngine {
                                 pitchHist[239] = (f0 > 0.0) ? f0 : Double.NaN;
                                 probHist[239] = pf;
                             }
-                            if (active.get() && sessionActive.get() && cb != null && snap != null) {
+                            if (active.get() && sessionActive.get() && sessionGen.get() == myGen && cb != null && snap != null) {
                                 cb.onSnapshot(
                                     snap,
                                     Arrays.copyOf(pitchHist, histLen), histLen,
@@ -332,7 +345,7 @@ public final class AudioEngine {
 
                         long elapsedMs = System.currentTimeMillis() - tStartMs;
                         long sleepMs = Math.max(25L, 140L - elapsedMs);
-                        if (!active.get() || !sessionActive.get()) break;
+                        if (!active.get() || !sessionActive.get() || sessionGen.get() != myGen) break;
                         try {
                             Thread.sleep(sleepMs);
                         } catch (InterruptedException ie) {
@@ -368,6 +381,7 @@ public final class AudioEngine {
         }
 
         public void stopAndDiscard() {
+            sessionGen.incrementAndGet();
             active.set(false);
             joinThreads();
             synchronized (this) {
@@ -377,6 +391,7 @@ public final class AudioEngine {
         }
 
         public AudioMediaHelper.DecodedPcm stopAndExtract() {
+            sessionGen.incrementAndGet();
             active.set(false);
             joinThreads();
             synchronized (this) {

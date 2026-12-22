@@ -122,7 +122,7 @@ static void draw_pitch_timeline(VgaCtx hdc, int x, int y, int w, int h, const Vg
         double la = (pass == 0) ? 0.20 : 0.98;
         for (int i = 0; i < r->n_pitch_curve; ++i) {
             double f0 = r->pitch_curve[i].f0, t = r->pitch_curve[i].t;
-            if (f0 < f_lo || f0 > f_hi) { pv = 0; continue; }
+            if (!(f0 >= f_lo && f0 <= f_hi) || !isfinite(t)) { pv = 0; continue; }
             double px = (double)px0 + (double)pw * (t / t_max);
             double py = (double)py0 + (double)ph * (1.0 - (f0 - f_lo) / (f_hi - f_lo));
             uint32_t col = (f0 >= VGA_PITCH_BAND_FEMALE_LO) ? pal->female : ((f0 <= VGA_PITCH_BAND_MALE_HI) ? pal->male : pal->overlap);

@@ -45,6 +45,7 @@ static void copy_report_to_clipboard(void) {
         if (pipe(pfd) != 0) break;
         pid_t pid = fork();
         if (pid == 0) {
+            signal(SIGPIPE, SIG_DFL);
             close(pfd[1]);
             pid_t gpid = fork();
             if (gpid != 0) _exit(0);
@@ -57,7 +58,6 @@ static void copy_report_to_clipboard(void) {
         }
         close(pfd[0]);
         if (pid > 0) {
-            void (*old_sigpipe)(int) = signal(SIGPIPE, SIG_IGN);
             size_t len = strlen(md), off = 0;
             while (off < len) {
                 ssize_t w = write(pfd[1], md + off, len - off);
@@ -67,7 +67,6 @@ static void copy_report_to_clipboard(void) {
             }
             close(pfd[1]);
             while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
-            signal(SIGPIPE, old_sigpipe);
         } else {
             close(pfd[1]);
         }
@@ -186,6 +185,7 @@ static void toast_export_result(int save_fmt, int ok) {
 }
 
 static void open_builtin_fdlg(int save_mode, int save_fmt, void *export_buf, size_t export_len, const char *def_name) {
+    free(g_fdlg.entries);
     free(g_fdlg.pending_export);
     memset(&g_fdlg, 0, sizeof(g_fdlg));
     g_fdlg.save_mode = save_mode;
@@ -721,13 +721,15 @@ static void vga_plat_update_def_dev_labels(const char *def_lbl) {
 static void save_linux_settings(void) {
     char p[512], buf[320];
     get_settings_path(p, sizeof(p));
+    if (!p[0]) return;
     int n = vga_serialize_desktop_prefs(buf, sizeof(buf));
-    if (n > 0) linux_write_file_bytes(p, buf, (size_t)n);
+    if (n > 0) linux_write_file_bytes_nofollow(p, buf, (size_t)n);
 }
 
 static void load_linux_settings(void) {
     char p[512];
     get_settings_path(p, sizeof(p));
+    if (!p[0]) return;
     size_t sz = 0;
     uint8_t *raw = linux_read_file_alloc(p, &sz);
     if (!raw) return;

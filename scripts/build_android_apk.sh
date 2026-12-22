@@ -125,10 +125,20 @@ else
     "$ZIPALIGN" -f -p 4 "$BUILD_DIR/unaligned.apk" "$BUILD_DIR/aligned.apk"
 fi
 
-# 6. Sign APK with persistent keystore
+# 6. Sign APK with persistent keystore (password from env or chmod-600 file; never committed)
 KEYSTORE="${VGA_ANDROID_KEYSTORE:-$AND_DIR/vga_release.keystore}"
-KEY_ALIAS="vga_release"
-KEY_PASS="vga_n3k0ch1_2026"
+KEY_ALIAS="${VGA_ANDROID_KEY_ALIAS:-vga_release}"
+KEY_PASS="${VGA_ANDROID_KEY_PASS:-}"
+if [ -z "$KEY_PASS" ]; then
+    PASS_FILE="${VGA_ANDROID_KEY_PASS_FILE:-$HOME/.config/vga-release-signing.pass}"
+    if [ -r "$PASS_FILE" ]; then
+        KEY_PASS="$(tr -d '\r\n' < "$PASS_FILE")"
+    fi
+fi
+if [ -z "$KEY_PASS" ]; then
+    echo "ERROR: Signing password not configured. Set VGA_ANDROID_KEY_PASS or VGA_ANDROID_KEY_PASS_FILE." >&2
+    exit 1
+fi
 if [ ! -f "$KEYSTORE" ]; then
     echo "=== Creating release signing keystore ==="
     mkdir -p "$(dirname "$KEYSTORE")"

@@ -313,7 +313,7 @@ def _read_pe_version_tuple() -> tuple:
         m = re.search(r'#define\s+VGA_APP_VERSION\s+"v?(\d+)\.(\d+)\.(\d+)"', i18n_h.read_text(encoding="utf-8"))
         if m:
             return (int(m.group(1)), int(m.group(2)), int(m.group(3)), 0)
-    return (1, 5, 1, 0)
+    raise RuntimeError(f"Could not parse VGA_APP_VERSION from {i18n_h}")
 
 
 def build_version_info_blob() -> bytes:
