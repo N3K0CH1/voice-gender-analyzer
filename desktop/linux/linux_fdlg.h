@@ -21,12 +21,10 @@ static void copy_report_to_clipboard(void) {
 
     free(g_clip_text);
     g_clip_text = md;
-    g_clip_owner_pending = 1;
-    g_copied_until_ms = linux_now_ms() + 1600.0;
 
     /* Prefer wl-copy on Wayland sessions, xclip/xsel on X11, using double-fork to avoid zombies */
     const char *wl_disp = getenv("WAYLAND_DISPLAY");
-    int is_wl = (wl_disp && wl_disp[0] != '\0');
+    int is_wl = g_using_wayland || (wl_disp && wl_disp[0] != '\0');
     static const char *const wl_tools[3][4] = {
         {"wl-copy", "wl-copy", NULL, NULL},
         {"xclip",   "xclip",   "-selection", "clipboard"},
@@ -39,6 +37,7 @@ static void copy_report_to_clipboard(void) {
     };
     const char *const (*tools)[4] = is_wl ? wl_tools : x11_tools;
     char tool_path[512];
+    int tool_ok = 0;
     for (int t = 0; t < 3; ++t) {
         if (!find_in_path(tools[t][0], tool_path, sizeof(tool_path))) continue;
         int pfd[2];
@@ -67,16 +66,29 @@ static void copy_report_to_clipboard(void) {
             }
             close(pfd[1]);
             while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+            if (off == len) tool_ok = 1;
         } else {
             close(pfd[1]);
         }
-        break;
+        if (tool_ok) break;
+    }
+    if (tool_ok) {
+        g_clip_owner_pending = 0;
+        g_copied_until_ms = linux_now_ms() + 1600.0;
+    } else if (!g_using_wayland) {
+        /* Fallback to in-process X11 CLIPBOARD ownership when xclip/xsel is absent */
+        g_clip_owner_pending = 1;
+        g_copied_until_ms = linux_now_ms() + 1600.0;
+    } else {
+        g_clip_owner_pending = 0;
+        g_copied_until_ms = 0.0;
+        vga_set_toast("Install wl-copy or xclip to copy on Wayland.", 1, 3200.0);
     }
     request_redraw();
 }
 
 typedef struct {
-    char name[224];
+    char name[256];
     int is_dir;
 } FdlgEntry;
 
@@ -85,7 +97,7 @@ typedef struct {
     int save_fmt; /* 0 = md, 1 = json, 2 = wav, 3 = png */
     int audio_filter;
     char dir[512];
-    char sel_name[224];
+    char sel_name[256];
     char title[96];
     FdlgEntry *entries;
     int cap_entries;
@@ -103,9 +115,9 @@ typedef struct {
 static FdlgState g_fdlg;
 
 static int is_audio_filename(const char *n) {
-    static const char *const exts[] = {".wav", ".mp3", ".flac", ".ogg", ".oga", ".m4a", ".aac", ".opus", ".webm", ".mp4"};
+    static const char *const exts[] = {".wav", ".mp3", ".flac", ".ogg", ".oga", ".m4a", ".aac", ".opus", ".webm", ".mp4", ".mkv"};
     size_t nl = strlen(n);
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < 11; ++i) {
         size_t el = strlen(exts[i]);
         if (nl > el) {
             const char *s = n + nl - el;
@@ -130,12 +142,14 @@ static void fdlg_scan_dir(void) {
     g_fdlg.n_entries = 0;
     g_fdlg.scroll_row = 0;
     g_fdlg.sel_idx = -1;
+    g_fdlg.last_click_idx = -1;
+    g_fdlg.last_click_ms = 0.0;
     DIR *d = opendir(g_fdlg.dir);
     if (!d) return;
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
         if (de->d_name[0] == '.') continue;
-        char full[768];
+        char full[1024];
         if (strcmp(g_fdlg.dir, "/") == 0) snprintf(full, sizeof(full), "/%s", de->d_name);
         else snprintf(full, sizeof(full), "%s/%s", g_fdlg.dir, de->d_name);
 
@@ -275,7 +289,7 @@ static void paint_fdlg_modal(VgaCtx hdc, int W, int H, const ThemePal *pal) {
         if (is_sel || is_hov) {
             gdi_round_rect(hdc, lx + 6, ry, lw - 38, row_h - 2, 6, is_sel ? pal->primary_bg : pal->sec_hov, 0, 0);
         }
-        char row_lbl[256];
+        char row_lbl[272];
         snprintf(row_lbl, sizeof(row_lbl), g_fdlg.entries[idx].is_dir ? "[DIR]  %s" : "       %s", g_fdlg.entries[idx].name);
         uint32_t fg = is_sel ? rgb(255, 255, 255) : (g_fdlg.entries[idx].is_dir ? pal->male : pal->text);
         gdi_draw_rect_w(hdc, lx + 14, ry, lw - 54, row_h - 2, row_lbl, g_fnt_body, fg, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
@@ -327,8 +341,10 @@ static int run_native_picker_cmd(char *const argv[], char *out_path, size_t cap)
     int st = 1;
     while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
     if (!WIFEXITED(st)) return -1;
-    if (WEXITSTATUS(st) == 127) return -1;
-    return (WEXITSTATUS(st) == 0 && out_path[0]) ? 1 : 0; /* 1=selected, 0=cancelled */
+    int code = WEXITSTATUS(st);
+    if (code == 0 && out_path[0]) return 1; /* selected */
+    if (code == 1) return 0;                /* explicit user cancel */
+    return -1;                              /* missing binary / display or tool error -> fallback */
 }
 
 static int try_system_file_dialog(int save_mode, int save_fmt, const char *def_name, char *out_path, size_t cap) {
@@ -389,6 +405,10 @@ static int try_system_file_dialog(int save_mode, int save_fmt, const char *def_n
                 }
                 if (!has_ext && pl + el + 1 < cap) {
                     memcpy(out_path + pl, ext, el + 1);
+                    if (access(out_path, F_OK) == 0) {
+                        /* Appending extension hit an existing file not confirmed by zenity/kdialog -> use built-in overwrite guard */
+                        return -1;
+                    }
                 }
             }
             return rc;

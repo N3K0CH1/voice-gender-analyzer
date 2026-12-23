@@ -22,6 +22,10 @@ static void draw_tooltip_card(VgaCtx hdc, int ax, int ay, int cx0, int cy0, int 
     if (l2 && l2[0]) gdi_draw_rect_w(hdc, bx + 10, by + 23, bw - 20, 16, l2, g_fnt_small, pal->muted, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
 
+static inline int vga_mouse_in_clip(void) {
+    return !g_hit_clip_on || (g_mouse_y >= g_hit_clip_y0 && g_mouse_y < g_hit_clip_y1);
+}
+
 static void draw_pitch_timeline(VgaCtx hdc, int x, int y, int w, int h, const VgaResult *r, const ThemePal *pal, int li) {
     int dark_pt = (strcmp(g_theme, "dark") == 0);
     gdi_elevated_card(hdc, x, y, w, h, 12, pal->chart_bg, pal->card_border, 1);
@@ -113,7 +117,7 @@ static void draw_pitch_timeline(VgaCtx hdc, int x, int y, int w, int h, const Vg
     }
 
     /* Dual-pass Glowing Anti-Aliased Pitch Contour (soft halo + crisp core) */
-    int hv_in = !g_painting_export && !vga_modal_active() &&
+    int hv_in = !g_painting_export && !vga_modal_active() && vga_mouse_in_clip() &&
                 (g_mouse_x >= px0 && g_mouse_x <= px0 + pw && g_mouse_y >= py0 && g_mouse_y <= py0 + ph);
     for (int pass = 0; pass < 2; ++pass) {
         int pv = 0;
@@ -282,7 +286,7 @@ static void draw_pitch_histogram(VgaCtx hdc, int x, int y, int w, int h, const V
     }
 
     int hv_bin = -1;
-    int hv_in = !g_painting_export && !vga_modal_active() && (g_mouse_x >= px0 && g_mouse_x <= px0 + pw && g_mouse_y >= py0 && g_mouse_y <= py0 + ph);
+    int hv_in = !g_painting_export && !vga_modal_active() && vga_mouse_in_clip() && (g_mouse_x >= px0 && g_mouse_x <= px0 + pw && g_mouse_y >= py0 && g_mouse_y <= py0 + ph);
     if (hv_in) {
         double f_hv = f_min + ((double)(g_mouse_x - px0) / (double)pw) * (f_max - f_min);
         hv_bin = (int)((f_hv - f_min) / bw_hz);
@@ -399,7 +403,7 @@ static void draw_vowel_space(VgaCtx hdc, int x, int y, int w, int h, const VgaRe
             gdi_line_aa(txp[e], typ[e], txp[ne], typ[ne], col, 1.8, 0.92);
         }
     }
-    int hv_in = !g_painting_export && !vga_modal_active() && (g_mouse_x >= px0 && g_mouse_x <= px0 + pw && g_mouse_y >= py0 && g_mouse_y <= py0 + ph);
+    int hv_in = !g_painting_export && !vga_modal_active() && vga_mouse_in_clip() && (g_mouse_x >= px0 && g_mouse_x <= px0 + pw && g_mouse_y >= py0 && g_mouse_y <= py0 + ph);
     int best_i = -1, best_d = 999999;
     for (int i = 0; i < r->n_vowel_points; ++i) {
         int vx = V_X(r->vowel_points[i].f2), vy = V_Y(r->vowel_points[i].f1);
@@ -527,7 +531,7 @@ static void draw_vtl_ladder(VgaCtx hdc, int x, int y, int w, int h, const VgaRes
 
     for (int i = 0; i < 4; ++i) {
         int ry = y + mt + i * step + step / 2;
-        if (!vga_modal_active() && g_mouse_x >= px0 - 20 && g_mouse_x <= px0 + pw && abs(g_mouse_y - ry) <= step / 2 - 2) {
+        if (!g_painting_export && !vga_modal_active() && vga_mouse_in_clip() && g_mouse_x >= px0 - 20 && g_mouse_x <= px0 + pw && abs(g_mouse_y - ry) <= step / 2 - 2) {
             hv_row = i;
             gdi_round_rect(hdc, px0 - 6, ry - 18, pw + 12, 36, 6, blend_rgb(pal->chart_bg, pal->grid, 0.45), pal->grid, 0);
         }
@@ -688,7 +692,7 @@ static __attribute__((noinline)) void draw_overview_radar(
     static const int radar_tabs[5] = {TAB_PITCH, TAB_FORMANTS, TAB_FORMANTS, TAB_DETAILS, TAB_DETAILS};
     int hv_k = -1;
     int sel_radar_tab = TAB_PITCH;
-    if (!g_painting_export && !vga_modal_active() && g_mouse_x >= x && g_mouse_x <= x + w && g_mouse_y >= y && g_mouse_y <= y + h) {
+    if (!g_painting_export && !vga_modal_active() && vga_mouse_in_clip() && g_mouse_x >= x && g_mouse_x <= x + w && g_mouse_y >= y && g_mouse_y <= y + h) {
         int dx = g_mouse_x - cx, dy = g_mouse_y - cy;
         if (dx * dx + dy * dy <= (rad + 30) * (rad + 30)) {
             double ang_m = atan2((double)dy, (double)dx) + M_PI * 0.5;

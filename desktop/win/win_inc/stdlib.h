@@ -17,7 +17,10 @@ extern int    (MSABI *__imp_atoi)(const char *);
 
 static inline void  *malloc(size_t sz) { return __imp_malloc(sz ? sz : 1); }
 static inline void  *calloc(size_t n, size_t sz) { return __imp_calloc(n ? n : 1, sz ? sz : 1); }
-static inline void  *realloc(void *p, size_t sz) { return __imp_realloc(p, sz ? sz : 1); }
+static inline void  *realloc(void *p, size_t sz) {
+    if (sz == 0) { if (p) __imp_free(p); return NULL; }
+    return __imp_realloc(p, sz);
+}
 static inline void   free(void *p) { if (p) __imp_free(p); }
 static inline int    abs(int x) { return x < 0 ? -x : x; }
 static inline int    atoi(const char *s) { return __imp_atoi(s); }

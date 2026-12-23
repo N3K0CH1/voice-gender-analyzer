@@ -23,8 +23,21 @@ static VgaFont g_fnt_bold   = 12;
 static VgaFont g_fnt_body   = 12;
 static VgaFont g_fnt_small  = 11;
 
-#define VGA_LOCK()   ((void)0)
-#define VGA_UNLOCK() ((void)0)
+static int g_lock_depth = 0;
+#define VGA_LOCK() do { \
+    if (g_lock_depth != 0) { \
+        fprintf(stderr, "FAIL [%s:%d]: Non-recursive VGA_LOCK re-entry deadlock (depth=%d)!\n", __FILE__, __LINE__, g_lock_depth); \
+        exit(1); \
+    } \
+    g_lock_depth = 1; \
+} while (0)
+#define VGA_UNLOCK() do { \
+    if (g_lock_depth != 1) { \
+        fprintf(stderr, "FAIL [%s:%d]: Unbalanced VGA_UNLOCK (depth=%d)!\n", __FILE__, __LINE__, g_lock_depth); \
+        exit(1); \
+    } \
+    g_lock_depth = 0; \
+} while (0)
 
 static double g_fake_now_ms = 1000.0;
 static inline double vga_now_ms(void) { return g_fake_now_ms; }
@@ -291,6 +304,15 @@ static void test_reanalysis_preserves_playback_guard(void) {
     CHECK(g_stub_stop_play_calls == 1 && g_playing == 0, "Valid re-analysis must stop playback!");
     CHECK(g_stub_spawn_job_calls == 1, "Valid re-analysis must spawn job!");
 
+    /* Regression test for v1.5.4: gate change while g_analyzing==1 queues g_reanalyze_pending and fires when done */
+    g_analyzing = 1;
+    g_reanalyze_pending = 0;
+    vga_launch_reanalysis_with_gate();
+    CHECK(g_reanalyze_pending == 1 && g_stub_spawn_job_calls == 1, "In-flight gate change must queue g_reanalyze_pending!");
+    g_analyzing = 0;
+    vga_tick_anim_20ms(vga_now_ms());
+    CHECK(g_reanalyze_pending == 0 && g_stub_spawn_job_calls == 2, "Queued gate re-analysis did not trigger on tick!");
+
     /* Clear borrowed pointer before cleanup */
     g_has_cached_audio = 0;
     memset(&g_cached_audio, 0, sizeof(g_cached_audio));
@@ -343,6 +365,18 @@ static void test_prefs_and_cli_parser(void) {
     char *argv_bad[] = {"vga", "--cli", "clip.wav", "--lang", "zz"};
     vga_parse_cli_args(5, argv_bad, &a);
     CHECK(a.invalid_err != 0, "Invalid --lang should set invalid_err");
+
+    char *argv_empty_lang[] = {"vga", "--cli", "clip.wav", "--lang", ""};
+    vga_parse_cli_args(5, argv_empty_lang, &a);
+    CHECK(a.invalid_err != 0, "Empty --lang must fail cleanly without OOB read");
+
+    /* Verify clipped chart hover guard (v1.5.4) */
+    g_hit_clip_on = 1; g_hit_clip_y0 = 180; g_hit_clip_y1 = 800;
+    g_mouse_y = 120;
+    CHECK(vga_mouse_in_clip() == 0, "Mouse above scroll clip must be rejected");
+    g_mouse_y = 240;
+    CHECK(vga_mouse_in_clip() == 1, "Mouse inside scroll clip must be accepted");
+    g_hit_clip_on = 0;
 
     /* Silence unused-function warnings for entry points only invoked by platform main() */
     (void)vga_execute_analyze_job;
@@ -465,7 +499,7 @@ static void test_ui_states_and_interactions(void) {
         free(wmem);
         char *md1 = get_cached_or_format_markdown_locked();
         char *md2 = get_cached_or_format_markdown_locked();
-        CHECK(md1 && md2 && strcmp(md1, md2) == 0 && strstr(md1, "v1.5.3") != NULL, "cached markdown check");
+        CHECK(md1 && md2 && strcmp(md1, md2) == 0 && strstr(md1, "v1.5.4") != NULL, "cached markdown check");
         free(md1);
         free(md2);
     }

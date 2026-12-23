@@ -122,6 +122,7 @@ typedef struct {
     int      (*XDefineCursor)(XDisplay, XID, unsigned long);
     int      (*XFreeCursor)(XDisplay, unsigned long);
     unsigned long (*XLookupKeysym)(XEvent *, int);
+    int      (*XLookupString)(void *, char *, int, unsigned long *, void *);
 
     XDisplay dpy;
     int scr, depth;
@@ -132,8 +133,9 @@ typedef struct {
     int ximg_w, ximg_h;
 
     Atom wm_protocols, wm_del, motif, wm_state, wm_max_h, wm_max_v, wm_moveresize;
-    Atom net_wm_name, utf8_str, net_wm_icon, xdnd_aware, xdnd_enter, xdnd_pos, xdnd_status, xdnd_drop, xdnd_sel, xdnd_fin, xdnd_uri, clipboard, targets;
+    Atom net_wm_name, utf8_str, net_wm_icon, xdnd_aware, xdnd_enter, xdnd_pos, xdnd_status, xdnd_drop, xdnd_sel, xdnd_fin, xdnd_uri, xdnd_type_list, clipboard, targets;
     XID xdnd_src;
+    int xdnd_has_uri;
     unsigned long cur_arrow, cur_hand, cur_nwse, cur_nesw, cur_ns, cur_ew, active_cur;
     double last_hdr_click_ms;
 } X11Ctx;
@@ -154,6 +156,7 @@ static int load_x11(void) {
     XSYM(XFlush); XSYM(XPending); XSYM(XNextEvent); XSYM(XConnectionNumber);
     XSYM(XSendEvent); XSYM(XUngrabPointer); XSYM(XSetSelectionOwner); XSYM(XConvertSelection);
     XSYM(XCreateFontCursor); XSYM(XDefineCursor); XSYM(XFreeCursor); XSYM(XLookupKeysym);
+    XSYM(XLookupString);
     #undef XSYM
     g_x11.ready = (g_x11.XOpenDisplay && g_x11.XCreateSimpleWindow && g_x11.XCreateImage && g_x11.XPutImage);
     return g_x11.ready;
@@ -186,19 +189,21 @@ static void x11_sync_maximized_state(void) {
     if (!g_x11.dpy || !g_x11.win || !g_x11.wm_state || !g_x11.XGetWindowProperty) return;
     Atom act_t = 0; int act_f = 0; unsigned long ni = 0, ba = 0; unsigned char *data = NULL;
     if (g_x11.XGetWindowProperty(g_x11.dpy, g_x11.win, g_x11.wm_state, 0, 64, 0, 4 /* XA_ATOM */,
-                                 &act_t, &act_f, &ni, &ba, &data) == 0 && data) {
+                                 &act_t, &act_f, &ni, &ba, &data) == 0) {
         int has_h = 0, has_v = 0;
-        const Atom *atoms = (const Atom *)data;
-        for (unsigned long i = 0; i < ni; ++i) {
-            if (atoms[i] == g_x11.wm_max_h) has_h = 1;
-            else if (atoms[i] == g_x11.wm_max_v) has_v = 1;
+        if (data && act_f == 32 && ni > 0) {
+            const Atom *atoms = (const Atom *)data;
+            for (unsigned long i = 0; i < ni; ++i) {
+                if (atoms[i] == g_x11.wm_max_h) has_h = 1;
+                else if (atoms[i] == g_x11.wm_max_v) has_v = 1;
+            }
         }
         int nm = (has_h && has_v) ? 1 : 0;
         if (nm != g_is_maximized) {
             g_is_maximized = nm;
             g_need_redraw = 1;
         }
-        g_x11.XFree(data);
+        if (data) g_x11.XFree(data);
     }
 }
 
@@ -538,6 +543,7 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
     g_x11.xdnd_sel      = g_x11.XInternAtom(g_x11.dpy, "XdndSelection", 0);
     g_x11.xdnd_fin      = g_x11.XInternAtom(g_x11.dpy, "XdndFinished", 0);
     g_x11.xdnd_uri      = g_x11.XInternAtom(g_x11.dpy, "text/uri-list", 0);
+    g_x11.xdnd_type_list = g_x11.XInternAtom(g_x11.dpy, "XdndTypeList", 0);
     g_x11.clipboard     = g_x11.XInternAtom(g_x11.dpy, "CLIPBOARD", 0);
     g_x11.targets       = g_x11.XInternAtom(g_x11.dpy, "TARGETS", 0);
 
@@ -669,7 +675,12 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                     }
                     break;
                 case 2 /* KeyPress */: {
-                    unsigned long ks = g_x11.XLookupKeysym(&ev, (ev.xkey.state & 1U) ? 1 : 0);
+                    unsigned long ks = 0;
+                    if (g_x11.XLookupString) {
+                        char kbuf[16];
+                        g_x11.XLookupString(&ev.xkey, kbuf, (int)sizeof(kbuf), &ks, NULL);
+                    }
+                    if (!ks) ks = g_x11.XLookupKeysym(&ev, (ev.xkey.state & 1U) ? 1 : 0);
                     int ctrl = (ev.xkey.state & (1U << 2)) != 0;
                     handle_key_press((uint32_t)ks, ctrl);
                     break;
@@ -678,13 +689,34 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                     if (ev.xclient.message_type == g_x11.wm_protocols && ev.xclient.format == 32 &&
                         (Atom)ev.xclient.data.l[0] == g_x11.wm_del) {
                         g_running = 0;
+                    } else if (ev.xclient.message_type == g_x11.xdnd_enter && ev.xclient.data.l[0]) {
+                        g_x11.xdnd_src = (XID)ev.xclient.data.l[0];
+                        g_x11.xdnd_has_uri = 0;
+                        if (ev.xclient.data.l[1] & 1L) {
+                            Atom act_t = 0; int act_f = 0; unsigned long ni = 0, ba = 0; unsigned char *tdata = NULL;
+                            if (g_x11.XGetWindowProperty(g_x11.dpy, g_x11.xdnd_src, g_x11.xdnd_type_list, 0, 128, 0,
+                                                         4 /* XA_ATOM */, &act_t, &act_f, &ni, &ba, &tdata) == 0 && tdata) {
+                                if (act_f == 32) {
+                                    const Atom *atoms = (const Atom *)tdata;
+                                    for (unsigned long i = 0; i < ni; ++i) {
+                                        if (atoms[i] == g_x11.xdnd_uri) { g_x11.xdnd_has_uri = 1; break; }
+                                    }
+                                }
+                                g_x11.XFree(tdata);
+                            }
+                        } else {
+                            for (int i = 2; i <= 4; ++i) {
+                                if ((Atom)ev.xclient.data.l[i] == g_x11.xdnd_uri) { g_x11.xdnd_has_uri = 1; break; }
+                            }
+                        }
                     } else if (ev.xclient.message_type == g_x11.xdnd_pos && ev.xclient.data.l[0]) {
                         g_x11.xdnd_src = (XID)ev.xclient.data.l[0];
+                        int can_accept = g_x11.xdnd_has_uri && !(g_show_onboarding && !g_identity_confirmed) && !g_analyzing;
                         XEvent st; memset(&st, 0, sizeof(st));
                         st.xclient.type = 33; st.xclient.window = g_x11.xdnd_src;
                         st.xclient.message_type = g_x11.xdnd_status; st.xclient.format = 32;
-                        st.xclient.data.l[0] = (long)g_x11.win; st.xclient.data.l[1] = 1;
-                        st.xclient.data.l[4] = (long)ev.xclient.data.l[4];
+                        st.xclient.data.l[0] = (long)g_x11.win; st.xclient.data.l[1] = can_accept ? 1 : 0;
+                        st.xclient.data.l[4] = can_accept ? (long)ev.xclient.data.l[4] : 0;
                         g_x11.XSendEvent(g_x11.dpy, g_x11.xdnd_src, 0, 0, &st);
                     } else if (ev.xclient.message_type == g_x11.xdnd_drop && ev.xclient.data.l[0]) {
                         g_x11.xdnd_src = (XID)ev.xclient.data.l[0];
@@ -692,27 +724,30 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                     }
                     break;
                 case 31 /* SelectionNotify */:
-                    if (ev.xselection.selection == g_x11.xdnd_sel && ev.xselection.property) {
-                        Atom act_t = 0; int act_f = 0; unsigned long ni = 0, ba = 0; unsigned char *data = NULL;
+                    if (ev.xselection.selection == g_x11.xdnd_sel) {
                         int accepted = 0;
-                        if (g_x11.XGetWindowProperty(g_x11.dpy, g_x11.win, ev.xselection.property, 0, 4096, 1, 0, &act_t, &act_f, &ni, &ba, &data) == 0 && data) {
-                            if (act_f == 8 && ni > 0) {
-                                size_t clen = (ni < 4095UL) ? (size_t)ni : 4095U;
-                                char *ubuf = (char *)malloc(clen + 1U);
-                                if (ubuf) {
-                                    memcpy(ubuf, data, clen);
-                                    ubuf[clen] = '\0';
-                                    char dropped[1024] = "";
-                                    if (!(g_show_onboarding && !g_identity_confirmed) && !g_analyzing && extract_dropped_filepath(ubuf, dropped, sizeof(dropped))) {
-                                        g_show_settings = 0; g_show_help = 0; g_show_fdlg = 0; g_show_onboarding = 0;
-                                        vga_close_popovers();
-                                        vga_launch_async_file_analysis(dropped);
-                                        accepted = 1;
+                        if (ev.xselection.property) {
+                            Atom act_t = 0; int act_f = 0; unsigned long ni = 0, ba = 0; unsigned char *data = NULL;
+                            if (g_x11.XGetWindowProperty(g_x11.dpy, g_x11.win, ev.xselection.property, 0, 4096, 1, 0, &act_t, &act_f, &ni, &ba, &data) == 0 && data) {
+                                if (act_f == 8 && ni > 0) {
+                                    size_t clen = (ni < 4095UL) ? (size_t)ni : 4095U;
+                                    char *ubuf = (char *)malloc(clen + 1U);
+                                    if (ubuf) {
+                                        memcpy(ubuf, data, clen);
+                                        ubuf[clen] = '\0';
+                                        char dropped[1024] = "";
+                                        if (!(g_show_onboarding && !g_identity_confirmed) && !g_analyzing && extract_dropped_filepath(ubuf, dropped, sizeof(dropped))) {
+                                            if (g_show_fdlg) vga_plat_handle_fdlg_action(ACT_FDLG_CLOSE, 0);
+                                            g_show_settings = 0; g_show_help = 0; g_show_onboarding = 0;
+                                            vga_close_popovers();
+                                            vga_launch_async_file_analysis(dropped);
+                                            accepted = 1;
+                                        }
+                                        free(ubuf);
                                     }
-                                    free(ubuf);
                                 }
+                                g_x11.XFree(data);
                             }
-                            g_x11.XFree(data);
                         }
                         if (g_x11.xdnd_src) {
                             XEvent fin; memset(&fin, 0, sizeof(fin));
@@ -731,14 +766,15 @@ static int run_x11_gui(const char *initial_audio, int self_test, const char *dum
                     sn.xselection.target = ev.xselectionrequest.target;
                     sn.xselection.time = ev.xselectionrequest.time;
                     sn.xselection.property = 0;
-                    if (ev.xselectionrequest.selection == g_x11.clipboard && g_clip_text && ev.xselectionrequest.property) {
+                    Atom prop = ev.xselectionrequest.property ? ev.xselectionrequest.property : ev.xselectionrequest.target;
+                    if (ev.xselectionrequest.selection == g_x11.clipboard && g_clip_text && prop) {
                         if (ev.xselectionrequest.target == g_x11.targets) {
-                            Atom tlist[2] = {g_x11.targets, g_x11.utf8_str};
-                            g_x11.XChangeProperty(g_x11.dpy, ev.xselectionrequest.requestor, ev.xselectionrequest.property, 4 /* XA_ATOM */, 32, 0, (const unsigned char *)tlist, 2);
-                            sn.xselection.property = ev.xselectionrequest.property;
+                            Atom tlist[3] = {g_x11.targets, g_x11.utf8_str, 31 /* XA_STRING */};
+                            g_x11.XChangeProperty(g_x11.dpy, ev.xselectionrequest.requestor, prop, 4 /* XA_ATOM */, 32, 0, (const unsigned char *)tlist, 3);
+                            sn.xselection.property = prop;
                         } else if (ev.xselectionrequest.target == g_x11.utf8_str || ev.xselectionrequest.target == 31 /* XA_STRING */) {
-                            g_x11.XChangeProperty(g_x11.dpy, ev.xselectionrequest.requestor, ev.xselectionrequest.property, ev.xselectionrequest.target, 8, 0, (const unsigned char *)g_clip_text, (int)strlen(g_clip_text));
-                            sn.xselection.property = ev.xselectionrequest.property;
+                            g_x11.XChangeProperty(g_x11.dpy, ev.xselectionrequest.requestor, prop, ev.xselectionrequest.target, 8, 0, (const unsigned char *)g_clip_text, (int)strlen(g_clip_text));
+                            sn.xselection.property = prop;
                         }
                     }
                     g_x11.XSendEvent(g_x11.dpy, ev.xselectionrequest.requestor, 0, 0, &sn);

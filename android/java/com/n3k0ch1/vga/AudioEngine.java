@@ -45,7 +45,7 @@ public final class AudioEngine {
             return active.get() ? fastPeak : 0f;
         }
 
-        public synchronized boolean start(
+        public boolean start(
             final int micMode,
             final double noiseGateMult,
             final int autoStopSec,
@@ -129,15 +129,33 @@ public final class AudioEngine {
             final NoiseSuppressor sessionNs = localNs;
             final AcousticEchoCanceler sessionAec = localAec;
             final AtomicBoolean sessionActive = new AtomicBoolean(true);
-            final int myGen = sessionGen.incrementAndGet();
             final int sr = chosenSr;
             final int readChunk = Math.max(1024, sr / 20); // ~50ms low-latency capture chunks
-            this.sampleRate = sr;
-            this.pcmBuf = new short[sr * 60]; // Pre-allocate 60s to avoid mid-speech GC/realloc
-            this.pcmLen = 0;
-            this.fastRms = 0f;
-            this.fastPeak = 0f;
-            active.set(true);
+            final int myGen;
+            try {
+                short[] newBuf = new short[sr * 60]; // Pre-allocate 60s to avoid mid-speech GC/realloc
+                synchronized (this) {
+                    if (active.get()) {
+                        if (sessionNs != null) { try { sessionNs.release(); } catch (Throwable ignored) {} }
+                        if (sessionAec != null) { try { sessionAec.release(); } catch (Throwable ignored) {} }
+                        try { rec.release(); } catch (Exception ignored) {}
+                        return false;
+                    }
+                    myGen = sessionGen.incrementAndGet();
+                    this.sampleRate = sr;
+                    this.pcmBuf = newBuf;
+                    this.pcmLen = 0;
+                    this.fastRms = 0f;
+                    this.fastPeak = 0f;
+                    active.set(true);
+                }
+            } catch (Throwable oom) {
+                if (sessionNs != null) { try { sessionNs.release(); } catch (Throwable ignored) {} }
+                if (sessionAec != null) { try { sessionAec.release(); } catch (Throwable ignored) {} }
+                try { rec.release(); } catch (Exception ignored) {}
+                if (cb != null) cb.onError(UiStrings.errMicInit(safeLang));
+                return false;
+            }
 
             // 1. Dedicated Real-Time Audio Capture Thread (ZERO JNI DSP or UI work — never drops samples)
             thread = new Thread(new Runnable() {
@@ -485,8 +503,10 @@ public final class AudioEngine {
             int sIdx = (int) Math.round(targetSec * sr);
             if (sIdx < 0) sIdx = 0;
             if (sIdx >= n) sIdx = n - 1;
-            anchorSample = sIdx;
-            if (!playing.get()) return;
+            if (!playing.get()) {
+                anchorSample = sIdx;
+                return;
+            }
             pendingSeekSample.set(sIdx);
             synchronized (trackLock) {
                 trackLock.notifyAll();
@@ -612,7 +632,7 @@ public final class AudioEngine {
                         final long maxDrainMs = Math.max(1200L, (bufSamples * 1000L) / Math.max(1, sampleRate) + 400L);
 
                         while (playing.get() && mySession == sessionSeq.get()) {
-                            int seek = pendingSeekSample.getAndSet(-1);
+                            int seek = pendingSeekSample.get();
                             if (seek >= 0) {
                                 try { track.pause(); } catch (Exception ignored) {}
                                 try { track.flush(); } catch (Exception ignored) {}
@@ -620,6 +640,8 @@ public final class AudioEngine {
                                 synchronized (trackLock) {
                                     anchorSample = off;
                                     headBaseFrames = track.getPlaybackHeadPosition() & 0xFFFFFFFFL;
+                                    fallbackAnchorNs = System.nanoTime();
+                                    pendingSeekSample.compareAndSet(seek, -1);
                                 }
                                 int primeGoal = Math.min(bufSamples, pcmLen - off);
                                 int primed = 0;
@@ -631,7 +653,6 @@ public final class AudioEngine {
                                     off += pw;
                                     primed += pw;
                                 }
-                                fallbackAnchorNs = System.nanoTime();
                                 if (playing.get() && mySession == sessionSeq.get()) {
                                     try { track.play(); } catch (Exception ignored) {}
                                 }
@@ -669,6 +690,8 @@ public final class AudioEngine {
                             int written = track.write(src, off, cnt, AudioTrack.WRITE_NON_BLOCKING);
                             if (written > 0) {
                                 off += written;
+                            } else if (written < 0) {
+                                break;
                             } else if (pendingSeekSample.get() >= 0) {
                                 continue;
                             } else if (!playing.get() || mySession != sessionSeq.get()) {

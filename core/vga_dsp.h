@@ -140,8 +140,8 @@ static int vga_yin_pitch_track(
         int tau_est = -1;
         for (int tau = tau_min; tau <= tau_max; ++tau) {
             if (cmndf[tau] < 0.15) {
-                if (tau == tau_min && tau + 1 <= tau_max && tau_min >= 1 &&
-                    (cmndf[tau_min] > cmndf[tau_min - 1] && cmndf[tau_min] <= cmndf[tau_min + 1])) {
+                if (tau >= 1 && cmndf[tau] > cmndf[tau - 1] &&
+                    (tau == tau_max || cmndf[tau] <= cmndf[tau + 1])) {
                     continue;
                 }
                 while (tau + 1 <= tau_max && cmndf[tau + 1] < cmndf[tau]) tau++;
@@ -152,6 +152,7 @@ static int vga_yin_pitch_track(
                 for (int k = tau + 1; k <= valley_lim; ++k) {
                     if (cmndf[k] < cmndf[tau]) tau = k;
                 }
+                while (tau + 1 <= tau_max && cmndf[tau + 1] < cmndf[tau]) tau++;
                 tau_est = tau;
                 break;
             }
@@ -701,9 +702,14 @@ static int vga_estimate_bandwidth(const double *x44, int n44, const double *x16,
 
     for (int i = 0; i < 40; ++i) bw->freqs[i] = 500.0 * (double)(i + 1);
     int win44 = (int)(0.035 * 44100.0);
+    if (!x44 || n44 < win44) {
+        free(bw);
+        int nyq = orig_sr / 2;
+        return (nyq < 8000) ? nyq : 8000;
+    }
     for (int c = 0; c < n_chosen; ++c) {
         int s44 = (int)(bw->chosen_t[c] * 44100.0);
-        if (s44 + win44 <= n44) {
+        if (s44 >= 0 && s44 + win44 <= n44) {
             vga_spectrum_band_powers(x44, n44, 44100, s44, win44, bw->freqs, 40, bw->pw);
             for (int i = 0; i < 40; ++i) {
                 if (bw->pw[i] > bw->band_max[i]) bw->band_max[i] = bw->pw[i];
@@ -713,7 +719,7 @@ static int vga_estimate_bandwidth(const double *x44, int n44, const double *x16,
     int has_quiet_spec = 0;
     for (int q = 0; q < n_quiet; ++q) {
         int s44 = (int)(bw->quiet_t[q] * 44100.0);
-        if (s44 + win44 <= n44) {
+        if (s44 >= 0 && s44 + win44 <= n44) {
             vga_spectrum_band_powers(x44, n44, 44100, s44, win44, bw->freqs, 40, bw->pw);
             has_quiet_spec = 1;
             for (int i = 0; i < 40; ++i) {
@@ -726,7 +732,9 @@ static int vga_estimate_bandwidth(const double *x44, int n44, const double *x16,
     double peak_db = 10.0 * log10(mx);
     for (int i = 0; i < 40; ++i) {
         double db = 10.0 * log10(bw->band_max[i] > 1e-18 ? bw->band_max[i] : 1e-18);
-        bw->band_ok[i] = (db >= peak_db - 50.0) && (!has_quiet_spec || bw->band_max[i] > bw->noise_floor[i] * 4.0);
+        bw->band_ok[i] = (mx > 1e-18 && bw->band_max[i] > 1e-18) &&
+                         (db >= peak_db - 50.0) &&
+                         (!has_quiet_spec || bw->band_max[i] > bw->noise_floor[i] * 4.0);
     }
     int eff_f = 3000;
     for (int i = 0; i < 40; ++i) {
@@ -1769,7 +1777,7 @@ static int vga_analyze_audio(
                     }
                 }
             }
-            out->n_vowel_points = nf12;
+            out->n_vowel_points = out->vowel_points ? nf12 : 0;
         } else if (out->vowel_points) {
             free(out->vowel_points);
             out->vowel_points = NULL;

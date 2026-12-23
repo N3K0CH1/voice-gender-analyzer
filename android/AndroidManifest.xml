@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.n3k0ch1.voicegenderanalyzer"
-    android:versionCode="153"
-    android:versionName="1.5.3">
+    android:versionCode="154"
+    android:versionName="1.5.4">
 
     <uses-sdk
         android:minSdkVersion="24"
@@ -27,7 +27,7 @@
 
         <activity
             android:name="com.n3k0ch1.vga.MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|mcc|mnc|uiMode|density|fontScale|locale|layoutDirection"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">

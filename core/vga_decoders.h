@@ -546,7 +546,7 @@ static int vga_try_decode_mp3(
     if (bitrate_kbps <= 0) bitrate_kbps = 128;
     double decoded_dur = (double)n_frames / (double)sr;
     double total_dur = decoded_dur;
-    if (pos < len && bitrate_kbps > 0) {
+    if (max_frames > 0 && n_frames >= max_frames && pos < len && bitrate_kbps > 0) {
         total_dur = (double)(len - skip) * 8.0 / ((double)bitrate_kbps * 1000.0);
         if (total_dur < decoded_dur) total_dur = decoded_dur;
     }

@@ -12,10 +12,16 @@ mkdir -p "$TOOLCHAIN_ROOT" "$SDK_DIR"
 # so final directory moves into $JDK_DIR / $CMDLINE_LATEST are instant atomic renames.
 rm -rf "$TOOLCHAIN_ROOT"/.tmp_setup.* 2>/dev/null || true
 TMP_WORK="$(mktemp -d "$TOOLCHAIN_ROOT/.tmp_setup.XXXXXX")"
+JDK_PID=""
+CMD_PID=""
 cleanup() {
+    [ -n "${JDK_PID:-}" ] && kill "$JDK_PID" 2>/dev/null || true
+    [ -n "${CMD_PID:-}" ] && kill "$CMD_PID" 2>/dev/null || true
     rm -rf "$TMP_WORK" 2>/dev/null || true
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 echo "=== Toolchain target: $TOOLCHAIN_ROOT ==="
 

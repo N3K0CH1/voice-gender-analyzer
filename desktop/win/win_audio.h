@@ -67,31 +67,26 @@ static void enumerate_winmm_devices(void) {
     free(es);
 }
 
-static HWAVEOUT g_active_hwo = NULL;
-static int g_hwo_reset_busy = 0;
+static int g_skip_cs_delete = 0;
+static uint64_t g_capture_gen = 0;
 
-static void stop_win_audio_playback(uint32_t timeout_ms) {
+static int stop_win_audio_playback(uint32_t timeout_ms) {
     VGA_LOCK();
     g_playing = 0;
     g_play_anchor_ms = 0.0;
-    HWAVEOUT hwo = g_active_hwo;
-    if (hwo) g_hwo_reset_busy++;
     VGA_UNLOCK();
-    if (hwo) {
-        __imp_waveOutReset(hwo);
-        VGA_LOCK();
-        g_hwo_reset_busy--;
-        VGA_UNLOCK();
-    }
+    int joined = 1;
     if (g_play_thread) {
-        __imp_WaitForSingleObject(g_play_thread, timeout_ms);
+        uint32_t wr = __imp_WaitForSingleObject(g_play_thread, timeout_ms);
+        if (wr != 0U /* WAIT_OBJECT_0 */) joined = 0;
         __imp_CloseHandle(g_play_thread);
         g_play_thread = NULL;
     }
+    return joined;
 }
 
 static void stop_audio_playback(void) {
-    stop_win_audio_playback(2500U);
+    if (!stop_win_audio_playback(2500U)) g_skip_cs_delete = 1;
 }
 
 #define PLAY_CHUNK_SAMPLES 1024
@@ -142,13 +137,12 @@ static uint32_t MSABI playback_worker_thread(void *arg) {
     VGA_LOCK();
     uint32_t dev_id = (pj->dev_idx >= 0 && pj->dev_idx < g_out_dev_count) ? g_out_dev_ids[pj->dev_idx] : WAVE_MAPPER;
     VGA_UNLOCK();
-    if (__imp_waveOutOpen(&hwo, dev_id, &wfx, 0, 0, 0) != 0 && dev_id != WAVE_MAPPER) {
-        __imp_waveOutOpen(&hwo, WAVE_MAPPER, &wfx, 0, 0, 0);
+    uint32_t wo_rc = __imp_waveOutOpen(&hwo, dev_id, &wfx, 0, 0, 0);
+    if (wo_rc != 0U && dev_id != WAVE_MAPPER) {
+        hwo = NULL;
+        wo_rc = __imp_waveOutOpen(&hwo, WAVE_MAPPER, &wfx, 0, 0, 0);
     }
-    if (hwo) {
-        VGA_LOCK();
-        if (g_playing && pj->job_gen == g_play_job_gen) g_active_hwo = hwo;
-        VGA_UNLOCK();
+    if (wo_rc == 0U && hwo) {
         played = 1;
         int prepared_count = 0;
         for (int i = 0; i < PLAY_NUM_HDRS; ++i) {
@@ -225,17 +219,7 @@ static uint32_t MSABI playback_worker_thread(void *arg) {
             played = 0;
         }
 
-        VGA_LOCK();
-        if (g_active_hwo == hwo) g_active_hwo = NULL;
-        VGA_UNLOCK();
         __imp_waveOutReset(hwo);
-        for (int spin = 0; spin < 500; ++spin) {
-            VGA_LOCK();
-            int busy = g_hwo_reset_busy;
-            VGA_UNLOCK();
-            if (busy <= 0) break;
-            __imp_Sleep(1U);
-        }
         for (int i = 0; i < PLAY_NUM_HDRS; ++i) {
             if (ring->prepared[i]) __imp_waveOutUnprepareHeader(hwo, &ring->hdrs[i], sizeof(WAVEHDR));
         }
@@ -291,14 +275,20 @@ static void start_audio_playback_at(double start_sec) {
 
 static void stop_winmm_capture(void) {
     g_live_active = 0;
+    g_capture_gen++;
     if (g_wave_in) {
-        __imp_waveInStop(g_wave_in);
-        __imp_waveInReset(g_wave_in);
-        for (int i = 0; i < LIVE_NUM_HDRS; ++i) {
-            __imp_waveInUnprepareHeader(g_wave_in, &g_wave_hdrs[i], sizeof(WAVEHDR));
-        }
-        __imp_waveInClose(g_wave_in);
+        HWAVEIN wi = g_wave_in;
         g_wave_in = NULL;
+        __imp_waveInStop(wi);
+        __imp_waveInReset(wi);
+        for (int i = 0; i < LIVE_NUM_HDRS; ++i) {
+            __imp_waveInUnprepareHeader(wi, &g_wave_hdrs[i], sizeof(WAVEHDR));
+        }
+        __imp_waveInClose(wi);
+    }
+    if (g_hwnd) {
+        MSG m;
+        while (__imp_PeekMessageA(&m, g_hwnd, MM_WIM_OPEN, MM_WIM_DATA, PM_REMOVE)) {}
     }
 }
 
@@ -339,11 +329,13 @@ static int start_winmm_capture(int dev_idx) {
     }
 
     g_live_active = 1;
+    uint64_t cur_gen = ++g_capture_gen;
     int queued_cnt = 0;
     for (int i = 0; i < LIVE_NUM_HDRS; ++i) {
         memset(&g_wave_hdrs[i], 0, sizeof(WAVEHDR));
         g_wave_hdrs[i].lpData = (char *)g_wave_bufs[i];
         g_wave_hdrs[i].dwBufferLength = (uint32_t)(LIVE_CHUNK_SAMPLES * sizeof(int16_t));
+        g_wave_hdrs[i].dwUser = cur_gen;
         if (__imp_waveInPrepareHeader(g_wave_in, &g_wave_hdrs[i], sizeof(WAVEHDR)) == 0 &&
             __imp_waveInAddBuffer(g_wave_in, &g_wave_hdrs[i], sizeof(WAVEHDR)) == 0) {
             queued_cnt++;

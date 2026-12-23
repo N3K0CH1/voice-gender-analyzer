@@ -132,6 +132,7 @@ static void copy_jstring_utf8(JNIEnv *env, jstring js, char *out, size_t cap, co
     jsize u16_len = (*env)->GetStringLength(env, js);
     const jchar *u16 = (*env)->GetStringChars(env, js, NULL);
     if (!u16) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
         snprintf(out, cap, "%s", fallback ? fallback : "");
         return;
     }
@@ -146,7 +147,7 @@ static void copy_jstring_utf8(JNIEnv *env, jstring js, char *out, size_t cap, co
             } else {
                 cp = 0xFFFD;
             }
-        } else if (cp >= 0xDC00U && cp <= 0xDFFFU) {
+        } else if (cp >= 0xD800U && cp <= 0xDFFFU) {
             cp = 0xFFFD;
         }
         if (cp < 0x80U) {
@@ -437,7 +438,10 @@ Java_com_n3k0ch1_vga_NativeBridge_nativeAnalyzeEncodedBytes(
     jsize len = (*env)->GetArrayLength(env, jdata);
     if (len <= 0) return make_error_json_jstring(env, "Empty audio file.");
     jbyte *bytes = (*env)->GetByteArrayElements(env, jdata, NULL);
-    if (!bytes) return make_error_json_jstring(env, "Out of memory reading audio bytes.");
+    if (!bytes) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        return make_error_json_jstring(env, "Out of memory reading audio bytes.");
+    }
 
     double t0 = monotonic_ms();
     VgaAudioData audio;
@@ -607,15 +611,18 @@ Java_com_n3k0ch1_vga_NativeBridge_nativeSaveCurrentToTakeSlot(JNIEnv *env, jclas
             }
         }
     }
-    if (slot < 0) {
+    int alloc_new = (slot < 0);
+    if (alloc_new) {
         slot = g_next_take_ring;
-        g_next_take_ring = (g_next_take_ring + 1) % VGA_MAX_SESSION_TAKES;
-        tid = g_next_take_id++;
     }
     VgaResult cloned;
     if (!vga_clone_result(&g_res, &cloned)) {
         pthread_mutex_unlock(&g_mutex);
         return 0;
+    }
+    if (alloc_new) {
+        g_next_take_ring = (g_next_take_ring + 1) % VGA_MAX_SESSION_TAKES;
+        tid = g_next_take_id++;
     }
     if (g_jni_takes[slot].valid) {
         vga_free_result(&g_jni_takes[slot].res);

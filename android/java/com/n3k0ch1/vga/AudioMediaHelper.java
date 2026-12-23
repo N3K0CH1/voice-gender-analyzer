@@ -174,9 +174,9 @@ public final class AudioMediaHelper {
         }
         File f = new File(path);
         if (!f.exists()) {
-            // Throw explicit EACCES if parent directory cannot even be traversed under Scoped Storage
+            // Throw explicit EACCES if existing parent directory cannot be traversed under Scoped Storage
             File parent = f.getParentFile();
-            if (parent != null && (!parent.canExecute() && !parent.canRead())) {
+            if (parent != null && parent.exists() && (!parent.canExecute() && !parent.canRead())) {
                 throw new SecurityException("EACCES: Direct file path blocked by Android Scoped Storage");
             }
             throw new FileNotFoundException("ENOENT: File does not exist: " + f.getName());
@@ -422,8 +422,24 @@ public final class AudioMediaHelper {
     public static DecodedPcm decodeWithMediaCodec(Context ctx, Uri uri, String extHint, String langCode) throws Exception {
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec codec = null;
-        try (ParcelFileDescriptor pfd = openUriFileDescriptor(ctx, uri)) {
-            extractor.setDataSource(pfd.getFileDescriptor());
+        AssetFileDescriptor afd = null;
+        ParcelFileDescriptor pfd = null;
+        try {
+            String scheme = (uri != null) ? uri.getScheme() : null;
+            if ("content".equalsIgnoreCase(scheme) || "android.resource".equalsIgnoreCase(scheme)) {
+                afd = ctx.getContentResolver().openAssetFileDescriptor(uri, "r");
+                if (afd == null) {
+                    throw new FileNotFoundException("Cannot open asset descriptor for media decode.");
+                }
+                if (afd.getDeclaredLength() < 0L) {
+                    extractor.setDataSource(afd.getFileDescriptor());
+                } else {
+                    extractor.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getDeclaredLength());
+                }
+            } else {
+                pfd = openUriFileDescriptor(ctx, uri);
+                extractor.setDataSource(pfd.getFileDescriptor());
+            }
 
             int trackIdx = -1;
             MediaFormat format = null;
@@ -485,7 +501,7 @@ public final class AudioMediaHelper {
                             codec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
                             sawInputEos = true;
                         } else {
-                            codec.queueInputBuffer(inIdx, 0, sampleSize, extractor.getSampleTime(), 0);
+                            codec.queueInputBuffer(inIdx, 0, sampleSize, Math.max(0L, extractor.getSampleTime()), 0);
                             extractor.advance();
                         }
                     }
@@ -521,10 +537,11 @@ public final class AudioMediaHelper {
                     idleIters = 0;
                     ByteBuffer outBuf = codec.getOutputBuffer(outIdx);
                     if (outBuf != null && info.size > 0 && info.offset >= 0 && info.offset <= outBuf.capacity()) {
-                        outBuf.position(info.offset);
                         long endLim = (long) info.offset + (long) info.size;
                         int safeLimit = (int) Math.min((long) outBuf.capacity(), endLim);
+                        outBuf.clear();
                         outBuf.limit(safeLimit);
+                        outBuf.position(info.offset);
                         ByteBuffer dup = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN);
                         int ch = Math.max(1, channels);
                         int bytesPerSample;
@@ -602,6 +619,8 @@ public final class AudioMediaHelper {
                 try { codec.release(); } catch (Exception ignored) {}
             }
             try { extractor.release(); } catch (Exception ignored) {}
+            if (afd != null) { try { afd.close(); } catch (Exception ignored) {} }
+            if (pfd != null) { try { pfd.close(); } catch (Exception ignored) {} }
         }
     }
 

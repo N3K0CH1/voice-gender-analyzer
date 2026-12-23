@@ -197,6 +197,7 @@ public final class LiveTransportViews {
         private boolean hasProgress = false;
         private float downX = -1f, downY = -1f;
         private boolean scrubbing = false;
+        private boolean verticalCancelled = false;
         private final Paint barP = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbP = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbBorderP = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -242,12 +243,15 @@ public final class LiveTransportViews {
                 downX = ev.getX();
                 downY = ev.getY();
                 scrubbing = false;
+                verticalCancelled = false;
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 return true;
             } else if (act == MotionEvent.ACTION_MOVE) {
+                if (verticalCancelled) return false;
                 float dx = Math.abs(ev.getX() - downX);
                 float dy = Math.abs(ev.getY() - downY);
                 if (!scrubbing && dy > 10f * s && dy > dx * 1.3f) {
+                    verticalCancelled = true;
                     if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                     return false;
                 }
@@ -262,6 +266,11 @@ public final class LiveTransportViews {
                 return true;
             } else if (act == MotionEvent.ACTION_UP) {
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                if (verticalCancelled) {
+                    verticalCancelled = false;
+                    scrubbing = false;
+                    return false;
+                }
                 boolean wasScrubbing = scrubbing;
                 float u = clamp((ev.getX() - padX) / w, 0f, 1f);
                 progressFrac = u;
@@ -273,6 +282,7 @@ public final class LiveTransportViews {
             } else if (act == MotionEvent.ACTION_CANCEL) {
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 scrubbing = false;
+                verticalCancelled = false;
                 return true;
             }
             return super.onTouchEvent(ev);

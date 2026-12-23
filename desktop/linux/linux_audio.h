@@ -328,6 +328,7 @@ static void *playback_worker_thread(void *arg) {
         }
         if (pcm) {
             if (g_alsa.snd_pcm_set_params(pcm, 2 /* S16_LE */, 3 /* RW_INTERLEAVED */, 1, (unsigned)pj->sr, 1, 80000) >= 0) {
+                played = 1;
                 VGA_LOCK();
                 int seen_gen = g_play_seek_gen;
                 int pos = g_play_sample_idx;

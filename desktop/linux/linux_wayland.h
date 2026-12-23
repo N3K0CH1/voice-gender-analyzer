@@ -32,8 +32,10 @@ typedef struct {
 
     void *dpy, *reg, *comp, *shm, *seat, *pointer, *keyboard;
     void *surf, *xdg_base, *xdg_surf, *xdg_top;
-    uint32_t last_serial;
-    int configured, pending_w, pending_h;
+    void *csm, *cs_dev;
+    uint32_t seat_ver;
+    uint32_t last_serial, enter_serial, active_shape;
+    int configured, pending_w, pending_h, restore_w, restore_h;
     int mx, my, ctrl_down, shift_down;
     double last_hdr_click_ms;
 
@@ -48,6 +50,13 @@ static WlCtx g_wl;
 /* Minimal frozen xdg-shell protocol interface tables */
 static const WlInterface *xdg_null_types[] = {NULL, NULL, NULL, NULL};
 static WlInterface xdg_positioner_iface, xdg_surface_iface, xdg_toplevel_iface, xdg_popup_iface, xdg_wm_base_iface;
+static WlInterface wp_csm_iface, wp_cs_dev_iface;
+static const WlInterface *wp_csm_get_ptr_t[2];
+static WlMessage wp_csm_reqs_init[2];
+static const WlMessage wp_cs_dev_reqs[] = {
+    {"destroy", "", xdg_null_types},
+    {"set_shape", "uu", xdg_null_types},
+};
 static const WlInterface *xdg_wm_base_req_t[] = {&xdg_positioner_iface, &xdg_surface_iface, NULL};
 static const WlMessage xdg_wm_base_reqs[] = {
     {"destroy", "", xdg_null_types},
@@ -98,6 +107,38 @@ static void init_xdg_ifaces(void) {
     xdg_wm_base_iface  = (WlInterface){"xdg_wm_base", 2, 4, xdg_wm_base_reqs_init, 1, xdg_wm_base_evts};
     xdg_surface_iface  = (WlInterface){"xdg_surface", 2, 5, xdg_surface_reqs_init, 1, xdg_surface_evts};
     xdg_toplevel_iface = (WlInterface){"xdg_toplevel", 2, 14, xdg_toplevel_reqs, 4, xdg_toplevel_evts};
+
+    wp_cs_dev_iface    = (WlInterface){"wp_cursor_shape_device_v1", 1, 2, wp_cs_dev_reqs, 0, NULL};
+    wp_csm_get_ptr_t[0] = &wp_cs_dev_iface;
+    wp_csm_get_ptr_t[1] = g_wl.i_pointer;
+    wp_csm_reqs_init[0] = (WlMessage){"destroy", "", xdg_null_types};
+    wp_csm_reqs_init[1] = (WlMessage){"get_pointer", "no", wp_csm_get_ptr_t};
+    wp_csm_iface       = (WlInterface){"wp_cursor_shape_manager_v1", 1, 2, wp_csm_reqs_init, 0, NULL};
+}
+
+static void wl_destroy_buf(void *buf) {
+    if (!buf) return;
+    g_wl.wl_proxy_marshal(buf, 0 /* wl_buffer::destroy */);
+    g_wl.wl_proxy_destroy(buf);
+}
+
+static void wl_update_cursor(int px, int py, int hidx) {
+    if (!g_wl.cs_dev || !g_wl.enter_serial) return;
+    int z = vga_hit_resize_zone(px, py);
+    uint32_t shape = 1U; /* default arrow */
+    if (z == 1) shape = 23U;      /* nw_resize */
+    else if (z == 2) shape = 21U; /* n_resize */
+    else if (z == 3) shape = 22U; /* ne_resize */
+    else if (z == 4) shape = 20U; /* e_resize */
+    else if (z == 5) shape = 25U; /* se_resize */
+    else if (z == 6) shape = 24U; /* s_resize */
+    else if (z == 7) shape = 26U; /* sw_resize */
+    else if (z == 8) shape = 27U; /* w_resize */
+    else if (hidx >= 0) shape = 9U; /* pointer (hand) */
+    if (shape != g_wl.active_shape) {
+        g_wl.active_shape = shape;
+        g_wl.wl_proxy_marshal(g_wl.cs_dev, 1 /* set_shape */, g_wl.enter_serial, shape);
+    }
 }
 
 static void wl_on_ping(void *d, void *b, uint32_t s) { (void)d; g_wl.wl_proxy_marshal(b, 3, s); }
@@ -106,9 +147,9 @@ static void wl_on_buf_release(void *d, void *buf) {
     int idx = (int)(intptr_t)d;
     if (idx >= 0 && idx < 2) {
         if (g_wl.bufs[idx] == buf) g_wl.buf_busy[idx] = 0;
-        else if (buf) g_wl.wl_proxy_destroy(buf);
+        else if (buf) wl_destroy_buf(buf);
     } else if (buf) {
-        g_wl.wl_proxy_destroy(buf);
+        wl_destroy_buf(buf);
     }
 }
 static const void *wl_buf_cbs[1] = {(const void *)wl_on_buf_release};
@@ -116,20 +157,27 @@ static const void *wl_buf_cbs[1] = {(const void *)wl_on_buf_release};
 static void wl_on_ptr_enter(void *d, void *p, uint32_t ser, void *s, int32_t sx, int32_t sy) {
     (void)d; (void)p; (void)s;
     g_wl.last_serial = ser;
+    g_wl.enter_serial = ser;
+    g_wl.active_shape = 0U;
     g_wl.mx = sx >> 8; g_wl.my = sy >> 8;
     int lmx = vga_phys_to_log(g_wl.mx), lmy = vga_phys_to_log(g_wl.my);
     g_mouse_x = lmx; g_mouse_y = lmy;
     g_hover_idx = find_hit_at(lmx, lmy);
+    wl_update_cursor(g_wl.mx, g_wl.my, g_hover_idx);
     g_need_redraw = 1;
 }
 static void wl_on_ptr_leave(void *d, void *p, uint32_t ser, void *s) {
     (void)d; (void)p; (void)ser; (void)s;
+    g_wl.enter_serial = 0U;
+    g_wl.active_shape = 0U;
     vga_on_pointer_leave();
 }
 static void wl_on_ptr_motion(void *d, void *p, uint32_t t, int32_t sx, int32_t sy) {
     (void)d; (void)p; (void)t;
     g_wl.mx = sx >> 8; g_wl.my = sy >> 8;
-    vga_on_pointer_move(vga_phys_to_log(g_wl.mx), vga_phys_to_log(g_wl.my));
+    int lmx = vga_phys_to_log(g_wl.mx), lmy = vga_phys_to_log(g_wl.my);
+    vga_on_pointer_move(lmx, lmy);
+    wl_update_cursor(g_wl.mx, g_wl.my, g_hover_idx);
 }
 static void wl_on_ptr_button(void *d, void *p, uint32_t ser, uint32_t t, uint32_t btn, uint32_t st) {
     (void)d; (void)p; (void)t;
@@ -164,11 +212,14 @@ static void wl_on_ptr_axis(void *d, void *p, uint32_t t, uint32_t axis, int32_t 
     (void)d; (void)p; (void)t;
     if (axis == 0) vga_handle_scroll_notches((double)val / 2560.0);
 }
-static void wl_noop_v(void) {}
+static void wl_on_ptr_frame(void *d, void *p) { (void)d; (void)p; }
+static void wl_on_ptr_axis_src(void *d, void *p, uint32_t src) { (void)d; (void)p; (void)src; }
+static void wl_on_ptr_axis_stop(void *d, void *p, uint32_t t, uint32_t axis) { (void)d; (void)p; (void)t; (void)axis; }
+static void wl_on_ptr_axis_disc(void *d, void *p, uint32_t axis, int32_t disc) { (void)d; (void)p; (void)axis; (void)disc; }
 static const void *wl_ptr_cbs[9] = {
     (const void *)wl_on_ptr_enter, (const void *)wl_on_ptr_leave, (const void *)wl_on_ptr_motion,
-    (const void *)wl_on_ptr_button, (const void *)wl_on_ptr_axis, (const void *)wl_noop_v,
-    (const void *)wl_noop_v, (const void *)wl_noop_v, (const void *)wl_noop_v
+    (const void *)wl_on_ptr_button, (const void *)wl_on_ptr_axis, (const void *)wl_on_ptr_frame,
+    (const void *)wl_on_ptr_axis_src, (const void *)wl_on_ptr_axis_stop, (const void *)wl_on_ptr_axis_disc
 };
 
 static void wl_on_kbd_key(void *d, void *k, uint32_t ser, uint32_t t, uint32_t key, uint32_t st) {
@@ -213,31 +264,68 @@ static void wl_on_kbd_leave(void *d, void *k, uint32_t ser, void *s) {
     g_wl.ctrl_down = 0;
     g_wl.shift_down = 0;
 }
+static void wl_on_kbd_keymap(void *d, void *k, uint32_t fmt, int32_t fd, uint32_t sz) {
+    (void)d; (void)k; (void)fmt; (void)sz;
+    if (fd >= 0) close(fd);
+}
+static void wl_on_kbd_enter(void *d, void *k, uint32_t ser, void *s, WlArray *keys) {
+    (void)d; (void)k; (void)ser; (void)s; (void)keys;
+}
+static void wl_on_kbd_repeat(void *d, void *k, int32_t rate, int32_t delay) {
+    (void)d; (void)k; (void)rate; (void)delay;
+}
 static const void *wl_kbd_cbs[6] = {
-    (const void *)wl_noop_v, (const void *)wl_noop_v, (const void *)wl_on_kbd_leave,
-    (const void *)wl_on_kbd_key, (const void *)wl_on_kbd_mods, (const void *)wl_noop_v
+    (const void *)wl_on_kbd_keymap, (const void *)wl_on_kbd_enter, (const void *)wl_on_kbd_leave,
+    (const void *)wl_on_kbd_key, (const void *)wl_on_kbd_mods, (const void *)wl_on_kbd_repeat
 };
+
+static void wl_release_pointer(void) {
+    if (g_wl.cs_dev) {
+        g_wl.wl_proxy_marshal(g_wl.cs_dev, 0 /* destroy */);
+        g_wl.wl_proxy_destroy(g_wl.cs_dev);
+        g_wl.cs_dev = NULL;
+    }
+    if (g_wl.pointer) {
+        if (g_wl.seat_ver >= 3U) g_wl.wl_proxy_marshal(g_wl.pointer, 1 /* wl_pointer::release */);
+        g_wl.wl_proxy_destroy(g_wl.pointer);
+        g_wl.pointer = NULL;
+    }
+    g_wl.enter_serial = 0U;
+    g_wl.active_shape = 0U;
+}
+
+static void wl_release_keyboard(void) {
+    if (g_wl.keyboard) {
+        if (g_wl.seat_ver >= 3U) g_wl.wl_proxy_marshal(g_wl.keyboard, 0 /* wl_keyboard::release */);
+        g_wl.wl_proxy_destroy(g_wl.keyboard);
+        g_wl.keyboard = NULL;
+    }
+    g_wl.ctrl_down = 0;
+    g_wl.shift_down = 0;
+}
 
 static void wl_on_seat_caps(void *d, void *seat, uint32_t caps) {
     (void)d;
     if ((caps & 1U) && !g_wl.pointer) {
         g_wl.pointer = g_wl.wl_proxy_marshal_constructor(seat, 0, g_wl.i_pointer, NULL);
-        if (g_wl.pointer) g_wl.wl_proxy_add_listener(g_wl.pointer, (void (**)(void))wl_ptr_cbs, NULL);
+        if (g_wl.pointer) {
+            g_wl.wl_proxy_add_listener(g_wl.pointer, (void (**)(void))wl_ptr_cbs, NULL);
+            if (g_wl.csm && !g_wl.cs_dev) {
+                g_wl.cs_dev = g_wl.wl_proxy_marshal_constructor(g_wl.csm, 1 /* get_pointer */, &wp_cs_dev_iface, NULL, g_wl.pointer);
+            }
+        }
     } else if (!(caps & 1U) && g_wl.pointer) {
-        g_wl.wl_proxy_destroy(g_wl.pointer);
-        g_wl.pointer = NULL;
+        wl_release_pointer();
     }
     if ((caps & 2U) && !g_wl.keyboard) {
         g_wl.keyboard = g_wl.wl_proxy_marshal_constructor(seat, 1, g_wl.i_keyboard, NULL);
         if (g_wl.keyboard) g_wl.wl_proxy_add_listener(g_wl.keyboard, (void (**)(void))wl_kbd_cbs, NULL);
     } else if (!(caps & 2U) && g_wl.keyboard) {
-        g_wl.wl_proxy_destroy(g_wl.keyboard);
-        g_wl.keyboard = NULL;
-        g_wl.ctrl_down = 0;
-        g_wl.shift_down = 0;
+        wl_release_keyboard();
     }
 }
-static const void *wl_seat_cbs[2] = {(const void *)wl_on_seat_caps, (const void *)wl_noop_v};
+static void wl_on_seat_name(void *d, void *seat, const char *name) { (void)d; (void)seat; (void)name; }
+static const void *wl_seat_cbs[2] = {(const void *)wl_on_seat_caps, (const void *)wl_on_seat_name};
 static const void *wl_shm_cbs[1]  = {(const void *)wl_on_shm_fmt};
 static const void *wl_xdg_wm_cbs[1] = {(const void *)wl_on_ping};
 
@@ -251,11 +339,24 @@ static void wl_on_top_cfg(void *d, void *top, int32_t w, int32_t h, WlArray *sta
             if (st[i] == 1U /* XDG_TOPLEVEL_STATE_MAXIMIZED */) { is_max = 1; break; }
         }
     }
+    int was_max = g_is_maximized;
+    if (is_max && !was_max && g_client_w > 0 && g_client_h > 0) {
+        g_wl.restore_w = g_client_w;
+        g_wl.restore_h = g_client_h;
+    }
     g_is_maximized = is_max;
-    if (w > 0 && h > 0) { g_wl.pending_w = w; g_wl.pending_h = h; }
+    if (w > 0 && h > 0) {
+        g_wl.pending_w = w;
+        g_wl.pending_h = h;
+    } else if (!is_max && was_max && g_wl.restore_w > 0 && g_wl.restore_h > 0) {
+        g_wl.pending_w = g_wl.restore_w;
+        g_wl.pending_h = g_wl.restore_h;
+    }
 }
 static void wl_on_top_close(void *d, void *top) { (void)d; (void)top; g_running = 0; }
-static const void *wl_top_cbs[4] = {(const void *)wl_on_top_cfg, (const void *)wl_on_top_close, (const void *)wl_noop_v, (const void *)wl_noop_v};
+static void wl_on_top_bounds(void *d, void *top, int32_t w, int32_t h) { (void)d; (void)top; (void)w; (void)h; }
+static void wl_on_top_caps(void *d, void *top, WlArray *caps) { (void)d; (void)top; (void)caps; }
+static const void *wl_top_cbs[4] = {(const void *)wl_on_top_cfg, (const void *)wl_on_top_close, (const void *)wl_on_top_bounds, (const void *)wl_on_top_caps};
 
 static void wl_on_surf_cfg(void *d, void *xs, uint32_t ser) {
     (void)d;
@@ -283,19 +384,26 @@ static void wl_on_global(void *d, void *reg, uint32_t name, const char *iface, u
         if (g_wl.shm) g_wl.wl_proxy_add_listener(g_wl.shm, (void (**)(void))wl_shm_cbs, NULL);
     } else if (strcmp(iface, "wl_seat") == 0 && !g_wl.seat) {
         uint32_t v = ver < 5 ? ver : 5;
+        g_wl.seat_ver = v;
         g_wl.seat = g_wl.wl_proxy_marshal_constructor_versioned(reg, 0, g_wl.i_seat, v, name, iface, v, NULL);
         if (g_wl.seat) g_wl.wl_proxy_add_listener(g_wl.seat, (void (**)(void))wl_seat_cbs, NULL);
     } else if (strcmp(iface, "xdg_wm_base") == 0 && !g_wl.xdg_base) {
         uint32_t v = ver < 2 ? ver : 2;
         g_wl.xdg_base = g_wl.wl_proxy_marshal_constructor_versioned(reg, 0, &xdg_wm_base_iface, v, name, iface, v, NULL);
         if (g_wl.xdg_base) g_wl.wl_proxy_add_listener(g_wl.xdg_base, (void (**)(void))wl_xdg_wm_cbs, NULL);
+    } else if (strcmp(iface, "wp_cursor_shape_manager_v1") == 0 && !g_wl.csm) {
+        g_wl.csm = g_wl.wl_proxy_marshal_constructor_versioned(reg, 0, &wp_csm_iface, 1, name, iface, 1, NULL);
+        if (g_wl.csm && g_wl.pointer && !g_wl.cs_dev) {
+            g_wl.cs_dev = g_wl.wl_proxy_marshal_constructor(g_wl.csm, 1 /* get_pointer */, &wp_cs_dev_iface, NULL, g_wl.pointer);
+        }
     }
 }
-static const void *wl_reg_cbs[2] = {(const void *)wl_on_global, (const void *)wl_noop_v};
+static void wl_on_global_remove(void *d, void *reg, uint32_t name) { (void)d; (void)reg; (void)name; }
+static const void *wl_reg_cbs[2] = {(const void *)wl_on_global, (const void *)wl_on_global_remove};
 
 static int wl_alloc_shm_slot(int slot, int W, int H) {
     size_t sz = (size_t)W * (size_t)H * 4U;
-    if (g_wl.bufs[slot] && !g_wl.buf_busy[slot]) { g_wl.wl_proxy_destroy(g_wl.bufs[slot]); }
+    if (g_wl.bufs[slot] && !g_wl.buf_busy[slot]) { wl_destroy_buf(g_wl.bufs[slot]); }
     g_wl.bufs[slot] = NULL;
     g_wl.buf_busy[slot] = 0;
     if (g_wl.shm_px[slot]) { munmap(g_wl.shm_px[slot], g_wl.shm_sz[slot]); g_wl.shm_px[slot] = NULL; }
@@ -442,11 +550,16 @@ static int run_wayland_gui(const char *initial_audio, int self_test, const char 
     int wfd = g_wl.wl_display_get_fd(g_wl.dpy);
     double cfg_t0 = linux_now_ms();
     while (g_running && !g_wl.configured) {
-        while (g_wl.wl_display_prepare_read(g_wl.dpy) != 0) {
+        int prepared = 0;
+        while (g_running && !g_wl.configured) {
+            if (g_wl.wl_display_prepare_read(g_wl.dpy) == 0) {
+                prepared = 1;
+                break;
+            }
             if (g_wl.wl_display_dispatch_pending(g_wl.dpy) < 0) { g_running = 0; break; }
         }
-        if (!g_running || g_wl.configured) {
-            g_wl.wl_display_cancel_read(g_wl.dpy);
+        if (!prepared || !g_running || g_wl.configured) {
+            if (prepared) g_wl.wl_display_cancel_read(g_wl.dpy);
             break;
         }
         g_wl.wl_display_flush(g_wl.dpy);
@@ -466,15 +579,26 @@ static int run_wayland_gui(const char *initial_audio, int self_test, const char 
         } else {
             g_wl.wl_display_cancel_read(g_wl.dpy);
         }
-        if (!g_wl.configured && (linux_now_ms() - cfg_t0) > 1500.0) {
-            if (g_wl.xdg_top)  g_wl.wl_proxy_destroy(g_wl.xdg_top);
-            if (g_wl.xdg_surf) g_wl.wl_proxy_destroy(g_wl.xdg_surf);
-            if (g_wl.surf)     g_wl.wl_proxy_destroy(g_wl.surf);
-            g_wl.wl_display_disconnect(g_wl.dpy);
-            memset(&g_wl, 0, sizeof(g_wl));
-            return -1;
-        }
+        if (!g_wl.configured && (linux_now_ms() - cfg_t0) > 1500.0) break;
     }
+    if (!g_wl.configured) {
+        wl_release_pointer();
+        wl_release_keyboard();
+        if (g_wl.csm)      { g_wl.wl_proxy_marshal(g_wl.csm, 0); g_wl.wl_proxy_destroy(g_wl.csm); }
+        if (g_wl.xdg_top)  g_wl.wl_proxy_destroy(g_wl.xdg_top);
+        if (g_wl.xdg_surf) g_wl.wl_proxy_destroy(g_wl.xdg_surf);
+        if (g_wl.surf)     g_wl.wl_proxy_destroy(g_wl.surf);
+        if (g_wl.xdg_base) g_wl.wl_proxy_destroy(g_wl.xdg_base);
+        if (g_wl.seat)     g_wl.wl_proxy_destroy(g_wl.seat);
+        if (g_wl.shm)      g_wl.wl_proxy_destroy(g_wl.shm);
+        if (g_wl.comp)     g_wl.wl_proxy_destroy(g_wl.comp);
+        if (g_wl.reg)      g_wl.wl_proxy_destroy(g_wl.reg);
+        g_wl.wl_display_disconnect(g_wl.dpy);
+        memset(&g_wl, 0, sizeof(g_wl));
+        g_using_wayland = 0;
+        return -1;
+    }
+    g_using_wayland = 1;
     wl_present();
 
     if (initial_audio && initial_audio[0]) vga_launch_async_file_analysis(initial_audio);
@@ -493,10 +617,18 @@ static int run_wayland_gui(const char *initial_audio, int self_test, const char 
 
     double last_a = linux_now_ms(), last_l = linux_now_ms();
     while (g_running) {
-        while (g_wl.wl_display_prepare_read(g_wl.dpy) != 0) {
+        int prepared = 0;
+        while (g_running) {
+            if (g_wl.wl_display_prepare_read(g_wl.dpy) == 0) {
+                prepared = 1;
+                break;
+            }
             if (g_wl.wl_display_dispatch_pending(g_wl.dpy) < 0) { g_running = 0; break; }
         }
-        if (!g_running) break;
+        if (!prepared || !g_running) {
+            if (prepared) g_wl.wl_display_cancel_read(g_wl.dpy);
+            break;
+        }
         g_wl.wl_display_flush(g_wl.dpy);
 
         struct pollfd pfd = {wfd, POLLIN, 0};
@@ -523,11 +655,12 @@ static int run_wayland_gui(const char *initial_audio, int self_test, const char 
     stop_audio_playback();
     join_finished_analyze_thread();
     for (int i = 0; i < 2; ++i) {
-        if (g_wl.bufs[i]) g_wl.wl_proxy_destroy(g_wl.bufs[i]);
+        if (g_wl.bufs[i]) wl_destroy_buf(g_wl.bufs[i]);
         if (g_wl.shm_px[i]) munmap(g_wl.shm_px[i], g_wl.shm_sz[i]);
     }
-    if (g_wl.pointer)  g_wl.wl_proxy_destroy(g_wl.pointer);
-    if (g_wl.keyboard) g_wl.wl_proxy_destroy(g_wl.keyboard);
+    wl_release_pointer();
+    wl_release_keyboard();
+    if (g_wl.csm)      { g_wl.wl_proxy_marshal(g_wl.csm, 0); g_wl.wl_proxy_destroy(g_wl.csm); }
     if (g_wl.xdg_top)  g_wl.wl_proxy_destroy(g_wl.xdg_top);
     if (g_wl.xdg_surf) g_wl.wl_proxy_destroy(g_wl.xdg_surf);
     if (g_wl.surf)     g_wl.wl_proxy_destroy(g_wl.surf);
@@ -537,6 +670,7 @@ static int run_wayland_gui(const char *initial_audio, int self_test, const char 
     if (g_wl.comp)     g_wl.wl_proxy_destroy(g_wl.comp);
     if (g_wl.reg)      g_wl.wl_proxy_destroy(g_wl.reg);
     if (g_wl.dpy)      g_wl.wl_display_disconnect(g_wl.dpy);
+    g_using_wayland = 0;
     return 0;
 }
 

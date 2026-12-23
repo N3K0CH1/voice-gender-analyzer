@@ -84,7 +84,7 @@ static void check_fmt_row_parity(const char *tbl_name, int row_idx, const char *
 }
 
 static void test_i18n_and_ext_catalog(void) {
-    CHECK(strcmp(VGA_APP_VERSION, "v1.5.3") == 0, "Expected VGA_APP_VERSION v1.5.3, got %s", VGA_APP_VERSION);
+    CHECK(strcmp(VGA_APP_VERSION, "v1.5.4") == 0, "Expected VGA_APP_VERSION v1.5.4, got %s", VGA_APP_VERSION);
     CHECK(VGA_NUM_LANGS == 16, "Expected 16 languages, got %d", VGA_NUM_LANGS);
 
     CHECK(vga_lang_idx("en") == 0, "en idx");
@@ -107,7 +107,7 @@ static void test_i18n_and_ext_catalog(void) {
             const char *s = vga_ui(li, k);
             CHECK(s && s[0] != '\0', "Empty UI key %d lang %d", k, li);
             if (k == U_RPT_FOOTER) {
-                CHECK(strstr(s, "v1.5.3") != NULL, "U_RPT_FOOTER[%d] missing v1.5.3: %s", li, s);
+                CHECK(strstr(s, "v1.5.4") != NULL, "U_RPT_FOOTER[%d] missing v1.5.4: %s", li, s);
             }
             char tok[16][16];
             int n = extract_printf_tokens(s, tok);
@@ -478,7 +478,7 @@ static void test_dsp_coaching_and_cloning(void) {
             }
         }
         char *md = vga_format_markdown_ex(&r_clone, VGA_LANG_CODES[li], "combined", "female", 10.0, "2026-12-08 00:00:00");
-        CHECK(md != NULL && strstr(md, "v1.5.3") != NULL && strstr(md, "2026-12-08 00:00:00") != NULL, "Markdown check li=%d", li);
+        CHECK(md != NULL && strstr(md, "v1.5.4") != NULL && strstr(md, "2026-12-08 00:00:00") != NULL, "Markdown check li=%d", li);
         free(md);
     }
     vga_free_result(&r_clone);
@@ -888,6 +888,94 @@ int main(void) {
             vga_free_audio_data(&mad);
             munmap(mb, msz);
             free(mw);
+        }
+
+        /* v1.5.4 regression checks */
+        /* 10. YIN tau_min rising shoulder (228 Hz with weak H1 + strong H2 at 456 Hz, valley at tau=35 < tau_min=36)
+               & 105 Hz H5 valley floor */
+        {
+            const int sr16 = 16000;
+            const int n16 = 2048;
+            double sig[2048];
+            const double pi = 3.14159265358979323846;
+            for (int i = 0; i < n16; ++i) {
+                double t = (double)i / (double)sr16;
+                sig[i] = 0.15 * sin(2.0 * pi * 228.0 * t) + 1.0 * sin(2.0 * pi * 456.0 * t);
+            }
+            double f0s[4] = {0}, aps[4] = {0}, hnrs[4] = {0}, rmss[4] = {0}, zcrs[4] = {0};
+            CHECK(vga_yin_pitch_track(sig, n16, sr16, 160, 480, 36, 267, f0s, aps, hnrs, rmss, zcrs, 4) == 1, "yin shoulder ok");
+            CHECK(f0s[1] >= 221.0 && f0s[1] <= 235.0, "YIN tau_min rising shoulder locked onto bogus F0=%.1f Hz!", f0s[1]);
+
+            for (int i = 0; i < n16; ++i) {
+                double t = (double)i / (double)sr16;
+                sig[i] = 0.45 * sin(2.0 * pi * 105.0 * t) + 0.35 * sin(2.0 * pi * 210.0 * t)
+                       + 0.25 * sin(2.0 * pi * 315.0 * t) + 1.0 * sin(2.0 * pi * 525.0 * t);
+            }
+            CHECK(vga_yin_pitch_track(sig, n16, sr16, 160, 480, 36, 267, f0s, aps, hnrs, rmss, zcrs, 4) == 1, "yin valley ok");
+            CHECK(f0s[1] >= 103.5 && f0s[1] <= 106.5 && aps[1] < 0.05,
+                  "YIN valley floor missed true trough: f0=%.2f ap=%.4f", f0s[1], aps[1]);
+        }
+
+        /* 11. NULL array pointers in VgaResult must not crash vga_format_json(..., include_arrays=1) */
+        {
+            VgaResult r_null;
+            memset(&r_null, 0, sizeof(r_null));
+            snprintf(r_null.filename, sizeof(r_null.filename), "null_arr.wav");
+            r_null.n_segments = 3;
+            r_null.n_pitch_curve = 10;
+            r_null.n_vowel_points = 5;
+            r_null.n_modal_f0 = 8;
+            char *jn = vga_format_json(&r_null, "en", "beginner", "female", 1.0, 1);
+            CHECK(jn != NULL && strstr(jn, "\"vowel_points\": []") != NULL, "vga_format_json NULL array guard failed");
+            free(jn);
+        }
+
+        /* 12. vga_estimate_bandwidth NULL x44 safety & strictly sub-400Hz band-silence check */
+        {
+            double x16_sub[8000];
+            for (int i = 0; i < 8000; ++i) x16_sub[i] = 0.3 * sin(2.0 * 3.1415926535 * 180.0 * (double)i / 16000.0);
+            int bw_null = vga_estimate_bandwidth(NULL, 0, x16_sub, 8000, 44100);
+            CHECK(bw_null > 0 && bw_null <= 8000, "vga_estimate_bandwidth(NULL x44) returned %d", bw_null);
+            double x44_low[22050];
+            for (int i = 0; i < 22050; ++i) x44_low[i] = 0.3 * sin(2.0 * 3.1415926535 * 180.0 * (double)i / 44100.0);
+            int bw_sil = vga_estimate_bandwidth(x44_low, 22050, x16_sub, 8000, 44100);
+            CHECK(bw_sil <= 4000, "vga_estimate_bandwidth on 180Hz-only 44.1k falsely returned %d Hz!", bw_sil);
+        }
+
+        /* 13. Nonbinary breathy+fry coaching in non-EN/DE languages must NOT emit female 210 Hz card,
+               and Pillar 2 status threshold must require >= 5000 Hz */
+        {
+            VgaResult r_nb_gl;
+            memset(&r_nb_gl, 0, sizeof(r_nb_gl));
+            r_nb_gl.f0_median = 160.0;
+            r_nb_gl.vtl_cm = 15.8;
+            r_nb_gl.effective_bandwidth_hz = 4500;
+            r_nb_gl.scores.has_prob[0] = 1; r_nb_gl.scores.probs[0] = 0.50;
+            r_nb_gl.scores.has_prob[1] = 1; r_nb_gl.scores.probs[1] = 0.50;
+            r_nb_gl.scores.has_prob[3] = 1; r_nb_gl.scores.probs[3] = 0.85;
+            r_nb_gl.has_h1_h2 = 1;
+            r_nb_gl.h1_h2_median_db = 8.5;
+            r_nb_gl.vocal_fry_pct = 9.0;
+            const char *langs_chk[4] = {"es", "fr", "ja", "ru"};
+            for (int i = 0; i < 4; ++i) {
+                VgaCoachItem ci[6];
+                int nci = vga_build_coaching(&r_nb_gl, "nonbinary", langs_chk[i], ci, 6);
+                int found_gl = 0;
+                for (int c = 0; c < nci; ++c) {
+                    if (strcmp(ci[c].key, "glottal") == 0) {
+                        found_gl = 1;
+                        CHECK(strstr(ci[c].exercise_steps, "210") == NULL && strstr(ci[c].what_to_do, "210") == NULL,
+                              "Nonbinary breathy+fry emitted female 210 Hz card in lang=%s!", langs_chk[i]);
+                    }
+                }
+                CHECK(found_gl == 1, "Missing nonbinary glottal card in lang=%s", langs_chk[i]);
+            }
+            char nm[64], sn[32], st[32], ms[128], nr_s[128], in_s[256];
+            vga_build_pillar_text(&r_nb_gl, 1, "en", "beginner", nm, 64, sn, 32, st, 32, ms, 128, nr_s, 128, in_s, 256);
+            CHECK(strcmp(st, vga_ui(0, U_LIMITED)) == 0, "4500 Hz Pillar 2 should be Limited, got %s", st);
+            r_nb_gl.effective_bandwidth_hz = 5000;
+            vga_build_pillar_text(&r_nb_gl, 1, "en", "beginner", nm, 64, sn, 32, st, 32, ms, 128, nr_s, 128, in_s, 256);
+            CHECK(strcmp(st, vga_ui(0, U_ACTIVE)) == 0, "5000 Hz Pillar 2 should be Active, got %s", st);
         }
     }
 

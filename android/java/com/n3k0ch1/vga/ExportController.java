@@ -371,25 +371,26 @@ final class ExportController {
                     }
                     AudioMediaHelper.writeBytesToUri(appCtx, uri, payload);
                     ok = true;
-                } catch (Exception ignored) {
+                } catch (Throwable ignored) {
                     if (uri != null) {
                         try { DocumentsContract.deleteDocument(appCtx.getContentResolver(), uri); } catch (Throwable ignoredDel) {}
                     }
-                }
-                final boolean success = ok;
-                act.runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        act.exportBusy = false;
-                        if (act.isFinishing() || act.isDestroyed()) return;
-                        if (success) {
-                            Toast.makeText(act, act.ui[savedToastKeyForKind(reqCode)], Toast.LENGTH_SHORT).show();
-                            act.showExportSheet = false;
-                        } else {
-                            Toast.makeText(act, act.ui[NativeBridge.U_TOAST_SAVE_ERR], Toast.LENGTH_LONG).show();
+                } finally {
+                    final boolean success = ok;
+                    act.runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            act.exportBusy = false;
+                            if (act.isFinishing() || act.isDestroyed()) return;
+                            if (success) {
+                                Toast.makeText(act, act.ui[savedToastKeyForKind(reqCode)], Toast.LENGTH_SHORT).show();
+                                act.showExportSheet = false;
+                            } else {
+                                Toast.makeText(act, act.ui[NativeBridge.U_TOAST_SAVE_ERR], Toast.LENGTH_LONG).show();
+                            }
+                            act.rebuildModalOverlay();
                         }
-                        act.rebuildModalOverlay();
-                    }
-                });
+                    });
+                }
             }
         }, "VgaWriteExport").start();
     }

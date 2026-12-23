@@ -45,20 +45,22 @@ gcc -std=gnu11 -O2 -no-pie -s \
 chmod 755 "${OUT}"
 
 echo "=== ELF Audit ==="
-file "${OUT}"
-readelf -d "${OUT}" | grep NEEDED
+if command -v file >/dev/null 2>&1; then
+    file "${OUT}"
+fi
+LC_ALL=C readelf -d "${OUT}" | grep NEEDED
 
-if readelf -d "${OUT}" | grep NEEDED | grep -qvE '\[(libdl\.so\.2|libpthread\.so\.0|libm\.so\.6|libc\.so\.6)\]'; then
+if LC_ALL=C readelf -d "${OUT}" | grep NEEDED | grep -qvE '\[(libdl\.so\.2|libpthread\.so\.0|libm\.so\.6|libc\.so\.6)\]'; then
     echo "ERROR: Unexpected DT_NEEDED library detected!"
     exit 1
 fi
 
-BAD_SYMVERS="$(readelf --dyn-syms -W "${OUT}" | grep -E '@GLIBC_2\.(1[89]|[2-9][0-9])' || true)"
+BAD_SYMVERS="$(LC_ALL=C readelf --dyn-syms -W "${OUT}" | grep -oE '@GLIBC_[^[:space:]()]+' | sort -u | grep -vE '^@GLIBC_2\.(2\.5|3(\.[234])?|4|5|6|7|8|9|1[0-7])$' || true)"
 if [ -n "${BAD_SYMVERS}" ]; then
     echo "ERROR: Disallowed >GLIBC_2.17 symbol versions found:"
     echo "${BAD_SYMVERS}"
     exit 1
 fi
 
-readelf -V "${OUT}" | grep -E 'Version needs|File:|Name:'
+LC_ALL=C readelf -V "${OUT}" | grep -E 'Version needs|File:|Name:'
 echo "SUCCESS: Built portable native ${OUT} ($(wc -c < "${OUT}") bytes)"

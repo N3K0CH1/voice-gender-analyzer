@@ -190,8 +190,9 @@ static int       g_show_onboarding    = 0;
 static int       g_show_onb_lang_menu = 0;
 static int       g_show_hdr_lang_menu = 0;
 static int       g_show_take_menu     = 0;
-static int       g_analyzing          = 0;
-static int       g_is_maximized       = 0;
+static volatile int g_analyzing          = 0;
+static int          g_reanalyze_pending  = 0;
+static int          g_is_maximized       = 0;
 
 static char      g_error_msg[256]      = "";
 static double    g_copied_until_ms     = 0.0;
@@ -277,12 +278,18 @@ static inline void ensure_scratch(void) {
     if (!g_sc) g_sc = (UiScratch *)calloc(1, sizeof(UiScratch));
 }
 
-static inline void invalidate_md_cache(void) {
+static inline void invalidate_md_cache_locked(void) {
     if (g_sc && g_sc->md_cache) {
         free(g_sc->md_cache);
         g_sc->md_cache = NULL;
         g_sc->md_valid = 0;
     }
+}
+
+static inline void invalidate_md_cache(void) {
+    VGA_LOCK();
+    invalidate_md_cache_locked();
+    VGA_UNLOCK();
 }
 
 static char *get_cached_or_format_markdown_locked(void) {
@@ -475,7 +482,7 @@ static int vga_session_select_take_locked(int idx) {
     g_cached_from_take_pcm = (g_play_n >= 11025) ? 1 : 0;
     snprintf(g_cached_name, sizeof(g_cached_name), "%.127s", g_res.filename);
     snprintf(g_cached_path, sizeof(g_cached_path), "%.511s", g_res.filepath);
-    invalidate_md_cache();
+    invalidate_md_cache_locked();
     return 1;
 }
 

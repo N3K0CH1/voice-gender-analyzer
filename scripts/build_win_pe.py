@@ -719,6 +719,7 @@ def main():
         subprocess.check_call([
             "gcc", "-O2", "-msse2", "-mfpmath=sse",
             "-mabi=ms", "-fno-shrink-wrap", "-ffreestanding", "-fPIE",
+            "-fstack-clash-protection",
             "-fno-stack-protector", "-mno-red-zone", "-fno-asynchronous-unwind-tables",
             "-Wall", "-Wextra", "-Wno-unused-parameter",
             "-Wframe-larger-than=2048", "-Werror=frame-larger-than=2048",

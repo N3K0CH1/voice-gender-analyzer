@@ -20,10 +20,18 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <sys/syscall.h>
 
 #include "linux_compat.h"
 
 static double linux_now_ms(void) {
+    struct timespec ts;
+    memset(&ts, 0, sizeof(ts));
+#ifdef SYS_clock_gettime
+    if (syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &ts) == 0) {
+        return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec * 1e-6;
+    }
+#endif
     struct timeval tv;
     static int64_t g_prev_us = 0;
     gettimeofday(&tv, NULL);
@@ -58,6 +66,7 @@ static pthread_mutex_t g_cs = PTHREAD_MUTEX_INITIALIZER;
 #define VGA_UNLOCK() pthread_mutex_unlock(&g_cs)
 
 static int          g_cairo_dirty = 0;
+static int          g_using_wayland = 0;
 static volatile int g_need_redraw = 1;
 static volatile int g_running     = 1;
 static char        *g_clip_text   = NULL;
@@ -259,7 +268,7 @@ static int linux_decode_with_optional_ffmpeg(
         close(pfd[1]);
         char safe_path[1028];
         const char *ff_in = path;
-        if (path[0] == '-') {
+        if (path[0] != '/' && (path[0] == '-' || strchr(path, ':') != NULL)) {
             snprintf(safe_path, sizeof(safe_path), "./%s", path);
             ff_in = safe_path;
         }

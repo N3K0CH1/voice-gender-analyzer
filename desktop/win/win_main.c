@@ -62,6 +62,8 @@ static int win_vk_to_vkey(WPARAM wp) {
     return VKEY_NONE;
 }
 
+static int g_releasing_capture = 0;
+
 static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_NCCALCSIZE:
@@ -175,14 +177,19 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
         }
 
         case WM_LBUTTONUP:
+            g_releasing_capture = 1;
             __imp_ReleaseCapture();
+            g_releasing_capture = 0;
             vga_on_pointer_up(vga_phys_to_log(VGA_GET_X_LPARAM(lp)), vga_phys_to_log(VGA_GET_Y_LPARAM(lp)));
             return 0;
 
         case WM_CAPTURECHANGED:
-            g_scrub_act = 0;
-            g_scrub_dragged = 0;
-            g_down_idx = -1;
+            if (!g_releasing_capture) {
+                g_scrub_act = 0;
+                g_scrub_dragged = 0;
+                g_down_idx = -1;
+                __imp_InvalidateRect(hwnd, NULL, 0);
+            }
             return 0;
 
         case WM_DPICHANGED: {
@@ -234,7 +241,8 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
 
         case MM_WIM_DATA: {
             WAVEHDR *hdr = (WAVEHDR *)lp;
-            if (g_live_active && !g_shutting_down && g_wave_in && (HWAVEIN)wp == g_wave_in && hdr) {
+            if (g_live_active && !g_shutting_down && g_wave_in && (HWAVEIN)wp == g_wave_in &&
+                hdr && hdr->dwUser == g_capture_gen) {
                 if (hdr->dwBytesRecorded >= 2) {
                     int ns = (int)(hdr->dwBytesRecorded / 2);
                     if (ns > LIVE_CHUNK_SAMPLES) ns = LIVE_CHUNK_SAMPLES;
@@ -242,7 +250,7 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
                     for (int i = 0; i < ns; ++i) g_winmm_fbuf[i] = (float)pcm16[i] / 32768.0f;
                     vga_live_append_samples(g_winmm_fbuf, ns);
                 }
-                if (g_live_active && !g_shutting_down && g_wave_in) {
+                if (g_live_active && !g_shutting_down && g_wave_in && hdr->dwUser == g_capture_gen) {
                     hdr->dwBytesRecorded = 0;
                     if (__imp_waveInAddBuffer(g_wave_in, hdr, sizeof(WAVEHDR)) != 0) {
                         stop_winmm_capture();
@@ -253,10 +261,9 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
 
-        case 0x03BFU /* MM_WIM_CLOSE */:
-            if (g_live_active && !g_shutting_down) {
-                g_live_active = 0;
-                g_wave_in = NULL;
+        case MM_WIM_CLOSE:
+            if (g_live_active && !g_shutting_down && g_wave_in && (HWAVEIN)wp == g_wave_in) {
+                stop_winmm_capture();
                 vga_set_toast(vga_ui(vga_lang_idx(g_lang), U_NO_MIC), 1, 4000.0);
             }
             return 0;
@@ -311,7 +318,7 @@ static LRESULT MSABI wnd_proc(HWND hwnd, uint32_t msg, WPARAM wp, LPARAM lp) {
             __imp_KillTimer(hwnd, TIMER_ANIM);
             __imp_KillTimer(hwnd, TIMER_LIVE);
             stop_winmm_capture();
-            stop_win_audio_playback(3000U);
+            if (!stop_win_audio_playback(3000U)) g_skip_cs_delete = 1;
             join_finished_win_analyze_thread(INFINITE);
             destroy_fonts();
             vga_free_studio_icon_cache();
@@ -454,7 +461,7 @@ __attribute__((section(".text.startup"))) void MSABI mainCRTStartup(void) {
     WNDCLASSEXA wc;
     memset(&wc, 0, sizeof(wc));
     wc.cbSize = sizeof(wc);
-    wc.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
+    wc.style = CS_HREDRAW | CS_VREDRAW;
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = hInst;
     wc.hIcon = hAppIcon;
@@ -483,17 +490,25 @@ __attribute__((section(".text.startup"))) void MSABI mainCRTStartup(void) {
     uint32_t style = WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU | WS_CLIPCHILDREN;
     g_hwnd = __imp_CreateWindowExA(WS_EX_APPWINDOW, wc.lpszClassName, "Voice Gender & Acoustic Analyzer",
                                    style, wx, wy, ww, wh, NULL, NULL, hInst, NULL);
+    if (!g_hwnd) {
+        __imp_DeleteCriticalSection(&g_cs);
+        free(arg_pool);
+        free(argv);
+        __imp_ExitProcess(1);
+    }
     __imp_ShowWindow(g_hwnd, SW_SHOW);
     __imp_UpdateWindow(g_hwnd);
 
     MSG msg;
-    while (__imp_GetMessageA(&msg, NULL, 0, 0) > 0) {
+    memset(&msg, 0, sizeof(msg));
+    int gm = 0;
+    while ((gm = __imp_GetMessageA(&msg, NULL, 0, 0)) > 0) {
         __imp_TranslateMessage(&msg);
         __imp_DispatchMessageA(&msg);
     }
 
-    __imp_DeleteCriticalSection(&g_cs);
+    if (!g_skip_cs_delete) __imp_DeleteCriticalSection(&g_cs);
     free(arg_pool);
     free(argv);
-    __imp_ExitProcess((uint32_t)msg.wParam);
+    __imp_ExitProcess(gm < 0 ? 1U : (uint32_t)msg.wParam);
 }

@@ -298,7 +298,12 @@ extern uint16_t (MSABI *__imp_RegisterClassExA)(const WNDCLASSEXA *);
 extern HWND     (MSABI *__imp_CreateWindowExA)(uint32_t, const char *, const char *, uint32_t, int, int, int, int, HWND, HMENU, HINSTANCE, void *);
 extern BOOL     (MSABI *__imp_ShowWindow)(HWND, int);
 extern BOOL     (MSABI *__imp_UpdateWindow)(HWND);
+#define PM_REMOVE        0x0001U
+#define MM_WIM_OPEN      0x03BEU
+#define MM_WIM_CLOSE     0x03BFU
+#define MM_WIM_DATA      0x03C0U
 extern BOOL     (MSABI *__imp_GetMessageA)(MSG *, HWND, uint32_t, uint32_t);
+extern BOOL     (MSABI *__imp_PeekMessageA)(MSG *, HWND, uint32_t, uint32_t, uint32_t);
 extern BOOL     (MSABI *__imp_TranslateMessage)(const MSG *);
 extern LRESULT  (MSABI *__imp_DispatchMessageA)(const MSG *);
 extern LRESULT  (MSABI *__imp_DefWindowProcA)(HWND, uint32_t, WPARAM, LPARAM);

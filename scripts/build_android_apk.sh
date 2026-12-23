@@ -23,9 +23,14 @@ ZIPALIGN="$BT_DIR/zipalign"
 APKSIGNER="$BT_DIR/apksigner"
 KEYTOOL="$JDK_DIR/bin/keytool"
 
+NDK_DIR=""
 if [ -f "$TOOLCHAIN_ROOT/ndk_path.txt" ]; then
-    NDK_DIR="$(cat "$TOOLCHAIN_ROOT/ndk_path.txt")"
-else
+    CAND_NDK="$(cat "$TOOLCHAIN_ROOT/ndk_path.txt")"
+    if [ -x "$CAND_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]; then
+        NDK_DIR="$CAND_NDK"
+    fi
+fi
+if [ -z "$NDK_DIR" ]; then
     NDK_DIR="$(find "$SDK_DIR/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
 fi
 LLVM_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -142,19 +147,23 @@ fi
 if [ ! -f "$KEYSTORE" ]; then
     echo "=== Creating release signing keystore ==="
     mkdir -p "$(dirname "$KEYSTORE")"
-    "$KEYTOOL" -genkeypair -v -keystore "$KEYSTORE" -storetype PKCS12 \
-        -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
-        -storepass "$KEY_PASS" -keypass "$KEY_PASS" \
-        -dname "CN=N3K0CH1, OU=VoiceGenderAnalyzer, O=N3K0CH1, L=Online, S=Online, C=DE"
+    (
+        umask 077
+        VGA_SIGN_PASS="$KEY_PASS" "$KEYTOOL" -genkeypair -v -keystore "$KEYSTORE" -storetype PKCS12 \
+            -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass:env VGA_SIGN_PASS -keypass:env VGA_SIGN_PASS \
+            -dname "CN=N3K0CH1, OU=VoiceGenderAnalyzer, O=N3K0CH1, L=Online, S=Online, C=DE"
+    )
+    chmod 600 "$KEYSTORE"
 fi
 
 OUT_APK="${VGA_ANDROID_OUT:-$ROOT_DIR/VoiceGenderAnalyzer-android-universal.apk}"
 mkdir -p "$(dirname "$OUT_APK")"
-"$APKSIGNER" sign \
+VGA_SIGN_PASS="$KEY_PASS" "$APKSIGNER" sign \
     --ks "$KEYSTORE" \
     --ks-key-alias "$KEY_ALIAS" \
-    --ks-pass "pass:$KEY_PASS" \
-    --key-pass "pass:$KEY_PASS" \
+    --ks-pass env:VGA_SIGN_PASS \
+    --key-pass env:VGA_SIGN_PASS \
     --v1-signing-enabled true \
     --v2-signing-enabled true \
     --v3-signing-enabled true \
@@ -166,4 +175,4 @@ rm -f "${OUT_APK}.idsig"
 if [ "${KEEP_ANDROID_BUILD:-0}" != "1" ]; then
     rm -rf "$BUILD_DIR"
 fi
-echo "SUCCESS: Built $(ls -lh "$OUT_APK" | awk '{print $5, $9}')"
+echo "SUCCESS: Built $(du -h "$OUT_APK" | cut -f1) $OUT_APK"

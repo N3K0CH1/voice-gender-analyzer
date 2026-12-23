@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generates GNU x86_64 assembly for the PE32+ .idata section (Descriptors, ILT, IAT, Hint/Names).
-Notice ___chkstk_ms is intentionally omitted so any accidental >4 KB Win64 stack probe fails at link time!
+___chkstk_ms is omitted; stack probing is handled inline via -fstack-clash-protection.
 """
 import pathlib
 import sys
@@ -26,7 +26,7 @@ IMPORTS = [
     ]),
     ("USER32.dll", [
         "RegisterClassExA", "CreateWindowExA", "ShowWindow", "UpdateWindow",
-        "GetMessageA", "TranslateMessage", "DispatchMessageA", "DefWindowProcA",
+        "GetMessageA", "PeekMessageA", "TranslateMessage", "DispatchMessageA", "DefWindowProcA",
         "PostQuitMessage", "BeginPaint", "EndPaint", "GetDC", "ReleaseDC",
         "InvalidateRect", "GetClientRect", "SetTimer", "KillTimer",
         "LoadCursorA", "LoadIconA", "PostMessageA", "DrawTextW", "DestroyWindow",

@@ -390,7 +390,7 @@ static int vga_execute_analyze_job(AnalyzeJob *job) {
             g_show_hdr_lang_menu = 0;
             g_show_take_menu = 0;
             g_error_msg[0] = '\0';
-            invalidate_md_cache();
+            invalidate_md_cache_locked();
             VGA_UNLOCK();
             vga_free_audio_data(&ws->audio);
         }
@@ -462,6 +462,12 @@ static inline int vga_can_reanalyze_locked(void) {
 static void vga_launch_reanalysis_with_gate(void) {
     VGA_LOCK();
     if (!vga_can_reanalyze_locked()) {
+        int has_full = (g_has_cached_audio && g_cached_audio.x16 != NULL && g_cached_audio.n16 >= 4000);
+        int has_take = (g_cached_from_take_pcm && g_play_n >= 11025 &&
+                        (g_play_pcm_raw != NULL || g_play_pcm_boost != NULL));
+        if (g_analyzing && (has_full || has_take)) {
+            g_reanalyze_pending = 1;
+        }
         VGA_UNLOCK();
         return;
     }
@@ -471,6 +477,12 @@ static void vga_launch_reanalysis_with_gate(void) {
 
     VGA_LOCK();
     if (!vga_can_reanalyze_locked()) {
+        int has_full = (g_has_cached_audio && g_cached_audio.x16 != NULL && g_cached_audio.n16 >= 4000);
+        int has_take = (g_cached_from_take_pcm && g_play_n >= 11025 &&
+                        (g_play_pcm_raw != NULL || g_play_pcm_boost != NULL));
+        if (g_analyzing && (has_full || has_take)) {
+            g_reanalyze_pending = 1;
+        }
         VGA_UNLOCK();
         return;
     }
@@ -478,6 +490,7 @@ static void vga_launch_reanalysis_with_gate(void) {
     if (!job) { VGA_UNLOCK(); return; }
     job->is_live = 2;
     job->gate = g_gate;
+    g_reanalyze_pending = 0;
     g_analyzing = 1;
     g_error_msg[0] = '\0';
     VGA_UNLOCK();
@@ -538,7 +551,7 @@ static int vga_sync_load_and_analyze_path(const char *path, double gate, char *e
     g_last_proc_ms = el;
     vga_session_record_current_locked(0);
     g_mode = MODE_RESULT;
-    invalidate_md_cache();
+    invalidate_md_cache_locked();
     VGA_UNLOCK();
 
     vga_free_audio_data(&ss->audio);
@@ -832,9 +845,11 @@ static __attribute__((noinline)) void vga_trigger_action(int act, int param) {
             vga_plat_export_report_dialog(1);
             break;
         case ACT_DISMISS_TOAST:
+            VGA_LOCK();
             g_toast_until_ms = 0.0;
             g_toast_msg[0] = '\0';
             g_error_msg[0] = '\0';
+            VGA_UNLOCK();
             break;
         case ACT_OPEN_SETTINGS:
             if (g_show_onboarding && !g_identity_confirmed) break;
@@ -887,26 +902,30 @@ static __attribute__((noinline)) void vga_trigger_action(int act, int param) {
             }
             break;
         case ACT_ID_SELECT:
+            VGA_LOCK();
             if (param == 1) snprintf(g_identity, sizeof(g_identity), "female");
             else if (param == 2) snprintf(g_identity, sizeof(g_identity), "male");
             else if (param == 3) snprintf(g_identity, sizeof(g_identity), "nonbinary");
             else g_identity[0] = '\0';
             if (param >= 1 && param <= 3) g_identity_confirmed = 1;
             g_has_active_drill = 0;
-            invalidate_md_cache();
+            invalidate_md_cache_locked();
+            VGA_UNLOCK();
             vga_plat_save_settings();
             break;
         case ACT_CYCLE_GOAL: {
+            VGA_LOCK();
             if (strcmp(g_identity, "female") == 0) snprintf(g_identity, sizeof(g_identity), "male");
             else if (strcmp(g_identity, "male") == 0) snprintf(g_identity, sizeof(g_identity), "nonbinary");
             else snprintf(g_identity, sizeof(g_identity), "female");
             g_identity_confirmed = 1;
             g_has_active_drill = 0;
-            invalidate_md_cache();
-            vga_plat_save_settings();
+            invalidate_md_cache_locked();
             int li_g = vga_lang_idx(g_lang);
             int gk = (strcmp(g_identity, "female") == 0) ? DS_ONB_FEMALE
                    : ((strcmp(g_identity, "male") == 0) ? DS_ONB_MALE : DS_ONB_NB);
+            VGA_UNLOCK();
+            vga_plat_save_settings();
             char gmsg[128];
             snprintf(gmsg, sizeof(gmsg), vga_desk_str(li_g, DS_GOAL_TOAST_FMT), vga_desk_str(li_g, gk));
             vga_set_toast(gmsg, 0, 1800.0);
@@ -926,6 +945,7 @@ static __attribute__((noinline)) void vga_trigger_action(int act, int param) {
             }
             break;
         case ACT_ONB_PICK:
+            VGA_LOCK();
             if (param == 1) snprintf(g_identity, sizeof(g_identity), "female");
             else if (param == 2) snprintf(g_identity, sizeof(g_identity), "male");
             else if (param == 3) snprintf(g_identity, sizeof(g_identity), "nonbinary");
@@ -934,7 +954,8 @@ static __attribute__((noinline)) void vga_trigger_action(int act, int param) {
             g_show_onboarding = 0;
             g_modal_scroll_y = 0.0; g_modal_scroll_max = 0.0;
             g_has_active_drill = 0;
-            invalidate_md_cache();
+            invalidate_md_cache_locked();
+            VGA_UNLOCK();
             vga_plat_save_settings();
             break;
         case ACT_TOGGLE_ONB_LANG_MENU:
@@ -996,14 +1017,12 @@ static __attribute__((noinline)) void vga_trigger_action(int act, int param) {
             g_show_onb_lang_menu = 0;
             g_show_hdr_lang_menu = 0;
             if (param >= 0 && param < VGA_NUM_LANGS) {
+                ensure_scratch();
+                VGA_LOCK();
                 snprintf(g_lang, sizeof(g_lang), "%s", VGA_LANG_CODES[param]);
-                vga_plat_update_def_dev_labels(vga_ui(param, U_SYS_DEF));
                 if (g_has_active_drill) {
                     if (g_has_result && g_identity[0]) {
-                        ensure_scratch();
-                        VGA_LOCK();
                         g_sc->n_coach = vga_build_coaching(&g_res, g_identity, g_lang, g_sc->coach, 6);
-                        VGA_UNLOCK();
                         int matched = 0;
                         for (int ci = 0; ci < g_sc->n_coach; ++ci) {
                             if (strcmp(g_sc->coach[ci].key, g_active_drill.key) == 0) {
@@ -1017,7 +1036,9 @@ static __attribute__((noinline)) void vga_trigger_action(int act, int param) {
                         g_has_active_drill = 0;
                     }
                 }
-                invalidate_md_cache();
+                invalidate_md_cache_locked();
+                VGA_UNLOCK();
+                vga_plat_update_def_dev_labels(vga_ui(param, U_SYS_DEF));
                 vga_plat_save_settings();
             }
             break;
@@ -1026,10 +1047,12 @@ static __attribute__((noinline)) void vga_trigger_action(int act, int param) {
             vga_plat_save_settings();
             break;
         case ACT_SET_EXPL:
+            VGA_LOCK();
             if (param == 1) snprintf(g_expl, sizeof(g_expl), "beginner");
             else if (param == 2) snprintf(g_expl, sizeof(g_expl), "expert");
             else snprintf(g_expl, sizeof(g_expl), "combined");
-            invalidate_md_cache();
+            invalidate_md_cache_locked();
+            VGA_UNLOCK();
             vga_plat_save_settings();
             break;
         case ACT_SET_MIC_PREV:
@@ -1072,25 +1095,30 @@ static __attribute__((noinline)) void vga_trigger_action(int act, int param) {
             vga_plat_save_settings();
             break;
         case ACT_CYCLE_EXPL: {
+            VGA_LOCK();
             if (strcmp(g_expl, "beginner") == 0) snprintf(g_expl, sizeof(g_expl), "combined");
             else if (strcmp(g_expl, "combined") == 0) snprintf(g_expl, sizeof(g_expl), "expert");
             else snprintf(g_expl, sizeof(g_expl), "beginner");
-            invalidate_md_cache();
-            vga_plat_save_settings();
+            invalidate_md_cache_locked();
             int li = vga_lang_idx(g_lang);
             int ek = (strcmp(g_expl, "combined") == 0) ? U_EXPL_COMB
                    : ((strcmp(g_expl, "expert") == 0) ? U_EXPL_EXP : U_EXPL_BEG);
+            VGA_UNLOCK();
+            vga_plat_save_settings();
             char msg[128];
             snprintf(msg, sizeof(msg), "%s: %s", vga_desk_str(li, DS_MODE_TOAST), vga_ui(li, ek));
             vga_set_toast(msg, 0, 1800.0);
             break;
         }
         case ACT_DISMISS_DRILL:
+            VGA_LOCK();
             g_has_active_drill = 0;
+            VGA_UNLOCK();
             break;
         case ACT_RESET_SETTINGS: {
             int gate_changed = (g_gate_idx != 1);
             vga_plat_stop_playback();
+            VGA_LOCK();
             g_play_pos_s = 0.0;
             snprintf(g_theme, sizeof(g_theme), "dark");
             snprintf(g_expl, sizeof(g_expl), "beginner");
@@ -1101,22 +1129,24 @@ static __attribute__((noinline)) void vga_trigger_action(int act, int param) {
             g_gate_idx = 1;
             g_gate = 1.00;
             g_scroll_y = 0.0;
-            invalidate_md_cache();
+            invalidate_md_cache_locked();
+            int li_r = vga_lang_idx(g_lang);
+            VGA_UNLOCK();
             vga_plat_save_settings();
-            vga_set_toast(vga_desk_str(vga_lang_idx(g_lang), DS_RESET_TOAST), 0, 2200.0);
+            vga_set_toast(vga_desk_str(li_r, DS_RESET_TOAST), 0, 2200.0);
             if (gate_changed && g_has_result && (g_has_cached_audio || g_cached_from_take_pcm) && !g_live_active) {
                 vga_launch_reanalysis_with_gate();
             }
             break;
         }
         case ACT_PRACTICE_LIVE:
+            if (g_analyzing) break;
             vga_plat_stop_playback();
             vga_close_popovers();
             ensure_scratch();
+            VGA_LOCK();
             if (g_has_result && g_identity[0]) {
-                VGA_LOCK();
                 g_sc->n_coach = vga_build_coaching(&g_res, g_identity, g_lang, g_sc->coach, 6);
-                VGA_UNLOCK();
                 if (param >= 0 && param < g_sc->n_coach) {
                     g_active_drill = g_sc->coach[param];
                     g_has_active_drill = 1;
@@ -1132,6 +1162,7 @@ static __attribute__((noinline)) void vga_trigger_action(int act, int param) {
             }
             g_mode = MODE_LIVE;
             g_scroll_y = 0.0;
+            VGA_UNLOCK();
             break;
         default:
             break;
@@ -1161,7 +1192,13 @@ static int vga_tick_anim_20ms(double now) {
     if (g_copied_until_ms > 0.0 && now >= g_copied_until_ms) { g_copied_until_ms = 0.0; dirty = 1; }
     VGA_LOCK();
     if (g_toast_until_ms > 0.0 && now >= g_toast_until_ms) { g_toast_until_ms = 0.0; g_toast_msg[0] = '\0'; dirty = 1; }
+    int do_pending_re = (g_reanalyze_pending && !g_analyzing && !g_live_active);
+    if (do_pending_re) g_reanalyze_pending = 0;
     VGA_UNLOCK();
+    if (do_pending_re) {
+        vga_launch_reanalysis_with_gate();
+        dirty = 1;
+    }
     return dirty;
 }
 
@@ -1282,8 +1319,13 @@ static void vga_handle_key(int vkey, int ctrl_down) {
         else if (g_show_settings) { g_show_settings = 0; g_modal_scroll_y = 0.0; g_modal_scroll_max = 0.0; vga_plat_request_redraw(); }
         else if (g_show_help)     { g_show_help = 0; g_modal_scroll_y = 0.0; g_modal_scroll_max = 0.0; vga_plat_request_redraw(); }
         else if (g_show_prompt_menu) { g_show_prompt_menu = 0; vga_plat_request_redraw(); }
-        else if (g_toast_until_ms > 0.0 || g_error_msg[0]) vga_trigger_action(ACT_DISMISS_TOAST, 0);
-        else if (g_mode == MODE_LIVE) vga_trigger_action(ACT_LIVE_BACK, 0);
+        else {
+            VGA_LOCK();
+            int has_banner = (g_toast_until_ms > 0.0 || g_error_msg[0] != '\0');
+            VGA_UNLOCK();
+            if (has_banner) vga_trigger_action(ACT_DISMISS_TOAST, 0);
+            else if (g_mode == MODE_LIVE) vga_trigger_action(ACT_LIVE_BACK, 0);
+        }
         return;
     }
     if (g_show_fdlg) {
@@ -1451,16 +1493,18 @@ static void vga_parse_cli_args(int argc, char **argv, VgaCliArgs *out) {
             }
             const char *lv = argv[++i];
             int matched = -1;
-            for (int k = 0; k < VGA_NUM_LANGS; ++k) {
-                const char *code = VGA_LANG_CODES[k];
-                unsigned char c0 = (unsigned char)lv[0], c1 = (unsigned char)lv[1];
-                if (c0 >= 'A' && c0 <= 'Z') c0 = (unsigned char)(c0 + 32);
-                if (c1 >= 'A' && c1 <= 'Z') c1 = (unsigned char)(c1 + 32);
-                if (c0 == (unsigned char)code[0] &&
-                    c1 == (unsigned char)code[1] &&
-                    (lv[2] == '\0' || lv[2] == '-' || lv[2] == '_')) {
-                    matched = k;
-                    break;
+            if (lv && lv[0] && lv[1]) {
+                for (int k = 0; k < VGA_NUM_LANGS; ++k) {
+                    const char *code = VGA_LANG_CODES[k];
+                    unsigned char c0 = (unsigned char)lv[0], c1 = (unsigned char)lv[1];
+                    if (c0 >= 'A' && c0 <= 'Z') c0 = (unsigned char)(c0 + 32);
+                    if (c1 >= 'A' && c1 <= 'Z') c1 = (unsigned char)(c1 + 32);
+                    if (c0 == (unsigned char)code[0] &&
+                        c1 == (unsigned char)code[1] &&
+                        (lv[2] == '\0' || lv[2] == '-' || lv[2] == '_')) {
+                        matched = k;
+                        break;
+                    }
                 }
             }
             if (matched < 0) {

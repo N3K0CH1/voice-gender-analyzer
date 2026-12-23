@@ -62,7 +62,7 @@ ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:hal
 if [ "$CORE_ONLY" -eq 1 ]; then
     echo ""
     echo "==================================================================="
-    echo " CORE + DESKTOP UI SANITIZER SUITE PASSED (--core-only, v1.5.3)"
+    echo " CORE + DESKTOP UI SANITIZER SUITE PASSED (--core-only, v1.5.4)"
     echo "==================================================================="
     exit 0
 fi
@@ -78,19 +78,19 @@ if [ ! -x "$LINUX_BIN" ]; then
 fi
 
 # Verify GLIBC ceiling <= 2.17 and minimal library dependencies
-NEEDED_LIBS="$(readelf -d "$LINUX_BIN" | awk '/\(NEEDED\)/{print $5}' | tr -d '[]' | sort | tr '\n' ' ')"
+NEEDED_LIBS="$(LC_ALL=C readelf -d "$LINUX_BIN" | awk '/\(NEEDED\)/{print $5}' | tr -d '[]' | sort | tr '\n' ' ')"
 echo "NEEDED libraries: $NEEDED_LIBS"
-if readelf --version-info "$LINUX_BIN" | grep -E 'GLIBC_2\.(1[89]|[2-9][0-9])' >/dev/null 2>&1; then
+if LC_ALL=C readelf --version-info "$LINUX_BIN" | grep -E 'GLIBC_2\.(1[89]|[2-9][0-9])|GLIBC_3|GLIBC_ABI|GLIBC_PRIVATE' >/dev/null 2>&1; then
     echo "FAIL: Linux binary requires GLIBC > 2.17!" >&2
-    readelf --version-info "$LINUX_BIN" >&2
+    LC_ALL=C readelf --version-info "$LINUX_BIN" >&2
     exit 1
 fi
 
 VER_OUT="$("$LINUX_BIN" --version)"
 echo "Version output: $VER_OUT"
-echo "$VER_OUT" | grep -q "v1.5.3"
+echo "$VER_OUT" | grep -q "v1.5.4"
 
-"$LINUX_BIN" --help | grep -q "v1.5.3"
+"$LINUX_BIN" --help | grep -q "v1.5.4"
 if "$LINUX_BIN" --cli /dev/null --identity invalid_goal >/dev/null 2>&1; then
     echo "FAIL: Invalid --identity should fail with exit code 1" >&2
     exit 1
@@ -105,6 +105,10 @@ if "$LINUX_BIN" --cli /dev/null --lang >/dev/null 2>&1; then
 fi
 if "$LINUX_BIN" --cli /dev/null --lang xyz >/dev/null 2>&1; then
     echo "FAIL: Invalid --lang code should fail with exit code 1" >&2
+    exit 1
+fi
+if "$LINUX_BIN" --cli /dev/null --lang "" >/dev/null 2>&1; then
+    echo "FAIL: Empty --lang value should fail with exit code 1" >&2
     exit 1
 fi
 if "$LINUX_BIN" --cli /dev/null --scale 999 >/dev/null 2>&1; then
@@ -192,7 +196,7 @@ PYEOF
 
 for L in en de zh ko tr uk sv id; do
     MD_OUT="$("$LINUX_BIN" --cli "$TMP_QA/female_220hz.wav" --lang "$L" --expl combined --identity female)"
-    echo "$MD_OUT" | grep -q "v1.5.3"
+    echo "$MD_OUT" | grep -q "v1.5.4"
 done
 
 JSON_F="$("$LINUX_BIN" --json "$TMP_QA/female_220hz.wav" --arrays --lang de --expl combined --identity female)"
@@ -260,12 +264,12 @@ acc = ((acc & 0xFFFF) + (acc >> 16)) & 0xFFFF
 calc_csum = acc + len(data)
 assert stored_csum == calc_csum, f"PE CheckSum mismatch: stored={hex(stored_csum)} vs calc={hex(calc_csum)}"
 
-# Verify VS_FIXEDFILEINFO signature 0xFEEF04BD and version 1.5.3.0 (0x00010005, 0x00030000)
+# Verify VS_FIXEDFILEINFO signature 0xFEEF04BD and version 1.5.4.0 (0x00010005, 0x00040000)
 vs_idx = data.find(struct.pack("<I", 0xFEEF04BD))
 assert vs_idx > 0, "Missing VS_FIXEDFILEINFO"
 file_ver_ms, file_ver_ls = struct.unpack_from("<II", data, vs_idx + 8)
-assert file_ver_ms == 0x00010005 and file_ver_ls == 0x00030000, f"Unexpected PE file version: {hex(file_ver_ms)} {hex(file_ver_ls)}"
-assert "1.5.3.0".encode("utf-16le") in data, "Missing UTF-16LE 1.5.3.0 version string"
+assert file_ver_ms == 0x00010005 and file_ver_ls == 0x00040000, f"Unexpected PE file version: {hex(file_ver_ms)} {hex(file_ver_ls)}"
+assert "1.5.4.0".encode("utf-16le") in data, "Missing UTF-16LE 1.5.4.0 version string"
 
 # Disassembly audit: 0 chkstk calls, hardware SSE2 sqrtsd & andpd present
 dis = subprocess.check_output(["objdump", "-d", path], text=True, errors="replace")
@@ -273,7 +277,7 @@ assert "chkstk" not in dis.lower(), "FAIL: Found chkstk stack probe in freestand
 sqrtsd_n = dis.count("sqrtsd")
 andpd_n  = dis.count("andpd")
 assert sqrtsd_n >= 10 and andpd_n >= 50, f"Expected inline SSE2 sqrtsd/andpd, got sqrtsd={sqrtsd_n}, andpd={andpd_n}"
-print(f"Windows PE32+ verified: 1.5.3.0, CheckSum={hex(stored_csum)}, 0 chkstk, sqrtsd={sqrtsd_n}, andpd={andpd_n}")
+print(f"Windows PE32+ verified: 1.5.4.0, CheckSum={hex(stored_csum)}, 0 chkstk, sqrtsd={sqrtsd_n}, andpd={andpd_n}")
 PYEOF
 
 echo ""
@@ -295,8 +299,8 @@ if [ -x "$BT_DIR/apksigner" ] && [ -x "$BT_DIR/aapt2" ]; then
     JAVA_HOME="$TOOLCHAIN_ROOT/jdk-17" "$BT_DIR/apksigner" verify "$APK_PATH"
     BADGING="$("$BT_DIR/aapt2" dump badging "$APK_PATH")"
     echo "$BADGING" | awk 'NR<=2'
-    echo "$BADGING" | grep -q "versionCode='153'"
-    echo "$BADGING" | grep -q "versionName='1.5.3'"
+    echo "$BADGING" | grep -q "versionCode='154'"
+    echo "$BADGING" | grep -q "versionName='1.5.4'"
 fi
 
 python3 - "$APK_PATH" "$ROOT_DIR" <<'PYEOF'
@@ -338,7 +342,7 @@ assert len(ext_pairs) >= 80, f"Expected >=80 UiStrings getters, found {len(ext_p
 for idx_s, c_name in ext_pairs:
     assert c_name in c_ext and c_ext[c_name] == int(idx_s), f"UiStrings {c_name}={idx_s} != C {c_ext.get(c_name)}"
 
-# 2. Verify APK 3-ABI uncompressed 16 KB page alignment & v1.5.3 string
+# 2. Verify APK 3-ABI uncompressed 16 KB page alignment & v1.5.4 string
 expected_abis = {"lib/arm64-v8a/libvga_native.so", "lib/armeabi-v7a/libvga_native.so", "lib/x86_64/libvga_native.so"}
 with zipfile.ZipFile(apk, "r") as zf:
     names = set(zf.namelist())
@@ -352,11 +356,11 @@ with zipfile.ZipFile(apk, "r") as zf:
         data_off = lh_off + 30 + fn_len + ex_len
         assert data_off % 16384 == 0, f"{abi} data offset {data_off} is not 16 KB aligned!"
         so_bytes = zf.read(abi)
-        assert b"v1.5.3" in so_bytes, f"{abi} missing v1.5.3 version string"
-print(f"Android Universal APK verified: versionCode=153, versionName=1.5.3, C<->Java i18n parity OK, 3 ABIs uncompressed & 16 KB aligned!")
+        assert b"v1.5.4" in so_bytes, f"{abi} missing v1.5.4 version string"
+print(f"Android Universal APK verified: versionCode=154, versionName=1.5.4, C<->Java i18n parity OK, 3 ABIs uncompressed & 16 KB aligned!")
 PYEOF
 
 echo ""
 echo "==================================================================="
-echo " ALL 4 UNIFIED QA PHASES PASSED SUCCESSFULLY (v1.5.3)"
+echo " ALL 4 UNIFIED QA PHASES PASSED SUCCESSFULLY (v1.5.4)"
 echo "==================================================================="

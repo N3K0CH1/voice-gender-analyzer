@@ -917,8 +917,6 @@ static int vga_build_coaching(
                         t_str = vga_coach_dir2_str(1, li, 0); w_str = vga_coach_dir2_str(1, li, 1); ex_str = vga_coach_dir2_str(1, li, 2);
                     } else if (is_nb && nb_gl_dir < 0) {
                         t_str = vga_nb_dir_str(3, li, 0); w_str = vga_nb_dir_str(3, li, 1); ex_str = vga_nb_dir_str(3, li, 2);
-                    } else if (is_nb && nb_gl_dir == 2) {
-                        t_str = vga_coach_dir2_str(1, li, 0); w_str = vga_coach_dir2_str(1, li, 1); ex_str = vga_coach_dir2_str(1, li, 2);
                     } else {
                         int esl = is_f ? 0 : (is_m ? 3 : 6);
                         t_str = vga_coach_extra_str(esl, li, 0); w_str = vga_coach_extra_str(esl, li, 1); ex_str = vga_coach_extra_str(esl, li, 2);
@@ -1158,7 +1156,7 @@ static void vga_build_pillar_text(
         if (beg) snprintf(out_meas, (size_t)m_cap, VGA_MEAS_FMT_PITCH_BEG[li], r->f0_median, r->f0_p10, r->f0_p90);
         else snprintf(out_meas, (size_t)m_cap, "%s %.1f Hz (P10-P90: %.0f-%.0f Hz, sigma=%.1f st)", VGA_MD_LBL[5][li], r->f0_median, r->f0_p10, r->f0_p90, r->f0_std_st);
     } else if (idx == 1) {
-        snprintf(out_status, (size_t)st_cap, "%s", has ? (r->effective_bandwidth_hz >= 4500 ? vga_ui(li, U_ACTIVE) : vga_ui(li, U_LIMITED)) : na_s);
+        snprintf(out_status, (size_t)st_cap, "%s", has ? (r->effective_bandwidth_hz >= 5000 ? vga_ui(li, U_ACTIVE) : vga_ui(li, U_LIMITED)) : na_s);
         char cf3[24], cf4[24], cvtl[24];
         if (r->f3_median > 0) snprintf(cf3, sizeof(cf3), "%.0f Hz", r->f3_median); else snprintf(cf3, sizeof(cf3), "%s", na_s);
         if (r->f4_median > 0) snprintf(cf4, sizeof(cf4), "%.0f Hz", r->f4_median); else snprintf(cf4, sizeof(cf4), "%s", na_s);
@@ -1444,17 +1442,19 @@ static char *vga_format_json(
 
     /* Timeline Segments */
     vga_sb_append(&sb, "  \"timeline_segments\": [\n");
-    for (int i = 0; i < r->n_segments; ++i) {
-        const VgaTimelineSeg *s = &r->segments[i];
-        vga_sb_printf_json(&sb, "    {\"t_start\": %.2f, \"t_end\": %.2f, \"rms\": %.4f, ", vga_json_fin(s->t_start), vga_json_fin(s->t_end), vga_json_fin(s->rms));
-        if (isfinite(s->f0_median) && s->f0_median > 0) vga_sb_printf_json(&sb, "\"f0_median\": %.1f, ", s->f0_median); else vga_sb_append(&sb, "\"f0_median\": null, ");
-        if (isfinite(s->hnr_median) && s->hnr_median > -90.0) vga_sb_printf_json(&sb, "\"hnr_median\": %.1f, ", s->hnr_median); else vga_sb_append(&sb, "\"hnr_median\": null, ");
-        if (isfinite(s->f1) && s->f1 > 0) vga_sb_printf_json(&sb, "\"f1\": %.0f, ", s->f1); else vga_sb_append(&sb, "\"f1\": null, ");
-        if (isfinite(s->f2) && s->f2 > 0) vga_sb_printf_json(&sb, "\"f2\": %.0f, ", s->f2); else vga_sb_append(&sb, "\"f2\": null, ");
-        if (isfinite(s->f3) && s->f3 > 0) vga_sb_printf_json(&sb, "\"f3\": %.0f, ", s->f3); else vga_sb_append(&sb, "\"f3\": null, ");
-        if (isfinite(s->f4) && s->f4 > 0) vga_sb_printf_json(&sb, "\"f4\": %.0f, ", s->f4); else vga_sb_append(&sb, "\"f4\": null, ");
-        if (isfinite(s->local_female_pct) && s->local_female_pct >= 0) vga_sb_printf_json(&sb, "\"local_female_pct\": %.1f}%s\n", s->local_female_pct, (i < r->n_segments - 1) ? "," : "");
-        else vga_sb_printf(&sb, "\"local_female_pct\": null}%s\n", (i < r->n_segments - 1) ? "," : "");
+    if (r->segments) {
+        for (int i = 0; i < r->n_segments; ++i) {
+            const VgaTimelineSeg *s = &r->segments[i];
+            vga_sb_printf_json(&sb, "    {\"t_start\": %.2f, \"t_end\": %.2f, \"rms\": %.4f, ", vga_json_fin(s->t_start), vga_json_fin(s->t_end), vga_json_fin(s->rms));
+            if (isfinite(s->f0_median) && s->f0_median > 0) vga_sb_printf_json(&sb, "\"f0_median\": %.1f, ", s->f0_median); else vga_sb_append(&sb, "\"f0_median\": null, ");
+            if (isfinite(s->hnr_median) && s->hnr_median > -90.0) vga_sb_printf_json(&sb, "\"hnr_median\": %.1f, ", s->hnr_median); else vga_sb_append(&sb, "\"hnr_median\": null, ");
+            if (isfinite(s->f1) && s->f1 > 0) vga_sb_printf_json(&sb, "\"f1\": %.0f, ", s->f1); else vga_sb_append(&sb, "\"f1\": null, ");
+            if (isfinite(s->f2) && s->f2 > 0) vga_sb_printf_json(&sb, "\"f2\": %.0f, ", s->f2); else vga_sb_append(&sb, "\"f2\": null, ");
+            if (isfinite(s->f3) && s->f3 > 0) vga_sb_printf_json(&sb, "\"f3\": %.0f, ", s->f3); else vga_sb_append(&sb, "\"f3\": null, ");
+            if (isfinite(s->f4) && s->f4 > 0) vga_sb_printf_json(&sb, "\"f4\": %.0f, ", s->f4); else vga_sb_append(&sb, "\"f4\": null, ");
+            if (isfinite(s->local_female_pct) && s->local_female_pct >= 0) vga_sb_printf_json(&sb, "\"local_female_pct\": %.1f}%s\n", s->local_female_pct, (i < r->n_segments - 1) ? "," : "");
+            else vga_sb_printf(&sb, "\"local_female_pct\": null}%s\n", (i < r->n_segments - 1) ? "," : "");
+        }
     }
     vga_sb_append(&sb, "  ]");
 
@@ -1462,29 +1462,35 @@ static char *vga_format_json(
         vga_sb_append(&sb, ",\n  \"pitch_curve\": [");
         int step = (r->n_pitch_curve > 1200) ? (r->n_pitch_curve / 1200) : 1;
         int first_p = 1;
-        for (int i = 0; i < r->n_pitch_curve; i += step) {
-            if (!first_p) vga_sb_append(&sb, ",");
-            first_p = 0;
-            if (isfinite(r->pitch_curve[i].f0) && r->pitch_curve[i].f0 > 0)
-                vga_sb_printf_json(&sb, "[%.2f, %.1f, %.3f]", vga_json_fin(r->pitch_curve[i].t), r->pitch_curve[i].f0, vga_json_fin(r->pitch_curve[i].rms));
-            else
-                vga_sb_printf_json(&sb, "[%.2f, null, %.3f]", vga_json_fin(r->pitch_curve[i].t), vga_json_fin(r->pitch_curve[i].rms));
+        if (r->pitch_curve) {
+            for (int i = 0; i < r->n_pitch_curve; i += step) {
+                if (!first_p) vga_sb_append(&sb, ",");
+                first_p = 0;
+                if (isfinite(r->pitch_curve[i].f0) && r->pitch_curve[i].f0 > 0)
+                    vga_sb_printf_json(&sb, "[%.2f, %.1f, %.3f]", vga_json_fin(r->pitch_curve[i].t), r->pitch_curve[i].f0, vga_json_fin(r->pitch_curve[i].rms));
+                else
+                    vga_sb_printf_json(&sb, "[%.2f, null, %.3f]", vga_json_fin(r->pitch_curve[i].t), vga_json_fin(r->pitch_curve[i].rms));
+            }
         }
         vga_sb_append(&sb, "],\n  \"vowel_points\": [");
         int vstep = (r->n_vowel_points > 400) ? (r->n_vowel_points / 400) : 1;
         int first_vp = 1;
-        for (int i = 0; i < r->n_vowel_points; i += vstep) {
-            if (!first_vp) vga_sb_append(&sb, ",");
-            first_vp = 0;
-            vga_sb_printf_json(&sb, "[%.0f, %.0f]", vga_json_fin(r->vowel_points[i].f1), vga_json_fin(r->vowel_points[i].f2));
+        if (r->vowel_points) {
+            for (int i = 0; i < r->n_vowel_points; i += vstep) {
+                if (!first_vp) vga_sb_append(&sb, ",");
+                first_vp = 0;
+                vga_sb_printf_json(&sb, "[%.0f, %.0f]", vga_json_fin(r->vowel_points[i].f1), vga_json_fin(r->vowel_points[i].f2));
+            }
         }
         vga_sb_append(&sb, "],\n  \"modal_f0_values\": [");
         int mstep = (r->n_modal_f0 > 600) ? (r->n_modal_f0 / 600) : 1;
         int first_m = 1;
-        for (int i = 0; i < r->n_modal_f0; i += mstep) {
-            if (!first_m) vga_sb_append(&sb, ",");
-            first_m = 0;
-            vga_sb_printf_json(&sb, "%.1f", vga_json_fin(r->modal_f0_values[i]));
+        if (r->modal_f0_values) {
+            for (int i = 0; i < r->n_modal_f0; i += mstep) {
+                if (!first_m) vga_sb_append(&sb, ",");
+                first_m = 0;
+                vga_sb_printf_json(&sb, "%.1f", vga_json_fin(r->modal_f0_values[i]));
+            }
         }
         vga_sb_append(&sb, "]");
     }

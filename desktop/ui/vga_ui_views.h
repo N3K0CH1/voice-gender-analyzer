@@ -1045,7 +1045,7 @@ static int measure_pillar_card_h(
                           g_sc->name, sizeof(g_sc->name), g_sc->short_n, sizeof(g_sc->short_n),
                           g_sc->status, sizeof(g_sc->status), g_sc->meas, sizeof(g_sc->meas),
                           g_sc->norms, sizeof(g_sc->norms), g_sc->interp, sizeof(g_sc->interp));
-    int title_w = cw - 196; if (title_w < 140) title_w = 140;
+    int title_w = cw - 206; if (title_w < 140) title_w = 140;
     int th = gdi_measure_wrapped_h(hdc, g_sc->name, title_w, g_fnt_title);
     int hdr_h = (th > 30) ? (th + 6) : 34;
     int has_p = g_res.scores.has_prob[i];
@@ -1770,9 +1770,11 @@ static __attribute__((noinline)) void paint_result_views(VgaCtx hdc, int W, int 
             if (avail_cb_tw < 180) {
                 gdi_draw_rect_w(hdc, mx + 18, exp_card_y + 10, lw - 36, cb_th + 4, cb_txt, g_fnt_bold, pal->text, DT_LEFT | DT_WORDBREAK);
                 int row_by = exp_card_y + 10 + cb_th + 8;
+                int max_cb = lw - mode_w - 42;
+                int eff_cb_bw = (max_cb >= 130 && cb_bw > max_cb) ? max_cb : cb_bw;
                 draw_btn(hdc, mx + 18, row_by + 3, mode_w, 28, 28,
                          mode_lbl, 0, pal->sec_bg, pal->sec_hov, pal->mint, 1, pal->mint, g_fnt_small, ACT_CYCLE_EXPL, 0, 0, 1);
-                draw_btn(hdc, mx + lw - cb_bw - 14, row_by, cb_bw, 34, 34,
+                draw_btn(hdc, mx + lw - eff_cb_bw - 14, row_by, eff_cb_bw, 34, 34,
                          cb_btn, 0, pal->primary_bg, pal->primary_hov, pal->primary_bg, 0, rgb(255, 255, 255),
                          g_fnt_bold, ACT_TAB_SELECT, TAB_COACHING, 0, 1);
             } else {

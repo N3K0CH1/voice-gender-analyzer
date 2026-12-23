@@ -56,7 +56,9 @@ final class NavShellBuilder {
                 @Override public void onClick(View v) { act.enterLiveMode(); }
             }));
 
-        if (act.currentResult != null) {
+        boolean busyLiveOrAnalyze = (act.screenMode == MainActivity.ScreenMode.LIVE
+            || act.screenMode == MainActivity.ScreenMode.ANALYZING || act.recorder.isRecording());
+        if (act.currentResult != null && !busyLiveOrAnalyze) {
             addVSpace(act, pal, bar, 10);
             LinearLayout mediaRow = new LinearLayout(act);
             mediaRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -93,7 +95,7 @@ final class NavShellBuilder {
         for (int i = 0; i < 5; ++i) {
             final int ti = i;
             boolean active = (act.screenMode == MainActivity.ScreenMode.RESULT && act.currentTab == i);
-            final boolean enabled = (act.currentResult != null);
+            final boolean enabled = (act.currentResult != null && !act.recorder.isRecording());
             int bg = active ? pal.tabAct : Color.TRANSPARENT;
             int fg = active ? pal.text : (enabled ? pal.muted : ThemePalette.withAlpha(pal.muted, 110));
             View row = makeNavRow(act, pal, ui[tKeys[i]], tIcons[i], active, enabled, bg, fg, new View.OnClickListener() {
@@ -156,7 +158,7 @@ final class NavShellBuilder {
         for (int i = 0; i < 5; ++i) {
             final int ti = i;
             boolean active = (act.screenMode == MainActivity.ScreenMode.RESULT && act.currentTab == i);
-            final boolean enabled = (act.currentResult != null);
+            final boolean enabled = (act.currentResult != null && !act.recorder.isRecording());
             list.addView(makeRailItem(act, act.pal, act.ui[tKeys[i]], tIcons[i], active, enabled, new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (enabled) act.selectTab(ti);
@@ -716,7 +718,9 @@ final class NavShellBuilder {
             subBar.addView(tv);
             addHSpace(act, pal, subBar, 8);
             subBar.addView(makeQuickLangBtn(act, false, 38));
-            if (act.currentResult != null) {
+            boolean subBusy = (act.screenMode == MainActivity.ScreenMode.LIVE
+                || act.screenMode == MainActivity.ScreenMode.ANALYZING || act.recorder.isRecording());
+            if (act.currentResult != null && !subBusy) {
                 addHSpace(act, pal, subBar, 8);
                 if (act.screenMode != MainActivity.ScreenMode.RESULT && act.isViewingLatestAudioTake()) {
                     LinearLayout pBtn = new LinearLayout(act);

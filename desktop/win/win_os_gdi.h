@@ -103,7 +103,9 @@ int   MSABI memcmp(const void *a, const void *b, size_t n) { return __imp_memcmp
 #ifndef CALLBACK_WINDOW
 #define CALLBACK_WINDOW   0x00010000U
 #define WAVE_FORMAT_PCM   1
+#ifndef MM_WIM_DATA
 #define MM_WIM_DATA       0x03C0U
+#endif
 #define WAVE_MAPPER       ((uint32_t)-1)
 #define WHDR_DONE         0x00000001U
 #endif
@@ -135,46 +137,75 @@ static double win_now_ms(void) {
 
 static int win_utf8_to_utf16(const char *src, uint16_t *dst, int cap);
 
+static void win_write_console_w_chunks(HANDLE h, const char *s, size_t len) {
+    uint16_t wchunk[512];
+    size_t off = 0;
+    while (off < len) {
+        size_t part = len - off;
+        if (part > 380U) {
+            part = 380U;
+            while (part > 1U && (((unsigned char)s[off + part] & 0xC0U) == 0x80U)) part--;
+        }
+        char tmp[388];
+        memcpy(tmp, s + off, part);
+        tmp[part] = '\0';
+        int wn = win_utf8_to_utf16(tmp, wchunk, 512);
+        if (wn > 0) {
+            uint32_t wr = 0;
+            __imp_WriteConsoleW(h, wchunk, (uint32_t)wn, &wr, NULL);
+        }
+        off += part;
+    }
+}
+
 static void win_write_handle(uint32_t std_id, const char *s, size_t len) {
     if (!s || len == 0) return;
+    static int s_attached = 0;
     HANDLE h = __imp_GetStdHandle(std_id);
     if (!h || h == INVALID_HANDLE_VALUE) {
-        static int s_attached = 0;
         if (!s_attached) {
             s_attached = 1;
             __imp_AttachConsole(0xFFFFFFFFU /* ATTACH_PARENT_PROCESS */);
         }
         h = __imp_GetStdHandle(std_id);
     }
-    if (!h || h == INVALID_HANDLE_VALUE) return;
     uint32_t cmode = 0;
-    if (__imp_GetConsoleMode(h, &cmode)) {
-        uint16_t wchunk[512];
-        size_t off = 0;
-        while (off < len) {
-            size_t part = len - off;
-            if (part > 380U) {
-                part = 380U;
-                while (part > 1U && (((unsigned char)s[off + part] & 0xC0U) == 0x80U)) part--;
-            }
-            char tmp[388];
-            memcpy(tmp, s + off, part);
-            tmp[part] = '\0';
-            int wn = win_utf8_to_utf16(tmp, wchunk, 512);
-            if (wn > 0) {
-                uint32_t wr = 0;
-                __imp_WriteConsoleW(h, wchunk, (uint32_t)wn, &wr, NULL);
-            }
-            off += part;
-        }
+    if (h && h != INVALID_HANDLE_VALUE && __imp_GetConsoleMode(h, &cmode)) {
+        win_write_console_w_chunks(h, s, len);
         return;
     }
-    size_t off = 0;
-    while (off < len) {
-        uint32_t chunk = (len - off > 65536U) ? 65536U : (uint32_t)(len - off);
+    if (h && h != INVALID_HANDLE_VALUE) {
+        size_t off = 0;
         uint32_t wr = 0;
-        if (!__imp_WriteFile(h, s + off, chunk, &wr, NULL) || wr == 0) break;
-        off += (size_t)wr;
+        uint32_t first_chunk = (len > 65536U) ? 65536U : (uint32_t)len;
+        if (__imp_WriteFile(h, s, first_chunk, &wr, NULL) && wr > 0) {
+            off = (size_t)wr;
+            while (off < len) {
+                uint32_t chunk = (len - off > 65536U) ? 65536U : (uint32_t)(len - off);
+                wr = 0;
+                if (!__imp_WriteFile(h, s + off, chunk, &wr, NULL) || wr == 0) break;
+                off += (size_t)wr;
+            }
+            return;
+        }
+    }
+    /* Fallback for GUI-subsystem apps inheriting an unattached/invalid console pseudo-handle */
+    if (!s_attached) {
+        s_attached = 1;
+        __imp_AttachConsole(0xFFFFFFFFU /* ATTACH_PARENT_PROCESS */);
+    }
+    h = __imp_GetStdHandle(std_id);
+    if (h && h != INVALID_HANDLE_VALUE && __imp_GetConsoleMode(h, &cmode)) {
+        win_write_console_w_chunks(h, s, len);
+        return;
+    }
+    static const uint16_t conout_w[] = {'C','O','N','O','U','T','$',0};
+    HANDLE hc = __imp_CreateFileW(conout_w, GENERIC_WRITE, 3U /* FILE_SHARE_READ|WRITE */, NULL, OPEN_EXISTING, 0, NULL);
+    if (hc && hc != INVALID_HANDLE_VALUE) {
+        if (__imp_GetConsoleMode(hc, &cmode)) {
+            win_write_console_w_chunks(hc, s, len);
+        }
+        __imp_CloseHandle(hc);
     }
 }
 
