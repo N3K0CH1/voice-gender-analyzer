@@ -151,6 +151,7 @@ public final class NativeBridge {
     public static final int U_KEY_COUNT = 159;
 
     public static native void nativeSetExpectedSeq(int seq);
+    public static native boolean nativeCommitAnalysis(int seq);
     public static native String nativeGetVersion();
     public static native String nativeNormalizeLang(String lang);
     public static native String[] nativeGetLangCodes();

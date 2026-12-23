@@ -45,21 +45,48 @@ following mandatory attribution and origin-marking requirements:
    distinct from the official releases by N3K0CH1.
 
 ================================================================================
-THIRD-PARTY PERMISSIVE / PUBLIC-DOMAIN COMPONENTS
+THIRD-PARTY OPEN-SOURCE COMPONENTS (v2.0.0 RUST + SLINT STACK)
 ================================================================================
 
-Voice Gender & Acoustic Analyzer includes the following single-file audio
-decoding libraries under permissive and public-domain terms compatible with
-GNU GPL v3.0:
+Voice Gender & Acoustic Analyzer v2.0.0 incorporates the following open-source
+Rust libraries under licenses compatible with GNU GPL v3.0:
 
-- minimp3 / minimp3_ex (by lieff)
-  License: CC0 1.0 Universal (Public Domain Dedication)
-  Source:  https://github.com/lieff/minimp3
+- Slint UI Toolkit (slint / slint-build)
+  License: GNU GPL v3.0 (or Slint Royalty-Free Desktop License)
+  Source:  https://github.com/slint-ui/slint
 
-- dr_flac (by David Reid)
-  License: Public Domain (Unlicense) or MIT-0 (MIT No Attribution)
-  Source:  https://github.com/mackron/dr_libs
+- Symphonia (pure-Rust audio demuxers & decoders)
+  License: Mozilla Public License 2.0 (MPL-2.0)
+  Source:  https://github.com/pdeljanov/Symphonia
 
-- stb_vorbis (by Sean Barrett)
-  License: MIT License or Public Domain (Unlicense)
-  Source:  http://nothings.org/stb_vorbis/
+- tiny-skia (2D vector graphics rendering)
+  License: BSD-3-Clause
+  Source:  https://github.com/RazrFalcon/tiny-skia
+
+- cosmic-text (multilingual text shaping & font discovery)
+  License: MIT OR Apache-2.0
+  Source:  https://github.com/pop-os/cosmic-text
+
+- cpal (cross-platform audio I/O: ALSA, WASAPI, CoreAudio)
+  License: Apache-2.0
+  Source:  https://github.com/RustAudio/cpal
+
+- rfd (native OS file dialogs & XDG Desktop Portal)
+  License: MIT
+  Source:  https://github.com/PolyMeilex/rfd
+
+- arboard (cross-platform clipboard with Wayland data-control)
+  License: MIT OR Apache-2.0
+  Source:  https://github.com/1Password/arboard
+
+- png (image-rs PNG encoder)
+  License: MIT OR Apache-2.0
+  Source:  https://github.com/image-rs/image-png
+
+- chrono (local date & time formatting)
+  License: MIT OR Apache-2.0
+  Source:  https://github.com/chronotope/chrono
+
+- jni (safe Rust JNI bindings for Android)
+  License: MIT OR Apache-2.0
+  Source:  https://github.com/jni-rs/jni-rs

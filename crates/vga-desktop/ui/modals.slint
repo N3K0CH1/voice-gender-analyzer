@@ -1,0 +1,1439 @@
+import { Theme } from "theme.slint";
+import { UiStrings, LangItem, TakeItem, PromptItem } from "types.slint";
+import { StudioCard, StudioButton, PillBadge, ToggleSwitch } from "components.slint";
+
+// Close '×' circular modal header button
+component ModalCloseBtn inherits Rectangle {
+    callback clicked();
+    width: 28px * Theme.scale;
+    height: 28px * Theme.scale;
+    border-radius: self.height / 2;
+    background: ta.has-hover ? Theme.coral : Theme.sec-bg;
+    animate background { duration: 100ms; }
+    Text {
+        text: "×";
+        color: ta.has-hover ? Theme.white : Theme.text;
+        font-size: 16px * Theme.scale;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: 100%;
+        height: 100%;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 1. Onboarding Modal (First-Launch Voice Goal Picker + 16-Language Switcher)
+// -----------------------------------------------------------------------------
+export component OnboardingModal inherits Rectangle {
+    in property <UiStrings> s;
+    in property <image> app-icon;
+    in property <bool> closable;
+    in property <string> current-lang-name;
+    in property <string> identity;
+    in property <[LangItem]> langs;
+    in-out property <bool> show-lang-menu: false;
+
+    callback pick-identity(string);
+    callback select-lang(int);
+    callback close();
+
+    background: Theme.backdrop;
+
+    TouchArea {
+        clicked => {
+            if (show-lang-menu) {
+                show-lang-menu = false;
+            } else if (closable) {
+                root.close();
+            }
+        }
+    }
+
+    StudioCard {
+        width: min(parent.width - 40px, 550px * Theme.scale);
+        height: min(parent.height - 48px, 510px * Theme.scale);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        bg: Theme.win-bg;
+        bdr: Theme.card-border;
+        radius: 18px;
+        show-radiance: true;
+
+        TouchArea {} // eat clicks inside card
+
+        VerticalLayout {
+            padding: 18px;
+            spacing: 12px;
+
+            // Top strip: language dropdown + optional close button
+            HorizontalLayout {
+                alignment: space-between;
+                StudioButton {
+                    label: current-lang-name + "  ▾";
+                    bg: show-lang-menu ? Theme.tab-act : Theme.sec-bg;
+                    bdr: show-lang-menu ? Theme.primary-bg : Theme.card-border;
+                    radius: 14px;
+                    font-sz: 11.5px * Theme.scale;
+                    clicked => { show-lang-menu = !show-lang-menu; }
+                }
+                if closable: ModalCloseBtn {
+                    clicked => { root.close(); }
+                }
+            }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-height: onb-col.preferred-height;
+                onb-col := VerticalLayout {
+                    width: parent.width;
+                    spacing: 10px;
+                    padding-right: 4px;
+
+                    HorizontalLayout {
+                        alignment: center;
+                        Image {
+                            source: app-icon;
+                            width: 48px * Theme.scale;
+                            height: 48px * Theme.scale;
+                        }
+                    }
+
+                    Text {
+                        text: s.onb-title;
+                        color: Theme.text;
+                        font-size: 18px * Theme.scale;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        text: s.onb-sub;
+                        color: Theme.muted;
+                        font-size: 12px * Theme.scale;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    Rectangle { height: 4px; }
+
+                    for item in [
+                        { id: "female",    title: s.onb-female, desc: s.onb-female-desc, col: Theme.female },
+                        { id: "male",      title: s.onb-male,   desc: s.onb-male-desc,   col: Theme.male },
+                        { id: "nonbinary", title: s.onb-nb,     desc: s.onb-nb-desc,     col: Theme.nb-btn },
+                    ]: Rectangle {
+                        property <bool> is-sel: closable && identity == item.id;
+                        border-radius: 12px;
+                        border-width: is-sel ? 2px : 1px;
+                        border-color: (is-sel || card-ta.has-hover) ? item.col : Theme.card-border;
+                        background: is-sel
+                            ? (Theme.dark ? #23283D : #EEF4FF)
+                            : (card-ta.has-hover ? Theme.sec-hov : Theme.card-bg);
+                        min-height: 68px * Theme.scale;
+
+                        HorizontalLayout {
+                            padding: 12px;
+                            spacing: 14px;
+                            alignment: start;
+
+                            // Radio dot
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 18px * Theme.scale;
+                                    height: 18px * Theme.scale;
+                                    border-radius: self.height / 2;
+                                    background: item.col;
+                                    if is-sel: Rectangle {
+                                        width: 7px * Theme.scale;
+                                        height: 7px * Theme.scale;
+                                        border-radius: self.height / 2;
+                                        background: Theme.white;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                alignment: center;
+                                Text {
+                                    text: item.title;
+                                    color: Theme.text;
+                                    font-size: 13.5px * Theme.scale;
+                                    font-weight: 700;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: item.desc;
+                                    color: Theme.muted;
+                                    font-size: 11.5px * Theme.scale;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+
+                        card-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                show-lang-menu = false;
+                                root.pick-identity(item.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Nested 2x8 language popover inside Onboarding modal
+        if show-lang-menu: Rectangle {
+            x: 18px;
+            y: 18px + 30px * Theme.scale + 6px;
+            width: min(parent.width - 36px, 320px * Theme.scale);
+            height: min(max(120px, parent.height - self.y - 16px), 300px * Theme.scale);
+            border-radius: 14px;
+            background: Theme.card-bg;
+            border-width: 1.5px;
+            border-color: Theme.primary-bg;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000066;
+            clip: true;
+
+            TouchArea {}
+
+            Flickable {
+                width: 100%;
+                height: 100%;
+                content-height: onb-lg-grid.preferred-height;
+                onb-lg-grid := VerticalLayout {
+                    width: parent.width;
+                    padding: 8px;
+                    spacing: 6px;
+                    for row in 8: HorizontalLayout {
+                        spacing: 6px;
+                        for col in 2: StudioButton {
+                            property <int> idx: row * 2 + col;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            preferred-width: 0px;
+                            min-height: 28px * Theme.scale;
+                            label: idx < langs.length ? (langs[idx].selected ? langs[idx].name + " ✓" : langs[idx].name) : "";
+                            bg: (idx < langs.length && langs[idx].selected) ? Theme.primary-bg : Theme.sec-bg;
+                            hov-bg: (idx < langs.length && langs[idx].selected) ? Theme.primary-hov : Theme.sec-hov;
+                            fg: (idx < langs.length && langs[idx].selected) ? Theme.white : Theme.text;
+                            font-sz: 11.5px * Theme.scale;
+                            clicked => {
+                                show-lang-menu = false;
+                                root.select-lang(idx);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 2. Settings Modal (4x4 16 Languages, Theme, Expl, Scale, Goal, Audio, Gate)
+// -----------------------------------------------------------------------------
+export component SettingsModal inherits Rectangle {
+    in property <UiStrings> s;
+    in property <[LangItem]> langs;
+    in property <bool> is-dark;
+    in property <string> expl-mode;
+    in property <int> scale-pct;
+    in property <string> identity;
+    in property <string> mic-device-name;
+    in property <string> out-device-name;
+    in property <bool> auto-boost;
+    in property <int> auto-stop-s;
+    in property <int> gate-idx;
+
+    callback close();
+    callback select-lang(int);
+    callback set-theme(bool);
+    callback set-expl(string);
+    callback set-scale(int);
+    callback set-identity(string);
+    callback mic-prev();
+    callback mic-next();
+    callback out-prev();
+    callback out-next();
+    callback toggle-boost();
+    callback refresh-devices();
+    callback set-autostop(int);
+    callback set-gate(int);
+    callback reset-defaults();
+
+    background: Theme.backdrop;
+    TouchArea { clicked => { root.close(); } }
+
+    StudioCard {
+        width: min(parent.width - 36px, 660px * Theme.scale);
+        height: min(parent.height - 48px, 760px * Theme.scale);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        bg: Theme.win-bg;
+        bdr: Theme.card-border;
+        radius: 16px;
+
+        TouchArea {}
+
+        VerticalLayout {
+            padding: 18px;
+            spacing: 12px;
+
+            // Modal Header
+            HorizontalLayout {
+                alignment: space-between;
+                Rectangle { width: 28px * Theme.scale; }
+                Text {
+                    text: s.set-title;
+                    color: Theme.text;
+                    font-size: 17px * Theme.scale;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                ModalCloseBtn { clicked => { root.close(); } }
+            }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-height: set-body.preferred-height;
+
+                set-body := VerticalLayout {
+                    width: parent.width;
+                    padding-right: 6px;
+                    spacing: 12px;
+
+                    // GROUP 1: Appearance & Language
+                    Text {
+                        text: s.set-grp1;
+                        color: Theme.text;
+                        font-size: 12.5px * Theme.scale;
+                        font-weight: 700;
+                    }
+
+                    StudioCard {
+                        radius: 12px;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 10px;
+
+                            // 4x4 16-Language Grid
+                            Text {
+                                text: s.set-lang;
+                                color: Theme.text;
+                                font-size: 12px * Theme.scale;
+                                font-weight: 700;
+                            }
+                            VerticalLayout {
+                                spacing: 6px;
+                                for r in 4: HorizontalLayout {
+                                    spacing: 6px;
+                                    for c in 4: StudioButton {
+                                        property <int> idx: r * 4 + c;
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        min-height: 26px * Theme.scale;
+                                        radius: 6px;
+                                        label: idx < langs.length ? langs[idx].name : "";
+                                        bg: (idx < langs.length && langs[idx].selected) ? Theme.primary-bg : Theme.sec-bg;
+                                        hov-bg: (idx < langs.length && langs[idx].selected) ? Theme.primary-hov : Theme.sec-hov;
+                                        fg: (idx < langs.length && langs[idx].selected) ? Theme.white : Theme.text;
+                                        font-sz: 11px * Theme.scale;
+                                        pad-x: 4px;
+                                        clicked => { root.select-lang(idx); }
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.card-border; }
+
+                            // Theme
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: s.set-theme;
+                                    color: Theme.text;
+                                    font-size: 12px * Theme.scale;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                StudioButton {
+                                    label: s.set-dark;
+                                    min-btn-width: 92px * Theme.scale;
+                                    bg: is-dark ? Theme.primary-bg : Theme.sec-bg;
+                                    hov-bg: is-dark ? Theme.primary-hov : Theme.sec-hov;
+                                    fg: is-dark ? Theme.white : Theme.text;
+                                    font-sz: 11.5px * Theme.scale;
+                                    clicked => { root.set-theme(true); }
+                                }
+                                StudioButton {
+                                    label: s.set-light;
+                                    min-btn-width: 92px * Theme.scale;
+                                    bg: !is-dark ? Theme.primary-bg : Theme.sec-bg;
+                                    hov-bg: !is-dark ? Theme.primary-hov : Theme.sec-hov;
+                                    fg: !is-dark ? Theme.white : Theme.text;
+                                    font-sz: 11.5px * Theme.scale;
+                                    clicked => { root.set-theme(false); }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.card-border; }
+
+                            // Explanation Style
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: s.set-expl;
+                                    color: Theme.text;
+                                    font-size: 12px * Theme.scale;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                for item in [
+                                    { id: "beginner", lbl: s.expl-beg },
+                                    { id: "combined", lbl: s.expl-comb },
+                                    { id: "expert",   lbl: s.expl-exp },
+                                ]: StudioButton {
+                                    label: item.lbl;
+                                    min-btn-width: 86px * Theme.scale;
+                                    bg: expl-mode == item.id ? Theme.primary-bg : Theme.sec-bg;
+                                    hov-bg: expl-mode == item.id ? Theme.primary-hov : Theme.sec-hov;
+                                    fg: expl-mode == item.id ? Theme.white : Theme.text;
+                                    font-sz: 11px * Theme.scale;
+                                    clicked => { root.set-expl(item.id); }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.card-border; }
+
+                            // UI Scale
+                            HorizontalLayout {
+                                spacing: 5px;
+                                Text {
+                                    text: s.set-scale;
+                                    color: Theme.text;
+                                    font-size: 12px * Theme.scale;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                for sc in [100, 115, 125, 150, 175]: StudioButton {
+                                    label: sc + "%";
+                                    min-btn-width: 50px * Theme.scale;
+                                    pad-x: 6px;
+                                    bg: scale-pct == sc ? Theme.primary-bg : Theme.sec-bg;
+                                    hov-bg: scale-pct == sc ? Theme.primary-hov : Theme.sec-hov;
+                                    fg: scale-pct == sc ? Theme.white : Theme.text;
+                                    font-sz: 11px * Theme.scale;
+                                    clicked => { root.set-scale(sc); }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.card-border; }
+
+                            // Voice Identity / Coaching Goal
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: s.set-identity;
+                                    color: Theme.text;
+                                    font-size: 12px * Theme.scale;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                for item in [
+                                    { id: "female",    lbl: s.onb-female, col: Theme.female },
+                                    { id: "male",      lbl: s.onb-male,   col: Theme.primary-bg },
+                                    { id: "nonbinary", lbl: s.onb-nb,     col: Theme.nb-btn },
+                                ]: StudioButton {
+                                    label: item.lbl;
+                                    min-btn-width: 86px * Theme.scale;
+                                    bg: identity == item.id ? item.col : Theme.sec-bg;
+                                    hov-bg: identity == item.id ? item.col : Theme.sec-hov;
+                                    fg: identity == item.id ? Theme.white : Theme.text;
+                                    font-sz: 11px * Theme.scale;
+                                    clicked => { root.set-identity(item.id); }
+                                }
+                            }
+                        }
+                    }
+
+                    // GROUP 2: Audio Input & Output Devices
+                    Text {
+                        text: s.set-grp2;
+                        color: Theme.text;
+                        font-size: 12.5px * Theme.scale;
+                        font-weight: 700;
+                    }
+
+                    StudioCard {
+                        radius: 12px;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 10px;
+
+                            // Input Mic stepper
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: s.set-mic;
+                                    color: Theme.text;
+                                    font-size: 12px * Theme.scale;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                StudioButton {
+                                    label: "<";
+                                    min-width: 28px * Theme.scale;
+                                    pad-x: 4px;
+                                    clicked => { root.mic-prev(); }
+                                }
+                                Rectangle {
+                                    width: 200px * Theme.scale;
+                                    height: 30px * Theme.scale;
+                                    border-radius: 6px;
+                                    background: Theme.win-bg;
+                                    border-width: 1px;
+                                    border-color: Theme.card-border;
+                                    Text {
+                                        text: mic-device-name;
+                                        color: Theme.text;
+                                        font-size: 11px * Theme.scale;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        width: parent.width - 12px;
+                                        x: 6px;
+                                        height: parent.height;
+                                        overflow: elide;
+                                    }
+                                }
+                                StudioButton {
+                                    label: ">";
+                                    min-width: 28px * Theme.scale;
+                                    pad-x: 4px;
+                                    clicked => { root.mic-next(); }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.card-border; }
+
+                            // Output Speaker stepper
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: s.set-out;
+                                    color: Theme.text;
+                                    font-size: 12px * Theme.scale;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                StudioButton {
+                                    label: "<";
+                                    min-width: 28px * Theme.scale;
+                                    pad-x: 4px;
+                                    clicked => { root.out-prev(); }
+                                }
+                                Rectangle {
+                                    width: 200px * Theme.scale;
+                                    height: 30px * Theme.scale;
+                                    border-radius: 6px;
+                                    background: Theme.win-bg;
+                                    border-width: 1px;
+                                    border-color: Theme.card-border;
+                                    Text {
+                                        text: out-device-name;
+                                        color: Theme.text;
+                                        font-size: 11px * Theme.scale;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        width: parent.width - 12px;
+                                        x: 6px;
+                                        height: parent.height;
+                                        overflow: elide;
+                                    }
+                                }
+                                StudioButton {
+                                    label: ">";
+                                    min-width: 28px * Theme.scale;
+                                    pad-x: 4px;
+                                    clicked => { root.out-next(); }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.card-border; }
+
+                            // Auto-Boost Quiet Audio
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: s.set-boost;
+                                    color: Theme.text;
+                                    font-size: 12px * Theme.scale;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                ToggleSwitch {
+                                    checked: auto-boost;
+                                    toggled => { root.toggle-boost(); }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.card-border; }
+
+                            // Refresh Devices
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: s.set-refr;
+                                    color: Theme.text;
+                                    font-size: 12px * Theme.scale;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                StudioButton {
+                                    label: s.refr-btn;
+                                    font-sz: 11.5px * Theme.scale;
+                                    clicked => { root.refresh-devices(); }
+                                }
+                            }
+                        }
+                    }
+
+                    // GROUP 3: Live Recording & Room Noise Filter
+                    Text {
+                        text: s.set-grp3;
+                        color: Theme.text;
+                        font-size: 12.5px * Theme.scale;
+                        font-weight: 700;
+                    }
+
+                    StudioCard {
+                        radius: 12px;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 10px;
+
+                            // Auto-Stop Timer
+                            HorizontalLayout {
+                                spacing: 5px;
+                                Text {
+                                    text: s.set-auto;
+                                    color: Theme.text;
+                                    font-size: 12px * Theme.scale;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                for item in [
+                                    { sec: 0,  lbl: s.manual-lbl },
+                                    { sec: 10, lbl: "10s" },
+                                    { sec: 15, lbl: "15s" },
+                                    { sec: 30, lbl: "30s" },
+                                    { sec: 60, lbl: "60s" },
+                                ]: StudioButton {
+                                    label: item.lbl;
+                                    min-btn-width: item.sec == 0 ? 68px * Theme.scale : 44px * Theme.scale;
+                                    pad-x: 6px;
+                                    bg: auto-stop-s == item.sec ? Theme.primary-bg : Theme.sec-bg;
+                                    hov-bg: auto-stop-s == item.sec ? Theme.primary-hov : Theme.sec-hov;
+                                    fg: auto-stop-s == item.sec ? Theme.white : Theme.text;
+                                    font-sz: 11px * Theme.scale;
+                                    clicked => { root.set-autostop(item.sec); }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.card-border; }
+
+                            // 3-Level Noise Gate Radio Cards
+                            Text {
+                                text: s.set-gate;
+                                color: Theme.text;
+                                font-size: 12px * Theme.scale;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: s.set-gate-sub;
+                                color: Theme.muted;
+                                font-size: 11px * Theme.scale;
+                                wrap: word-wrap;
+                            }
+
+                            for item in [
+                                { idx: 0, lbl: s.gate-0 },
+                                { idx: 1, lbl: s.gate-1 },
+                                { idx: 2, lbl: s.gate-2 },
+                            ]: Rectangle {
+                                property <bool> is-sel: gate-idx == item.idx;
+                                min-height: 32px * Theme.scale;
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: is-sel ? Theme.primary-bg : Theme.card-border;
+                                background: is-sel ? Theme.sum-bg : (g-ta.has-hover ? Theme.sec-bg : Theme.win-bg);
+
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            width: 14px * Theme.scale;
+                                            height: 14px * Theme.scale;
+                                            border-radius: self.height / 2;
+                                            border-width: 2px;
+                                            border-color: is-sel ? Theme.primary-bg : Theme.muted;
+                                            background: is-sel ? Theme.primary-bg : transparent;
+                                            if is-sel: Rectangle {
+                                                width: 6px * Theme.scale;
+                                                height: 6px * Theme.scale;
+                                                border-radius: self.height / 2;
+                                                background: Theme.white;
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        text: item.lbl;
+                                        color: is-sel ? Theme.text : Theme.muted;
+                                        font-size: 11.5px * Theme.scale;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+                                g-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.set-gate(item.idx); }
+                                }
+                            }
+                        }
+                    }
+
+                    // Reset to Defaults Button
+                    StudioButton {
+                        label: s.reset-def;
+                        bg: Theme.sec-bg;
+                        hov-bg: Theme.sec-hov;
+                        bdr: Theme.card-border;
+                        fg: Theme.coral;
+                        radius: 10px;
+                        min-height: 34px * Theme.scale;
+                        clicked => { root.reset-defaults(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 3. Help & About Modal (GPL-3.0 + N3K0CH1 Attribution + Quick User Guide)
+// -----------------------------------------------------------------------------
+export component HelpModal inherits Rectangle {
+    in property <UiStrings> s;
+    in property <image> app-icon;
+    callback close();
+
+    background: Theme.backdrop;
+    TouchArea { clicked => { root.close(); } }
+
+    StudioCard {
+        width: min(parent.width - 36px, 590px * Theme.scale);
+        height: min(parent.height - 32px, 695px * Theme.scale);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        bg: Theme.win-bg;
+        bdr: Theme.card-border;
+        radius: 16px;
+        show-radiance: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            padding: 18px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                Rectangle { width: 28px * Theme.scale; }
+                Text {
+                    text: s.help-title;
+                    color: Theme.text;
+                    font-size: 17px * Theme.scale;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                ModalCloseBtn { clicked => { root.close(); } }
+            }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-height: help-col.preferred-height;
+                help-col := VerticalLayout {
+                    width: parent.width;
+                    padding-right: 6px;
+                    spacing: 12px;
+
+                    HorizontalLayout {
+                        alignment: center;
+                        Image {
+                            source: app-icon;
+                            width: 56px * Theme.scale;
+                            height: 56px * Theme.scale;
+                        }
+                    }
+
+                    Text {
+                        text: s.app-title;
+                        color: Theme.text;
+                        font-size: 17px * Theme.scale;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 10px;
+                        PillBadge {
+                            label: s.help-ver-k + " " + s.version-str;
+                            bg: Theme.green-bg;
+                            fg: Theme.green;
+                            bdr: Theme.green;
+                        }
+                        PillBadge {
+                            label: s.author-badge;
+                            bg: Theme.purple-bg;
+                            fg: Theme.purple-txt;
+                            bdr: Theme.purple-txt;
+                        }
+                    }
+
+                    Text {
+                        text: s.help-about;
+                        color: Theme.text;
+                        font-size: 12.5px * Theme.scale;
+                        font-weight: 700;
+                    }
+
+                    StudioCard {
+                        radius: 12px;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+                            for row in [
+                                { k: s.help-app-k,  v: s.app-title },
+                                { k: s.help-ver-k,  v: s.version-str },
+                                { k: s.help-auth-k, v: "N3K0CH1 — Copyright (C) 2026 N3K0CH1" },
+                                { k: "License",     v: "GNU GPL-3.0 (Section 7(b)/(c) Attribution)" },
+                                { k: s.help-eng-k,  v: s.help-eng-v + " (Rust + Slint)" },
+                            ]: VerticalLayout {
+                                spacing: 6px;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Text {
+                                        text: row.k;
+                                        color: Theme.text;
+                                        font-size: 11.5px * Theme.scale;
+                                        font-weight: 700;
+                                        min-width: 120px * Theme.scale;
+                                    }
+                                    Text {
+                                        text: row.v;
+                                        color: Theme.muted;
+                                        font-size: 11.5px * Theme.scale;
+                                        horizontal-alignment: right;
+                                        horizontal-stretch: 1;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                Rectangle { height: 1px; background: Theme.card-border; opacity: 0.6; }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: s.help-guide;
+                        color: Theme.text;
+                        font-size: 12.5px * Theme.scale;
+                        font-weight: 700;
+                    }
+
+                    StudioCard {
+                        radius: 12px;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 10px;
+                            for g in [
+                                { t: s.g1-t, d: s.g1-s },
+                                { t: s.g2-t, d: s.g2-s },
+                                { t: s.g3-t, d: s.g3-s },
+                            ]: VerticalLayout {
+                                spacing: 3px;
+                                Text {
+                                    text: g.t;
+                                    color: Theme.text;
+                                    font-size: 12px * Theme.scale;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: g.d;
+                                    color: Theme.muted;
+                                    font-size: 11.5px * Theme.scale;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                StudioButton {
+                    label: s.close-lbl;
+                    min-btn-width: 126px * Theme.scale;
+                    bg: Theme.primary-bg;
+                    hov-bg: Theme.primary-hov;
+                    fg: Theme.white;
+                    radius: 16px;
+                    clicked => { root.close(); }
+                }
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 4. Export Popover (Active Clip + WAV Boost Toggle + WAV / PNG / MD / JSON)
+// -----------------------------------------------------------------------------
+export component ExportPopover inherits Rectangle {
+    in property <UiStrings> s;
+    in property <string> clip-name;
+    in property <bool> auto-boost;
+    in property <bool> can-audio;
+    in property <bool> can-report;
+    in property <length> top-offset: 56px;
+
+    callback close();
+    callback toggle-boost();
+    callback export-wav();
+    callback export-png();
+    callback export-md();
+    callback export-json();
+
+    background: transparent;
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: min(parent.width - 24px, 384px * Theme.scale);
+        x: max(12px, parent.width - self.width - 140px);
+        y: top-offset;
+        height: min(max(120px, parent.height - top-offset - 16px), exp-col.preferred-height);
+        border-radius: 14px;
+        background: Theme.card-bg;
+        border-width: 1.5px;
+        border-color: Theme.card-border;
+        drop-shadow-blur: 20px;
+        drop-shadow-color: #00000066;
+        clip: true;
+
+        TouchArea {}
+
+        Flickable {
+            width: 100%;
+            height: 100%;
+            content-height: exp-col.preferred-height;
+
+            exp-col := VerticalLayout {
+                width: parent.width;
+                padding: 10px;
+                spacing: 6px;
+
+            // Active Clip + WAV Boost strip
+            Rectangle {
+                height: 36px * Theme.scale;
+                border-radius: 8px;
+                background: Theme.win-bg;
+                border-width: 1px;
+                border-color: Theme.card-border;
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 6px;
+                    spacing: 8px;
+                    Text {
+                        text: clip-name;
+                        color: Theme.text;
+                        font-size: 11.5px * Theme.scale;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    StudioButton {
+                        label: auto-boost ? s.boost-on : s.boost-off;
+                        min-height: 24px * Theme.scale;
+                        radius: 12px;
+                        bg: auto-boost ? Theme.green-bg : Theme.sec-bg;
+                        hov-bg: Theme.sec-hov;
+                        fg: auto-boost ? Theme.green : Theme.muted;
+                        bdr: auto-boost ? Theme.green : Theme.card-border;
+                        font-sz: 10.5px * Theme.scale;
+                        pad-x: 8px;
+                        clicked => { root.toggle-boost(); }
+                    }
+                }
+            }
+
+            // Export WAV
+            Rectangle {
+                height: 54px * Theme.scale;
+                border-radius: 10px;
+                background: (can-audio && ta-w.has-hover) ? Theme.sec-hov : transparent;
+                opacity: can-audio ? 1.0 : 0.45;
+                HorizontalLayout {
+                    padding: 8px;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 34px * Theme.scale;
+                        height: 34px * Theme.scale;
+                        border-radius: 8px;
+                        background: Theme.male-bg;
+                        Text { text: "WAV"; color: Theme.male; font-size: 10px * Theme.scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text { text: s.exp-audio-t; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; overflow: elide; }
+                        Text { text: s.exp-audio-s; color: Theme.muted; font-size: 10.5px * Theme.scale; overflow: elide; }
+                    }
+                }
+                ta-w := TouchArea {
+                    enabled: can-audio;
+                    mouse-cursor: pointer;
+                    clicked => { root.export-wav(); }
+                }
+            }
+
+            // Export PNG Report Card
+            Rectangle {
+                height: 54px * Theme.scale;
+                border-radius: 10px;
+                background: (can-report && ta-p.has-hover) ? Theme.sec-hov : transparent;
+                opacity: can-report ? 1.0 : 0.45;
+                HorizontalLayout {
+                    padding: 8px;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 34px * Theme.scale;
+                        height: 34px * Theme.scale;
+                        border-radius: 8px;
+                        background: Theme.female-bg;
+                        Text { text: "PNG"; color: Theme.female; font-size: 10px * Theme.scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text { text: s.exp-img-t; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; overflow: elide; }
+                        Text { text: s.exp-img-s; color: Theme.muted; font-size: 10.5px * Theme.scale; overflow: elide; }
+                    }
+                }
+                ta-p := TouchArea {
+                    enabled: can-report;
+                    mouse-cursor: pointer;
+                    clicked => { root.export-png(); }
+                }
+            }
+
+            // Export Markdown
+            Rectangle {
+                height: 54px * Theme.scale;
+                border-radius: 10px;
+                background: (can-report && ta-m.has-hover) ? Theme.sec-hov : transparent;
+                opacity: can-report ? 1.0 : 0.45;
+                HorizontalLayout {
+                    padding: 8px;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 34px * Theme.scale;
+                        height: 34px * Theme.scale;
+                        border-radius: 8px;
+                        background: Theme.green-bg;
+                        Text { text: "MD"; color: Theme.green; font-size: 10px * Theme.scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text { text: s.exp-txt-t; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; overflow: elide; }
+                        Text { text: s.exp-txt-s; color: Theme.muted; font-size: 10.5px * Theme.scale; overflow: elide; }
+                    }
+                }
+                ta-m := TouchArea {
+                    enabled: can-report;
+                    mouse-cursor: pointer;
+                    clicked => { root.export-md(); }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.card-border; }
+
+            // Export JSON
+            Rectangle {
+                height: 48px * Theme.scale;
+                border-radius: 10px;
+                background: (can-report && ta-j.has-hover) ? Theme.sec-hov : transparent;
+                opacity: can-report ? 1.0 : 0.45;
+                HorizontalLayout {
+                    padding: 8px;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 34px * Theme.scale;
+                        height: 30px * Theme.scale;
+                        border-radius: 8px;
+                        background: Theme.purple-bg;
+                        Text { text: "{ }"; color: Theme.purple-txt; font-size: 10.5px * Theme.scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text { text: s.exp-json-t; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; overflow: elide; }
+                        Text { text: s.exp-json-s; color: Theme.muted; font-size: 10.5px * Theme.scale; overflow: elide; }
+                    }
+                }
+                ta-j := TouchArea {
+                    enabled: can-report;
+                    mouse-cursor: pointer;
+                    clicked => { root.export-json(); }
+                }
+            }
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 5. Header Quick Language Popover (2x8 16-Language Grid)
+// -----------------------------------------------------------------------------
+export component HeaderLangPopover inherits Rectangle {
+    in property <string> title;
+    in property <[LangItem]> langs;
+    in property <length> top-offset: 56px;
+
+    callback close();
+    callback select-lang(int);
+
+    background: transparent;
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: min(parent.width - 24px, 336px * Theme.scale);
+        x: max(12px, parent.width - self.width - 76px);
+        y: top-offset;
+        height: min(max(120px, parent.height - top-offset - 16px), hl-col.preferred-height);
+        border-radius: 14px;
+        background: Theme.card-bg;
+        border-width: 1.5px;
+        border-color: Theme.primary-bg;
+        drop-shadow-blur: 20px;
+        drop-shadow-color: #00000066;
+        clip: true;
+
+        TouchArea {}
+
+        Flickable {
+            width: 100%;
+            height: 100%;
+            content-height: hl-col.preferred-height;
+
+            hl-col := VerticalLayout {
+                width: parent.width;
+                padding: 10px;
+                spacing: 8px;
+                Text {
+                    text: "🌐  " + title;
+                    color: Theme.text;
+                    font-size: 12.5px * Theme.scale;
+                    font-weight: 700;
+                }
+                Rectangle { height: 1px; background: Theme.card-border; }
+                for r in 8: HorizontalLayout {
+                    spacing: 6px;
+                    for c in 2: StudioButton {
+                        property <int> idx: r * 2 + c;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        min-height: 28px * Theme.scale;
+                        label: idx < langs.length ? (langs[idx].selected ? langs[idx].name + " ✓" : langs[idx].name) : "";
+                        bg: (idx < langs.length && langs[idx].selected) ? Theme.primary-bg : Theme.sec-bg;
+                        hov-bg: (idx < langs.length && langs[idx].selected) ? Theme.primary-hov : Theme.sec-hov;
+                        fg: (idx < langs.length && langs[idx].selected) ? Theme.white : Theme.text;
+                        font-sz: 11.5px * Theme.scale;
+                        clicked => { root.select-lang(idx); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 6. Session Takes Popover (5-Take Biofeedback Ring Selector)
+// -----------------------------------------------------------------------------
+export component TakesPopover inherits Rectangle {
+    in property <string> title;
+    in property <[TakeItem]> takes;
+    in property <length> top-offset: 140px;
+
+    callback close();
+    callback select-take(int);
+
+    background: transparent;
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: min(parent.width - 24px, 410px * Theme.scale);
+        x: max(12px, parent.width - self.width - 28px);
+        y: top-offset;
+        height: min(max(120px, parent.height - top-offset - 16px), tk-col.preferred-height);
+        border-radius: 14px;
+        background: Theme.card-bg;
+        border-width: 1.5px;
+        border-color: Theme.primary-bg;
+        drop-shadow-blur: 20px;
+        drop-shadow-color: #00000066;
+        clip: true;
+
+        TouchArea {}
+
+        Flickable {
+            width: 100%;
+            height: 100%;
+            content-height: tk-col.preferred-height;
+
+            tk-col := VerticalLayout {
+                width: parent.width;
+                padding: 10px;
+                spacing: 6px;
+            Text {
+                text: title;
+                color: Theme.text;
+                font-size: 12.5px * Theme.scale;
+                font-weight: 700;
+            }
+            Rectangle { height: 1px; background: Theme.card-border; }
+            for tk in takes: Rectangle {
+                height: 46px * Theme.scale;
+                border-radius: 9px;
+                background: tk.selected ? Theme.sum-bg : (tk-ta.has-hover ? Theme.sec-hov : Theme.win-bg);
+                border-width: 1px;
+                border-color: tk.selected ? Theme.primary-bg : Theme.card-border;
+                HorizontalLayout {
+                    padding: 6px;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 30px * Theme.scale;
+                        height: 30px * Theme.scale;
+                        border-radius: 7px;
+                        background: tk.selected ? Theme.primary-bg : Theme.sec-bg;
+                        Text {
+                            text: tk.num-label;
+                            color: tk.selected ? Theme.white : Theme.text;
+                            font-size: 11.5px * Theme.scale;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            width: 100%;
+                            height: 100%;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: tk.selected ? tk.filename + "  ✓" : tk.filename;
+                            color: Theme.text;
+                            font-size: 12px * Theme.scale;
+                            font-weight: tk.selected ? 700 : 500;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: tk.subtitle;
+                            color: tk.selected ? Theme.mint : Theme.muted;
+                            font-size: 10.5px * Theme.scale;
+                            overflow: elide;
+                        }
+                    }
+                }
+                tk-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.select-take(tk.index); }
+                }
+            }
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 7. Live Speaking Prompt Popover
+// -----------------------------------------------------------------------------
+export component PromptPopover inherits Rectangle {
+    in property <[PromptItem]> prompts;
+    in property <length> top-offset: 110px;
+
+    callback close();
+    callback select-prompt(int);
+
+    background: transparent;
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: min(parent.width - 24px, 380px * Theme.scale);
+        x: max(12px, parent.width - self.width - 36px);
+        y: top-offset;
+        height: pr-col.preferred-height;
+        border-radius: 14px;
+        background: Theme.card-bg;
+        border-width: 1.5px;
+        border-color: Theme.card-border;
+        drop-shadow-blur: 20px;
+        drop-shadow-color: #00000066;
+
+        TouchArea {}
+
+        pr-col := VerticalLayout {
+            padding: 8px;
+            spacing: 4px;
+            for pr in prompts: Rectangle {
+                height: 36px * Theme.scale;
+                border-radius: 9px;
+                background: pr-ta.has-hover ? Theme.sec-hov : (pr.selected ? Theme.sec-bg : transparent);
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    Text {
+                        text: pr.selected ? pr.title + "   ✓" : pr.title;
+                        color: pr.selected ? Theme.text : Theme.muted;
+                        font-size: 12px * Theme.scale;
+                        font-weight: pr.selected ? 700 : 500;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                pr-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.select-prompt(pr.index); }
+                }
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 8. Analyzing Overlay & Toast Notification Pill
+// -----------------------------------------------------------------------------
+export component AnalyzingOverlay inherits Rectangle {
+    in property <string> message;
+    background: Theme.backdrop;
+    TouchArea {}
+
+    StudioCard {
+        width: min(parent.width - 40px, 360px * Theme.scale);
+        height: 92px * Theme.scale;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        bdr: Theme.primary-bg;
+        radius: 16px;
+        show-radiance: true;
+
+        VerticalLayout {
+            alignment: center;
+            padding: 16px;
+            spacing: 6px;
+            Text {
+                text: "⏳  " + message;
+                color: Theme.text;
+                font-size: 14px * Theme.scale;
+                font-weight: 700;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component ToastBanner inherits Rectangle {
+    in property <string> message;
+    in property <bool> is-error;
+    in property <length> max-toast-w: 600px;
+    callback dismiss();
+
+    property <color> fg: is-error ? Theme.coral : Theme.green;
+    property <color> bg: is-error ? Theme.coral-bg : Theme.green-bg;
+
+    height: 38px * Theme.scale;
+    width: min(max-toast-w, max(240px, txt.preferred-width + 58px));
+    border-radius: self.height / 2;
+    background: bg;
+    border-width: 1.5px;
+    border-color: fg;
+    drop-shadow-blur: 14px;
+    drop-shadow-color: #00000055;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 9px;
+                height: 9px;
+                border-radius: 4.5px;
+                background: fg;
+            }
+        }
+        txt := Text {
+            text: message;
+            color: Theme.text;
+            font-size: 12px * Theme.scale;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.dismiss(); }
+    }
+}

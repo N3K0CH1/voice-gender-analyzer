@@ -1,7 +1,7 @@
 .PHONY: default all linux windows android toolchain test test-core run clean distclean
 
 default: linux
-	@if command -v python3 >/dev/null 2>&1; then $(MAKE) windows; fi
+	@if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 || uname -s | grep -q '^MINGW64_NT'; then $(MAKE) windows; fi
 	@TC="$${VGA_ANDROID_TOOLCHAIN:-$$HOME/.local/vga-android-toolchain}"; \
 	if [ -x "$$TC/jdk-17/bin/javac" ] && [ -x "$$TC/sdk/build-tools/35.0.0/aapt2" ] && \
 	   { [ -n "$${VGA_ANDROID_KEY_PASS:-}" ] || [ -n "$${VGA_ANDROID_KEY_PASS_FILE:-}" ] || [ -r "$$HOME/.config/vga-release-signing.pass" ]; }; then \
@@ -16,7 +16,7 @@ linux:
 	bash scripts/build_linux.sh
 
 windows:
-	python3 scripts/build_win_pe.py
+	bash scripts/build_windows.sh
 
 android:
 	bash scripts/build_android_apk.sh
@@ -34,7 +34,7 @@ test-core:
 	bash tests/run_qa_all.sh --core-only
 
 clean:
-	rm -rf android/build build tests/build
+	rm -rf android/build build tests/build target
 
 distclean: clean
 	rm -f VoiceGenderAnalyzer-linux-x86_64 VoiceGenderAnalyzer-windows-x86_64.exe VoiceGenderAnalyzer-android-universal.apk

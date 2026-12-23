@@ -88,14 +88,17 @@ public class MainActivity extends Activity {
     int activeTakeIdx = -1;
     private short[] latestNativePlayPcm = null;
     private int latestNativePlaySr = 44100;
+    private boolean latestNativePlayBoost = true;
 
     String analyzingLabel = "";
     ExportController.ExportJob pendingExportJob = null;
     boolean safPickerOpen = false;
     long lastExportLaunchMs = 0L;
-    private final AtomicInteger analysisSeq = new AtomicInteger(0);
+    private static final AtomicInteger ANALYSIS_SEQ = new AtomicInteger(0);
+    private int ownAnalysisSeq = 0;
     private final AtomicInteger liveSessionSeq = new AtomicInteger(0);
     private final AtomicInteger boostFetchSeq = new AtomicInteger(0);
+    private final AtomicInteger playFetchSeq = new AtomicInteger(0);
     private final AtomicInteger playUiSeq = new AtomicInteger(0);
     private boolean activityStarted = false;
     volatile boolean exportBusy = false;
@@ -204,10 +207,19 @@ public class MainActivity extends Activity {
         return 1.00;
     }
 
-    private int nextAnalysisSeq() {
-        int seq = analysisSeq.incrementAndGet();
+    private int startOwnAnalysisSeq() {
+        int seq = ANALYSIS_SEQ.incrementAndGet();
+        ownAnalysisSeq = seq;
         NativeBridge.nativeSetExpectedSeq(seq);
         return seq;
+    }
+
+    private void cancelOwnAnalysisIfActive() {
+        int mySeq = ownAnalysisSeq;
+        ownAnalysisSeq = 0;
+        if (mySeq > 0 && ANALYSIS_SEQ.compareAndSet(mySeq, mySeq + 1)) {
+            NativeBridge.nativeSetExpectedSeq(mySeq + 1);
+        }
     }
 
     @Override
@@ -308,7 +320,9 @@ public class MainActivity extends Activity {
 
         setContentView(rootOverlayFrame);
         rebuildUi();
-        handleIncomingIntent(getIntent());
+        if (savedInstanceState == null) {
+            handleIncomingIntent(getIntent());
+        }
     }
 
     @Override
@@ -355,7 +369,7 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         activityStarted = false;
-        boostFetchSeq.incrementAndGet();
+        playFetchSeq.incrementAndGet();
         playUiSeq.incrementAndGet();
         dismissDropdownPopup();
         stopLiveMeterTicker();
@@ -365,7 +379,7 @@ public class MainActivity extends Activity {
             syncPlayheadWidgets();
         }
         if (recorder.isRecording() && !isChangingConfigurations()) {
-            if (lastLiveVoicedS >= 1.0) {
+            if (!isFinishing() && lastLiveVoicedS >= 1.0) {
                 stopLiveRecordingAndAnalyze();
             } else {
                 discardLiveRecordingAndExit();
@@ -376,7 +390,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         activityStarted = false;
+        cancelOwnAnalysisIfActive();
         boostFetchSeq.incrementAndGet();
+        playFetchSeq.incrementAndGet();
         playUiSeq.incrementAndGet();
         dismissDropdownPopup();
         stopLiveMeterTicker();
@@ -413,7 +429,7 @@ public class MainActivity extends Activity {
         if (showSettingsModal) { closeSettingsModal(); return; }
         if (showHelpModal) { closeHelpModal(); return; }
         if (screenMode == ScreenMode.ANALYZING) {
-            nextAnalysisSeq();
+            cancelOwnAnalysisIfActive();
             if (pendingRevertGateIdx >= 0 && pendingRevertGateIdx <= 2) {
                 gateIdx = pendingRevertGateIdx;
                 pendingRevertGateIdx = -1;
@@ -605,20 +621,28 @@ public class MainActivity extends Activity {
         String act = intent.getAction();
         Uri target = null;
         if (Intent.ACTION_VIEW.equals(act)) {
-            target = intent.getData();
-            if (target == null && intent.getClipData() != null && intent.getClipData().getItemCount() > 0) {
-                target = intent.getClipData().getItemAt(0).getUri();
+            try {
+                target = intent.getData();
+                if (target == null && intent.getClipData() != null && intent.getClipData().getItemCount() > 0) {
+                    target = intent.getClipData().getItemAt(0).getUri();
+                }
+            } catch (Throwable ignored) {
+                target = null;
             }
         } else if (Intent.ACTION_SEND.equals(act)) {
-            if (Build.VERSION.SDK_INT >= 33) {
-                target = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
-            } else {
-                @SuppressWarnings("deprecation")
-                Uri extra = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-                target = extra;
-            }
-            if (target == null && intent.getClipData() != null && intent.getClipData().getItemCount() > 0) {
-                target = intent.getClipData().getItemAt(0).getUri();
+            try {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    target = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
+                } else {
+                    @SuppressWarnings("deprecation")
+                    Object extraObj = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                    target = (extraObj instanceof Uri) ? (Uri) extraObj : null;
+                }
+                if (target == null && intent.getClipData() != null && intent.getClipData().getItemCount() > 0) {
+                    target = intent.getClipData().getItemAt(0).getUri();
+                }
+            } catch (Throwable ignored) {
+                target = null;
             }
         }
         if (target != null) {
@@ -658,7 +682,7 @@ public class MainActivity extends Activity {
 
     void enterLiveMode() {
         if (screenMode == ScreenMode.ANALYZING || screenMode == ScreenMode.LIVE) return;
-        boostFetchSeq.incrementAndGet();
+        playFetchSeq.incrementAndGet();
         stopPlayback();
         updatePlaybackUiInPlace();
         if (screenMode != ScreenMode.LIVE) {
@@ -865,7 +889,7 @@ public class MainActivity extends Activity {
             rebuildContent();
             return;
         }
-        final int seq = nextAnalysisSeq();
+        final int seq = startOwnAnalysisSeq();
         final String fname = "live_recording_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".wav";
         final boolean boostSnap = autoBoost;
         final String langSnap = lang;
@@ -879,25 +903,27 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final String json = NativeBridge.nativeAnalyzePcm(
-                    seq, rec.pcm, rec.sampleRate, rec.channels, rec.bitRate, rec.totalDurationS,
-                    fname, rec.formatName, rec.codecName,
-                    gateSnap, langSnap, explSnap, idSnap
-                );
-                short[] pcmPlay = null;
-                int playSr = 44100;
-                if (seq == analysisSeq.get() && !jsonHasTopError(json) && NativeBridge.nativeHasAudio()) {
-                    pcmPlay = NativeBridge.nativeGetPlaybackPcm(boostSnap);
-                    int sr = NativeBridge.nativeGetPlaybackSampleRate();
-                    playSr = (sr > 0) ? sr : 44100;
+                String json;
+                try {
+                    json = NativeBridge.nativeAnalyzePcm(
+                        seq, rec.pcm, rec.sampleRate, rec.channels, rec.bitRate, rec.totalDurationS,
+                        fname, rec.formatName, rec.codecName,
+                        gateSnap, langSnap, explSnap, idSnap
+                    );
+                } catch (Throwable t) {
+                    String msg = (t.getMessage() != null && !t.getMessage().isEmpty())
+                        ? t.getMessage()
+                        : "Live analysis failed.";
+                    json = makeErrorJson(msg);
                 }
-                finishAnalysisOnUi(json, seq, true, pcmPlay, playSr, -1, false, 0L, langSnap, explSnap, idSnap, boostSnap);
+                finishAnalysisOnUi(json, seq, true, null, 44100, -1, false, 0L, langSnap, explSnap, idSnap, boostSnap);
             }
         }, "VgaAnalyzeLive").start();
     }
 
     private void loadAndAnalyzeUri(final Uri uri) {
         boostFetchSeq.incrementAndGet();
+        playFetchSeq.incrementAndGet();
         stopPlayback();
         if (recorder.isRecording()) {
             liveSessionSeq.incrementAndGet();
@@ -906,7 +932,7 @@ public class MainActivity extends Activity {
             lastLiveVoicedS = 0.0;
         }
         activeLiveDrill = null;
-        final int seq = nextAnalysisSeq();
+        final int seq = startOwnAnalysisSeq();
         final String quickName = AudioMediaHelper.quickUriLabel(uri);
         final boolean boostSnap = autoBoost;
         final String langSnap = lang;
@@ -921,8 +947,6 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 String json;
-                short[] pcmPlay = null;
-                int playSr = 44100;
                 try {
                     final String fname = AudioMediaHelper.resolveDisplayName(MainActivity.this, uri);
                     String ext = "";
@@ -956,7 +980,7 @@ public class MainActivity extends Activity {
                                 finishAnalysisOnUi(json, seq, true, null, 44100, -1, false, 0L, langSnap, explSnap, idSnap, boostSnap);
                                 return;
                             }
-                            if (seq == analysisSeq.get() && jsonNeedsMediaCodecFallback(json)) {
+                            if (seq == ANALYSIS_SEQ.get() && jsonNeedsMediaCodecFallback(json)) {
                                 String prevJson = json;
                                 try {
                                     AudioMediaHelper.DecodedPcm dec = AudioMediaHelper.decodeWithMediaCodec(MainActivity.this, uri, ext, langSnap);
@@ -991,16 +1015,11 @@ public class MainActivity extends Activity {
                             gateSnap, langSnap, explSnap, idSnap
                         );
                     }
-                    if (seq == analysisSeq.get() && !jsonHasTopError(json) && NativeBridge.nativeHasAudio()) {
-                        pcmPlay = NativeBridge.nativeGetPlaybackPcm(boostSnap);
-                        int sr = NativeBridge.nativeGetPlaybackSampleRate();
-                        playSr = (sr > 0) ? sr : 44100;
-                    }
                 } catch (Throwable t) {
                     String friendly = AudioMediaHelper.formatUriErrorForUser(t, langSnap);
                     json = makeErrorJson(friendly);
                 }
-                finishAnalysisOnUi(json, seq, true, pcmPlay, playSr, -1, false, 0L, langSnap, explSnap, idSnap, boostSnap);
+                finishAnalysisOnUi(json, seq, true, null, 44100, -1, false, 0L, langSnap, explSnap, idSnap, boostSnap);
             }
         }, "VgaAnalyzeFile").start();
     }
@@ -1022,9 +1041,11 @@ public class MainActivity extends Activity {
         copiedBanner = false;
         lastPausedSec = 0.0;
         if (chosen.isLatestNativeAudio) {
-            cachedPlayPcm = latestNativePlayPcm;
-            cachedPlaySr = latestNativePlaySr;
-            if (cachedPlayPcm == null) {
+            if (latestNativePlayPcm != null && latestNativePlayBoost == autoBoost) {
+                cachedPlayPcm = latestNativePlayPcm;
+                cachedPlaySr = latestNativePlaySr;
+            } else {
+                cachedPlayPcm = null;
                 refreshCachedPlaybackPcmAsync(false);
             }
         } else {
@@ -1041,10 +1062,42 @@ public class MainActivity extends Activity {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                if (isFinishing() || isDestroyed() || seq != analysisSeq.get()) return;
-                if (jsonIsCancelled(json)) return;
+                if (isFinishing() || isDestroyed()) return;
+                if (seq != ANALYSIS_SEQ.get()) {
+                    if (seq == ownAnalysisSeq) {
+                        ownAnalysisSeq = 0;
+                        if (pendingRevertGateIdx >= 0 && pendingRevertGateIdx <= 2) {
+                            gateIdx = pendingRevertGateIdx;
+                            savePrefs();
+                        }
+                        pendingRevertGateIdx = -1;
+                        if (screenMode == ScreenMode.ANALYZING) {
+                            screenMode = (currentResult != null) ? ScreenMode.RESULT : ScreenMode.WELCOME;
+                            rebuildContent();
+                        }
+                    }
+                    return;
+                }
+                if (seq == ownAnalysisSeq) {
+                    ownAnalysisSeq = 0;
+                }
+                if (jsonIsCancelled(json)) {
+                    if (pendingRevertGateIdx >= 0 && pendingRevertGateIdx <= 2) {
+                        gateIdx = pendingRevertGateIdx;
+                        savePrefs();
+                    }
+                    pendingRevertGateIdx = -1;
+                    if (screenMode == ScreenMode.ANALYZING) {
+                        screenMode = (currentResult != null) ? ScreenMode.RESULT : ScreenMode.WELCOME;
+                        rebuildContent();
+                    }
+                    return;
+                }
                 try {
                     AnalysisResult r = AnalysisResult.fromJson(json);
+                    if (!NativeBridge.nativeCommitAnalysis(seq)) {
+                        return;
+                    }
                     if (!resetTab) {
                         if (keepNoiseReduced) r.noiseReduced = true;
                         if (keepEpochMs > 0L) r.analyzedEpochMs = keepEpochMs;
@@ -1079,10 +1132,14 @@ public class MainActivity extends Activity {
                     if (preloadedPcm != null && preloadedPcm.length > 0) {
                         latestNativePlayPcm = preloadedPcm;
                         latestNativePlaySr = preloadedSr;
+                        latestNativePlayBoost = boostSnap;
                         cachedPlayPcm = preloadedPcm;
                         cachedPlaySr = preloadedSr;
-                    } else if (resetTab) {
-                        latestNativePlayPcm = null;
+                    } else if (resetTab || cachedPlayPcm == null || latestNativePlayBoost != autoBoost) {
+                        if (resetTab) {
+                            latestNativePlayPcm = null;
+                            cachedPlayPcm = null;
+                        }
                         refreshCachedPlaybackPcmAsync(false);
                     }
                     if (resetTab) {
@@ -1198,7 +1255,7 @@ public class MainActivity extends Activity {
         }
         preserveScrollAcrossRebuild();
         stopPlayback();
-        final int seq = nextAnalysisSeq();
+        final int seq = startOwnAnalysisSeq();
         final boolean prevNoiseRed = (currentResult != null) && currentResult.noiseReduced;
         final long prevEpoch = (currentResult != null) ? currentResult.analyzedEpochMs : System.currentTimeMillis();
         final boolean boostSnap = autoBoost;
@@ -1214,24 +1271,25 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                String json = NativeBridge.nativeReanalyzeCached(
-                    seq, gateSnap, langSnap, explSnap, idSnap
-                );
-                short[] pcmPlay = null;
-                int playSr = cachedPlaySr;
-                if (seq == analysisSeq.get() && cachedPlayPcm == null
-                        && !jsonHasTopError(json) && NativeBridge.nativeHasAudio()) {
-                    pcmPlay = NativeBridge.nativeGetPlaybackPcm(boostSnap);
-                    int sr = NativeBridge.nativeGetPlaybackSampleRate();
-                    playSr = (sr > 0) ? sr : 44100;
+                String json;
+                try {
+                    json = NativeBridge.nativeReanalyzeCached(
+                        seq, gateSnap, langSnap, explSnap, idSnap
+                    );
+                } catch (Throwable t) {
+                    String msg = (t.getMessage() != null && !t.getMessage().isEmpty())
+                        ? t.getMessage()
+                        : "Re-analysis failed.";
+                    json = makeErrorJson(msg);
                 }
-                finishAnalysisOnUi(json, seq, false, pcmPlay, playSr, prevGateIdx, prevNoiseRed, prevEpoch, langSnap, explSnap, idSnap, boostSnap);
+                finishAnalysisOnUi(json, seq, false, null, cachedPlaySr, prevGateIdx, prevNoiseRed, prevEpoch, langSnap, explSnap, idSnap, boostSnap);
             }
         }, "VgaReanalyzeGate").start();
     }
 
     private void fetchPlaybackPcmAndRun(final Runnable onReady) {
-        final int mySeq = boostFetchSeq.incrementAndGet();
+        final int myPlaySeq = playFetchSeq.incrementAndGet();
+        final int myCacheSeq = boostFetchSeq.incrementAndGet();
         final boolean boostSnap = autoBoost;
         new Thread(new Runnable() {
             @Override
@@ -1241,13 +1299,24 @@ public class MainActivity extends Activity {
                 final int sr = NativeBridge.nativeGetPlaybackSampleRate();
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
-                        if (isFinishing() || isDestroyed() || mySeq != boostFetchSeq.get()) return;
-                        latestNativePlayPcm = pcm;
-                        latestNativePlaySr = (sr > 0) ? sr : 44100;
-                        if (isViewingLatestAudioTake()) {
-                            cachedPlayPcm = pcm;
-                            cachedPlaySr = latestNativePlaySr;
-                            if (pcm != null && pcm.length > 0 && onReady != null) onReady.run();
+                        if (isFinishing() || isDestroyed()) return;
+                        if (myCacheSeq == boostFetchSeq.get() && boostSnap == autoBoost) {
+                            latestNativePlayPcm = pcm;
+                            latestNativePlaySr = (sr > 0) ? sr : 44100;
+                            latestNativePlayBoost = boostSnap;
+                            if (isViewingLatestAudioTake()) {
+                                cachedPlayPcm = pcm;
+                                cachedPlaySr = latestNativePlaySr;
+                                if (isPlaying && player.isPlaying() && pcm != null) {
+                                    player.updatePcmSource(pcm);
+                                } else if (!isPlaying) {
+                                    syncPlayheadWidgets();
+                                }
+                            }
+                        }
+                        if (myPlaySeq == playFetchSeq.get() && boostSnap == autoBoost
+                                && isViewingLatestAudioTake() && pcm != null && pcm.length > 0 && onReady != null) {
+                            onReady.run();
                         }
                     }
                 });
@@ -1277,14 +1346,17 @@ public class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        if (isFinishing() || isDestroyed() || mySeq != boostFetchSeq.get()) return;
+                        if (isFinishing() || isDestroyed() || mySeq != boostFetchSeq.get() || boostSnap != autoBoost) return;
                         latestNativePlayPcm = pcm;
                         latestNativePlaySr = (sr > 0) ? sr : 44100;
+                        latestNativePlayBoost = boostSnap;
                         if (isViewingLatestAudioTake()) {
                             cachedPlayPcm = pcm;
                             cachedPlaySr = latestNativePlaySr;
                             if (hotSwapPlayer && pcm != null) {
                                 player.updatePcmSource(pcm);
+                            } else if (!isPlaying) {
+                                syncPlayheadWidgets();
                             }
                         }
                     }
@@ -1324,7 +1396,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, UiStrings.archivedTakeHint(lang), Toast.LENGTH_SHORT).show();
             return;
         }
-        if (cachedPlayPcm == null || cachedPlayPcm.length == 0) {
+        if (cachedPlayPcm == null || cachedPlayPcm.length == 0 || latestNativePlayBoost != autoBoost) {
             if (!NativeBridge.nativeHasAudio()) {
                 Toast.makeText(this, ui[NativeBridge.U_TOAST_NEED_AUDIO], Toast.LENGTH_SHORT).show();
                 return;
@@ -1379,25 +1451,11 @@ public class MainActivity extends Activity {
             }
             return;
         }
-        if (cachedPlayPcm == null || cachedPlayPcm.length == 0) {
-            if (!startIfPaused && !isPlaying) {
-                double totEst = getEffectivePlayTotalSec();
-                lastPausedSec = Math.max(0.0, Math.min(Math.max(0.0, totEst - 0.02), targetSec));
-                syncPlayheadWidgets();
-                return;
-            }
-            fetchPlaybackPcmAndRun(new Runnable() {
-                @Override public void run() { handleTimelineOrScrubberSeek(targetSec, isDragging, startIfPaused); }
-            });
-            return;
-        }
-        if (cachedPlayPcm == null || cachedPlayPcm.length == 0) return;
-
-        double tot = getEffectivePlayTotalSec();
-        double clSec = Math.max(0.0, Math.min(Math.max(0.0, tot - 0.02), targetSec));
-        lastPausedSec = clSec;
-
+        // Handle active playback seeks directly (35ms throttled) without cancelling in-flight boost hot-swap
         if (isPlaying && player.isPlaying()) {
+            double tot = getEffectivePlayTotalSec();
+            double clSec = Math.max(0.0, Math.min(Math.max(0.0, tot - 0.02), targetSec));
+            lastPausedSec = clSec;
             long now = System.currentTimeMillis();
             if (!isDragging || (now - lastDragSeekMs) >= 35L) {
                 lastDragSeekMs = now;
@@ -1412,7 +1470,26 @@ public class MainActivity extends Activity {
             if (activePitchTimelineView != null) {
                 activePitchTimelineView.setPlayhead(clSec, true, true);
             }
-        } else if (isDragging || !startIfPaused) {
+            return;
+        }
+        if (cachedPlayPcm == null || cachedPlayPcm.length == 0 || latestNativePlayBoost != autoBoost) {
+            if (!startIfPaused) {
+                double totEst = getEffectivePlayTotalSec();
+                lastPausedSec = Math.max(0.0, Math.min(Math.max(0.0, totEst - 0.02), targetSec));
+                syncPlayheadWidgets();
+                return;
+            }
+            fetchPlaybackPcmAndRun(new Runnable() {
+                @Override public void run() { handleTimelineOrScrubberSeek(targetSec, isDragging, startIfPaused); }
+            });
+            return;
+        }
+
+        double tot = getEffectivePlayTotalSec();
+        double clSec = Math.max(0.0, Math.min(Math.max(0.0, tot - 0.02), targetSec));
+        lastPausedSec = clSec;
+
+        if (isDragging || !startIfPaused) {
             syncPlayheadWidgets();
         } else {
             startPlaybackAt(clSec);
@@ -1420,7 +1497,7 @@ public class MainActivity extends Activity {
     }
 
     private void pauseOrStopPlayback(boolean resetPosition) {
-        boostFetchSeq.incrementAndGet();
+        playFetchSeq.incrementAndGet();
         playUiSeq.incrementAndGet();
         stopPlaybackTicker();
         double cur = isPlaying ? player.getCurrentPositionSec() : lastPausedSec;
@@ -1693,7 +1770,7 @@ public class MainActivity extends Activity {
         if (recorder.isRecording()) return;
         if (currentTab == ti && screenMode == ScreenMode.RESULT) return;
         if (screenMode == ScreenMode.ANALYZING) {
-            nextAnalysisSeq();
+            cancelOwnAnalysisIfActive();
             if (pendingRevertGateIdx >= 0 && pendingRevertGateIdx <= 2) {
                 gateIdx = pendingRevertGateIdx;
                 savePrefs();

@@ -29,8 +29,10 @@ public final class AudioEngine {
 
         private final AtomicBoolean active = new AtomicBoolean(false);
         private final AtomicInteger sessionGen = new AtomicInteger(0);
+        private final Object recordLock = new Object();
+        private AudioRecord activeRecord;
         private volatile Thread thread;
-        private Thread evalThread;
+        private volatile Thread evalThread;
         private short[] pcmBuf = new short[0];
         private int pcmLen = 0;
         private int sampleRate = 44100;
@@ -142,6 +144,9 @@ public final class AudioEngine {
                         return false;
                     }
                     myGen = sessionGen.incrementAndGet();
+                    synchronized (recordLock) {
+                        this.activeRecord = rec;
+                    }
                     this.sampleRate = sr;
                     this.pcmBuf = newBuf;
                     this.pcmLen = 0;
@@ -158,7 +163,7 @@ public final class AudioEngine {
             }
 
             // 1. Dedicated Real-Time Audio Capture Thread (ZERO JNI DSP or UI work — never drops samples)
-            thread = new Thread(new Runnable() {
+            final Thread capThread = new Thread(new Runnable() {
                 @Override
                 public void run() {
                     try {
@@ -169,7 +174,12 @@ public final class AudioEngine {
                     short[] chunk = new short[readChunk];
 
                     try {
-                        rec.startRecording();
+                        synchronized (recordLock) {
+                            if (activeRecord != rec || !active.get() || !sessionActive.get() || sessionGen.get() != myGen) {
+                                return;
+                            }
+                            rec.startRecording();
+                        }
                         if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                             sessionActive.set(false);
                             if (sessionGen.get() == myGen) {
@@ -236,20 +246,25 @@ public final class AudioEngine {
                             fastRms = 0f;
                             fastPeak = 0f;
                         }
-                        try { rec.stop(); } catch (Exception ignored) {}
-                        if (sessionNs != null) {
-                            try { sessionNs.release(); } catch (Throwable ignored) {}
+                        synchronized (recordLock) {
+                            if (activeRecord == rec) {
+                                activeRecord = null;
+                            }
+                            try { rec.stop(); } catch (Exception ignored) {}
+                            if (sessionNs != null) {
+                                try { sessionNs.release(); } catch (Throwable ignored) {}
+                            }
+                            if (sessionAec != null) {
+                                try { sessionAec.release(); } catch (Throwable ignored) {}
+                            }
+                            try { rec.release(); } catch (Exception ignored) {}
                         }
-                        if (sessionAec != null) {
-                            try { sessionAec.release(); } catch (Throwable ignored) {}
-                        }
-                        try { rec.release(); } catch (Exception ignored) {}
                     }
                 }
             }, "VgaLiveCapture");
 
             // 2. Decoupled Asynchronous Live-Preview DSP Thread (analyzes rolling 3.0s window off the capture path)
-            evalThread = new Thread(new Runnable() {
+            final Thread analyzerThread = new Thread(new Runnable() {
                 @Override
                 public void run() {
                     try {
@@ -373,9 +388,23 @@ public final class AudioEngine {
                 }
             }, "VgaLiveAnalyzer");
 
-            thread.start();
-            evalThread.start();
+            synchronized (this) {
+                thread = capThread;
+                evalThread = analyzerThread;
+            }
+            capThread.start();
+            analyzerThread.start();
             return true;
+        }
+
+        private void stopActiveRecordNow() {
+            synchronized (recordLock) {
+                if (activeRecord != null) {
+                    try {
+                        activeRecord.stop();
+                    } catch (Throwable ignored) {}
+                }
+            }
         }
 
         private void joinThreads() {
@@ -385,12 +414,13 @@ public final class AudioEngine {
                 capT = thread;
                 evT = evalThread;
             }
+            stopActiveRecordNow();
             if (evT != null && evT != Thread.currentThread()) evT.interrupt();
             if (capT != null && capT != Thread.currentThread()) {
-                try { capT.join(1500); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                try { capT.join(450); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
             }
             if (evT != null && evT != Thread.currentThread()) {
-                try { evT.join(800); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                try { evT.join(250); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
             }
             synchronized (this) {
                 if (thread == capT && (capT == null || !capT.isAlive())) thread = null;
@@ -536,7 +566,7 @@ public final class AudioEngine {
             playing.set(true);
 
             final int startOff = initSample;
-            thread = new Thread(new Runnable() {
+            final Thread playThread = new Thread(new Runnable() {
                 @Override
                 public void run() {
                     try {
@@ -592,6 +622,9 @@ public final class AudioEngine {
                         if (track.getState() != AudioTrack.STATE_INITIALIZED) {
                             return;
                         }
+                        if (!playing.get() || mySession != sessionSeq.get()) {
+                            return;
+                        }
                         if (am != null) {
                             try {
                                 if (Build.VERSION.SDK_INT >= 26) {
@@ -610,13 +643,16 @@ public final class AudioEngine {
                         int off = startOff;
                         final int chunkSamples = 4096;
                         synchronized (trackLock) {
+                            if (!playing.get() || mySession != sessionSeq.get()) {
+                                return;
+                            }
                             activeTrack = track;
                             anchorSample = off;
                             headBaseFrames = track.getPlaybackHeadPosition() & 0xFFFFFFFFL;
                             int primeGoal = Math.min(bufSamples, pcmLen - off);
                             int primed = 0;
                             short[] initSrc = activePcm;
-                            while (primed < primeGoal && off < pcmLen && initSrc != null) {
+                            while (primed < primeGoal && off < pcmLen && initSrc != null && initSrc.length >= pcmLen) {
                                 int pc = Math.min(chunkSamples, Math.min(primeGoal - primed, pcmLen - off));
                                 int pw = track.write(initSrc, off, pc, AudioTrack.WRITE_NON_BLOCKING);
                                 if (pw <= 0) break;
@@ -638,6 +674,9 @@ public final class AudioEngine {
                                 try { track.flush(); } catch (Exception ignored) {}
                                 off = Math.max(0, Math.min(pcmLen - 1, seek));
                                 synchronized (trackLock) {
+                                    if (!playing.get() || mySession != sessionSeq.get()) {
+                                        break;
+                                    }
                                     anchorSample = off;
                                     headBaseFrames = track.getPlaybackHeadPosition() & 0xFFFFFFFFL;
                                     fallbackAnchorNs = System.nanoTime();
@@ -646,7 +685,7 @@ public final class AudioEngine {
                                 int primeGoal = Math.min(bufSamples, pcmLen - off);
                                 int primed = 0;
                                 short[] sSrc = activePcm;
-                                while (primed < primeGoal && off < pcmLen && sSrc != null) {
+                                while (primed < primeGoal && off < pcmLen && sSrc != null && sSrc.length >= pcmLen) {
                                     int pc = Math.min(chunkSamples, Math.min(primeGoal - primed, pcmLen - off));
                                     int pw = track.write(sSrc, off, pc, AudioTrack.WRITE_NON_BLOCKING);
                                     if (pw <= 0) break;
@@ -740,7 +779,10 @@ public final class AudioEngine {
                     }
                 }
             }, "VgaAudioPlayer");
-            thread.start();
+            synchronized (this) {
+                thread = playThread;
+            }
+            playThread.start();
         }
 
         public void stop() {

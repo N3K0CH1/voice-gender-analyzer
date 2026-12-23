@@ -1,0 +1,2420 @@
+import { Theme } from "theme.slint";
+import { UiStrings, PillarItem, CoachCardItem, KpiItem, MetricRow, SegmentRow } from "types.slint";
+import { StudioCard, StudioButton, PillBadge, F2MBar, SignalLedMeter } from "components.slint";
+
+// -----------------------------------------------------------------------------
+// 1. Responsive Header Bar (Single-Row >= 1060px, Clean 2-Row < 1060px)
+// -----------------------------------------------------------------------------
+export component HeaderBar inherits Rectangle {
+    in property <UiStrings> s;
+    in property <image> app-icon;
+    in property <int> mode;              // 0=welcome, 1=result, 2=live
+    in property <int> active-tab;        // 0..4
+    in property <bool> has-result;
+    in property <bool> live-active;
+    in property <bool> can-export;
+    in property <bool> export-menu-open;
+    in property <bool> lang-menu-open;
+    in property <string> lang-code-upper;
+    in property <bool> is-dark;
+    in property <bool> compact: false;
+
+    callback open-help();
+    callback open-audio();
+    callback go-live();
+    callback select-tab(int);
+    callback toggle-export();
+    callback toggle-lang();
+    callback toggle-theme();
+    callback open-settings();
+
+    property <float> hdr-scale: min(Theme.scale, 1.25);
+
+    background: Theme.header-bg;
+    height: (compact && has-result) ? (52px * hdr-scale + 38px * Theme.scale) : (52px * hdr-scale);
+
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        padding-left: compact ? 8px : 12px;
+        padding-right: compact ? 8px : 12px;
+        padding-top: 8px;
+        padding-bottom: 6px;
+        spacing: 6px;
+
+        // Primary top row
+        HorizontalLayout {
+            spacing: compact ? 5px : 8px;
+            alignment: space-between;
+
+            // Left: App Icon + Open Audio + Live Record
+            HorizontalLayout {
+                spacing: compact ? 5px : 8px;
+                alignment: start;
+
+                Rectangle {
+                    width: 34px * hdr-scale;
+                    height: 34px * hdr-scale;
+                    border-radius: 9px;
+                    background: icon-ta.has-hover ? Theme.sec-hov : transparent;
+                    Image {
+                        source: app-icon;
+                        width: 30px * hdr-scale;
+                        height: 30px * hdr-scale;
+                        x: 2px * hdr-scale;
+                        y: 2px * hdr-scale;
+                    }
+                    icon-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-help(); }
+                    }
+                }
+
+                StudioButton {
+                    label: s.open-audio;
+                    bg: Theme.primary-bg;
+                    hov-bg: Theme.primary-hov;
+                    fg: Theme.white;
+                    min-height: 32px * hdr-scale;
+                    pad-x: compact ? 9px : 12px;
+                    font-sz: 12px * hdr-scale;
+                    clicked => { root.open-audio(); }
+                }
+
+                StudioButton {
+                    label: s.live-record;
+                    bg: live-active ? Theme.coral : (mode == 2 ? Theme.tab-act : Theme.sec-bg);
+                    hov-bg: live-active ? Theme.coral : Theme.sec-hov;
+                    fg: live-active ? Theme.white : Theme.text;
+                    bdr: mode == 2 ? Theme.primary-bg : transparent;
+                    min-height: 32px * hdr-scale;
+                    pad-x: compact ? 9px : 12px;
+                    font-sz: 12px * hdr-scale;
+                    clicked => { root.go-live(); }
+                }
+            }
+
+            // Center: 5 Navigation Tabs (shown inline when wide & has-result)
+            if !compact && has-result: HorizontalLayout {
+                spacing: 4px;
+                alignment: center;
+                for t in [
+                    { idx: 0, lbl: s.tab-overview },
+                    { idx: 1, lbl: s.tab-coaching },
+                    { idx: 2, lbl: s.tab-pitch },
+                    { idx: 3, lbl: s.tab-formants },
+                    { idx: 4, lbl: s.tab-details },
+                ]: Rectangle {
+                    property <bool> is-act: mode == 1 && active-tab == t.idx;
+                    min-height: 32px * hdr-scale;
+                    min-width: tab-txt.preferred-width + 20px;
+                    border-radius: 8px;
+                    background: is-act ? Theme.tab-act : (tab-ta.has-hover ? Theme.sec-hov : transparent);
+
+                    tab-txt := Text {
+                        text: t.lbl;
+                        color: is-act ? Theme.text : Theme.muted;
+                        font-size: 12px * hdr-scale;
+                        font-weight: is-act ? 700 : 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        width: parent.width - 12px;
+                        x: 6px;
+                        height: parent.height;
+                    }
+                    if is-act: Rectangle {
+                        x: 10px;
+                        y: parent.height - 2.5px;
+                        width: parent.width - 20px;
+                        height: 2.5px;
+                        border-radius: 1.5px;
+                        background: Theme.primary-bg;
+                    }
+                    tab-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.select-tab(t.idx); }
+                    }
+                }
+            }
+
+            // Right: Export, Language, Help, Theme, Settings
+            HorizontalLayout {
+                spacing: compact ? 4px : 6px;
+                alignment: end;
+
+                StudioButton {
+                    label: "⬆ " + s.export-btn + " ▾";
+                    enabled: can-export;
+                    bg: export-menu-open ? Theme.tab-act : Theme.sec-bg;
+                    bdr: export-menu-open ? Theme.primary-bg : Theme.card-border;
+                    min-height: 32px * hdr-scale;
+                    pad-x: compact ? 8px : 12px;
+                    font-sz: 11.5px * hdr-scale;
+                    clicked => { root.toggle-export(); }
+                }
+
+                StudioButton {
+                    label: "🌐 " + lang-code-upper + " ▾";
+                    bg: lang-menu-open ? Theme.tab-act : Theme.sec-bg;
+                    bdr: lang-menu-open ? Theme.primary-bg : Theme.card-border;
+                    min-height: 32px * hdr-scale;
+                    font-sz: 11.5px * hdr-scale;
+                    pad-x: compact ? 6px : 8px;
+                    clicked => { root.toggle-lang(); }
+                }
+
+                StudioButton {
+                    label: "?";
+                    min-width: 32px * hdr-scale;
+                    min-height: 32px * hdr-scale;
+                    pad-x: 4px;
+                    font-sz: 14px * hdr-scale;
+                    bdr: Theme.card-border;
+                    clicked => { root.open-help(); }
+                }
+
+                StudioButton {
+                    label: is-dark ? "☀" : "☾";
+                    min-width: 32px * hdr-scale;
+                    min-height: 32px * hdr-scale;
+                    pad-x: 4px;
+                    font-sz: 15px * hdr-scale;
+                    fg: is-dark ? Theme.overlap : Theme.primary-bg;
+                    bdr: Theme.card-border;
+                    clicked => { root.toggle-theme(); }
+                }
+
+                // Crisp vector Settings gear button (never relies on tiny system font glyphs)
+                Rectangle {
+                    width: 32px * hdr-scale;
+                    height: 32px * hdr-scale;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: Theme.card-border;
+                    background: gear-ta.has-hover ? Theme.sec-hov : Theme.sec-bg;
+                    Path {
+                        width: 16px * hdr-scale;
+                        height: 16px * hdr-scale;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        fill: Theme.text;
+                        commands: "M19.14,12.94c0.04-0.31,0.06-0.63,0.06-0.94s-0.02-0.63-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.74,8.87C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.37,4.8,11.69,4.8,12s0.02,0.63,0.06,0.94l-2.03,1.58c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.44-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.47-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z";
+                    }
+                    gear-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-settings(); }
+                    }
+                }
+            }
+        }
+
+        // Second row on compact viewports (< 1060px)
+        if compact && has-result: HorizontalLayout {
+            spacing: 4px;
+            alignment: stretch;
+            for t in [
+                { idx: 0, lbl: s.tab-overview },
+                { idx: 1, lbl: s.tab-coaching },
+                { idx: 2, lbl: s.tab-pitch },
+                { idx: 3, lbl: s.tab-formants },
+                { idx: 4, lbl: s.tab-details },
+            ]: Rectangle {
+                property <bool> is-act: mode == 1 && active-tab == t.idx;
+                height: 30px * Theme.scale;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
+                border-radius: 8px;
+                background: is-act ? Theme.tab-act : (ct-ta.has-hover ? Theme.sec-hov : transparent);
+                Text {
+                    text: t.lbl;
+                    color: is-act ? Theme.text : Theme.muted;
+                    font-size: 11.5px * Theme.scale;
+                    font-weight: is-act ? 700 : 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    width: parent.width - 8px;
+                    x: 4px;
+                    height: parent.height;
+                    overflow: elide;
+                }
+                if is-act: Rectangle {
+                    x: 12px;
+                    y: parent.height - 2.5px;
+                    width: parent.width - 24px;
+                    height: 2.5px;
+                    border-radius: 1.5px;
+                    background: Theme.primary-bg;
+                }
+                ct-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.select-tab(t.idx); }
+                }
+            }
+        }
+    }
+
+    // Bottom subtle border
+    Rectangle {
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.card-border;
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 2. Welcome Hero Stage (Animated Waveform + Primary CTAs + Goal Pill + Trust)
+// -----------------------------------------------------------------------------
+export component WelcomeView inherits Rectangle {
+    in property <UiStrings> s;
+    in property <image> wave-image;
+    in property <string> goal-pill-text;
+    in property <int> goal-mode; // 0=none, 1=female, 2=male, 3=nonbinary
+
+    callback open-audio();
+    callback go-live();
+    callback open-onboarding();
+
+    VerticalLayout {
+        alignment: center;
+        padding: 28px;
+        spacing: 16px;
+
+        // Animated Waveform Stage
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: wave-image;
+                width: min(max(root.width - 56px, 200px), 660px * min(Theme.scale, 1.15));
+                height: 146px * min(Theme.scale, 1.15);
+                image-fit: contain;
+            }
+        }
+
+        Text {
+            text: s.app-title;
+            color: Theme.text;
+            font-size: 26px * Theme.scale;
+            font-weight: 800;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            Text {
+                text: s.welcome-desc;
+                color: Theme.muted;
+                font-size: 13.5px * Theme.scale;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                max-width: 660px * Theme.scale;
+            }
+        }
+
+        // Primary CTAs
+        HorizontalLayout {
+            alignment: center;
+            spacing: 14px;
+            StudioButton {
+                label: s.choose-file;
+                bg: Theme.primary-bg;
+                hov-bg: Theme.primary-hov;
+                fg: Theme.white;
+                min-height: 44px * min(Theme.scale, 1.35);
+                min-btn-width: min(210px * min(Theme.scale, 1.25), max((root.width - 70px) / 2, 120px));
+                max-width: max((root.width - 70px) / 2, 120px);
+                radius: 22px;
+                font-sz: 13.5px * min(Theme.scale, 1.3);
+                clicked => { root.open-audio(); }
+            }
+            StudioButton {
+                label: s.record-live;
+                bg: Theme.sec-bg;
+                hov-bg: Theme.sec-hov;
+                fg: Theme.text;
+                bdr: Theme.card-border;
+                min-height: 44px * min(Theme.scale, 1.35);
+                min-btn-width: min(210px * min(Theme.scale, 1.25), max((root.width - 70px) / 2, 120px));
+                max-width: max((root.width - 70px) / 2, 120px);
+                radius: 22px;
+                font-sz: 13.5px * min(Theme.scale, 1.3);
+                clicked => { root.go-live(); }
+            }
+        }
+
+        // Active Voice Goal clickable badge
+        if goal-pill-text != "": HorizontalLayout {
+            alignment: center;
+            StudioButton {
+                label: goal-pill-text + "  ▾";
+                bg: goal-mode == 1 ? Theme.female-bg : (goal-mode == 2 ? Theme.male-bg : Theme.purple-bg);
+                hov-bg: Theme.sec-hov;
+                fg: goal-mode == 1 ? Theme.female : (goal-mode == 2 ? Theme.male : Theme.purple-txt);
+                bdr: goal-mode == 1 ? Theme.female : (goal-mode == 2 ? Theme.male : Theme.purple-txt);
+                min-height: 28px * Theme.scale;
+                radius: 14px;
+                font-sz: 11.5px * Theme.scale;
+                clicked => { root.open-onboarding(); }
+            }
+        }
+
+        // 3 Trust Badges
+        HorizontalLayout {
+            alignment: center;
+            spacing: 10px;
+            PillBadge { label: "✓ " + s.trust-offline; bg: Theme.green-bg; fg: Theme.green; bdr: Theme.green; }
+            PillBadge { label: s.trust-formats; bg: Theme.sec-bg; fg: Theme.muted; bdr: Theme.card-border; }
+            PillBadge { label: s.trust-pillars; bg: Theme.purple-bg; fg: Theme.purple-txt; bdr: Theme.purple-txt; }
+        }
+
+        // Keyboard shortcuts hint
+        Text {
+            text: s.hint-shortcuts;
+            color: Theme.muted;
+            font-size: 11px * Theme.scale;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 3. Pinned Verdict & Audio Transport Card (Always visible in Result Mode)
+// -----------------------------------------------------------------------------
+export component VerdictTransportCard inherits StudioCard {
+    in property <UiStrings> s;
+    in property <bool> compact: false;
+    in property <string> female-pct-str;
+    in property <string> male-pct-str;
+    in property <string> verdict-text;
+    in property <int> verdict-kind; // 1=female, 2=male, 3=overlap
+    in property <string> conf-text;
+    in property <string> meta-subtitle;
+    in property <float> needle-pos;
+    in property <bool> show-ghost;
+    in property <float> ghost-pos;
+    in property <int> goal-mode; // 0..3
+    // Session Takes biofeedback strip
+    in property <bool> show-takes-strip;
+    in property <string> vs-take-label;
+    in property <string> delta-pct-label;
+    in property <int> delta-pct-kind; // 0=muted, 1=good(green), 2=bad(coral)
+    in property <string> delta-f0-label;
+    in property <string> delta-vtl-label;
+    in property <string> take-chip-label;
+    in property <bool> can-prev-take;
+    in property <bool> can-next-take;
+    // Transport strip
+    in property <bool> has-audio;
+    in property <bool> is-playing;
+    in property <image> waveform-image;
+    in property <string> play-time-label;
+    in property <string> identity;
+    in property <bool> auto-boost;
+
+    callback prev-take();
+    callback next-take();
+    callback toggle-takes-menu();
+    callback play-toggle();
+    callback seek-transport(float, bool); // normalized 0..1, is-drag
+    callback set-identity(string);
+    callback toggle-boost();
+
+    private property <float> hdr-scale: compact ? min(Theme.scale, 1.25) : Theme.scale;
+
+    show-radiance: true;
+    radius: 14px;
+
+    // Top Pink -> Violet -> Blue signature bar
+    Rectangle {
+        x: 16px;
+        y: 0px;
+        width: parent.width - 32px;
+        height: 3px;
+        border-radius: 2px;
+        background: @linear-gradient(90deg, Theme.female 0%, #8B5CF6 50%, Theme.male 100%);
+    }
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+
+        // Top Row: Female % | Verdict Pill + Metadata | Male % (stacked in compact mode)
+        if !compact: HorizontalLayout {
+            spacing: 12px;
+            alignment: space-between;
+
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: female-pct-str;
+                    color: Theme.female;
+                    font-size: 32px * Theme.scale;
+                    font-weight: 800;
+                }
+                Text {
+                    text: s.female-likelihood;
+                    color: Theme.muted;
+                    font-size: 10.5px * Theme.scale;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 6px;
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    PillBadge {
+                        label: verdict-text;
+                        bg: verdict-kind == 1 ? Theme.female-bg : (verdict-kind == 2 ? Theme.male-bg : Theme.overlap-bg);
+                        fg: verdict-kind == 1 ? Theme.female : (verdict-kind == 2 ? Theme.male : Theme.overlap);
+                        bdr: verdict-kind == 1 ? Theme.female : (verdict-kind == 2 ? Theme.male : Theme.overlap);
+                        font-sz: 12px * Theme.scale;
+                        pad-x: 14px;
+                    }
+                    Text {
+                        text: "·  " + conf-text;
+                        color: Theme.muted;
+                        font-size: 12.5px * Theme.scale;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                Text {
+                    text: meta-subtitle;
+                    color: Theme.muted;
+                    font-size: 11.5px * Theme.scale;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: male-pct-str;
+                    color: Theme.male;
+                    font-size: 32px * Theme.scale;
+                    font-weight: 800;
+                    horizontal-alignment: right;
+                }
+                Text {
+                    text: s.male-likelihood;
+                    color: Theme.muted;
+                    font-size: 10.5px * Theme.scale;
+                    font-weight: 600;
+                    horizontal-alignment: right;
+                    overflow: elide;
+                }
+            }
+        }
+
+        if compact: VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: space-between;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text {
+                        text: female-pct-str;
+                        color: Theme.female;
+                        font-size: 28px * hdr-scale;
+                        font-weight: 800;
+                    }
+                    Text {
+                        text: s.female-likelihood;
+                        color: Theme.muted;
+                        font-size: 10px * hdr-scale;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text {
+                        text: male-pct-str;
+                        color: Theme.male;
+                        font-size: 28px * hdr-scale;
+                        font-weight: 800;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: s.male-likelihood;
+                        color: Theme.muted;
+                        font-size: 10px * hdr-scale;
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                PillBadge {
+                    label: verdict-text;
+                    bg: verdict-kind == 1 ? Theme.female-bg : (verdict-kind == 2 ? Theme.male-bg : Theme.overlap-bg);
+                    fg: verdict-kind == 1 ? Theme.female : (verdict-kind == 2 ? Theme.male : Theme.overlap);
+                    bdr: verdict-kind == 1 ? Theme.female : (verdict-kind == 2 ? Theme.male : Theme.overlap);
+                    font-sz: 11.5px * hdr-scale;
+                    pad-x: 12px;
+                }
+            }
+            Text {
+                text: conf-text;
+                color: Theme.muted;
+                font-size: 11.5px * hdr-scale;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                text: meta-subtitle;
+                color: Theme.muted;
+                font-size: 11px * hdr-scale;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        // Session Multi-Take Biofeedback Strip (shown when >= 2 takes)
+        if show-takes-strip && !compact: HorizontalLayout {
+            alignment: space-between;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Text {
+                    text: vs-take-label;
+                    color: Theme.muted;
+                    font-size: 11px * Theme.scale;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                if delta-pct-label != "": PillBadge {
+                    label: delta-pct-label;
+                    bg: delta-pct-kind == 1 ? Theme.green-bg : (delta-pct-kind == 2 ? Theme.coral-bg : Theme.sec-bg);
+                    fg: delta-pct-kind == 1 ? Theme.green : (delta-pct-kind == 2 ? Theme.coral : Theme.muted);
+                    bdr: delta-pct-kind == 1 ? Theme.green : (delta-pct-kind == 2 ? Theme.coral : Theme.card-border);
+                }
+                if delta-f0-label != "": PillBadge {
+                    label: delta-f0-label;
+                    bg: Theme.sec-bg;
+                    fg: Theme.text;
+                    bdr: Theme.card-border;
+                }
+                if delta-vtl-label != "": PillBadge {
+                    label: delta-vtl-label;
+                    bg: Theme.sec-bg;
+                    fg: Theme.mint;
+                    bdr: Theme.mint;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 4px;
+                StudioButton {
+                    label: "<";
+                    enabled: can-prev-take;
+                    min-width: 26px * Theme.scale;
+                    min-height: 24px * Theme.scale;
+                    pad-x: 4px;
+                    font-sz: 11px * Theme.scale;
+                    clicked => { root.prev-take(); }
+                }
+                StudioButton {
+                    label: take-chip-label + " ▾";
+                    min-height: 24px * Theme.scale;
+                    font-sz: 11px * Theme.scale;
+                    bdr: Theme.card-border;
+                    clicked => { root.toggle-takes-menu(); }
+                }
+                StudioButton {
+                    label: ">";
+                    enabled: can-next-take;
+                    min-width: 26px * Theme.scale;
+                    min-height: 24px * Theme.scale;
+                    pad-x: 4px;
+                    font-sz: 11px * Theme.scale;
+                    clicked => { root.next-take(); }
+                }
+            }
+        }
+
+        if show-takes-strip && compact: VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Text {
+                    text: vs-take-label;
+                    color: Theme.muted;
+                    font-size: 10.5px * hdr-scale;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                if delta-pct-label != "": PillBadge {
+                    label: delta-pct-label;
+                    font-sz: 10.5px * hdr-scale;
+                    bg: delta-pct-kind == 1 ? Theme.green-bg : (delta-pct-kind == 2 ? Theme.coral-bg : Theme.sec-bg);
+                    fg: delta-pct-kind == 1 ? Theme.green : (delta-pct-kind == 2 ? Theme.coral : Theme.muted);
+                    bdr: delta-pct-kind == 1 ? Theme.green : (delta-pct-kind == 2 ? Theme.coral : Theme.card-border);
+                }
+                if delta-f0-label != "": PillBadge {
+                    label: delta-f0-label;
+                    font-sz: 10.5px * hdr-scale;
+                    bg: Theme.sec-bg;
+                    fg: Theme.text;
+                    bdr: Theme.card-border;
+                }
+                if delta-vtl-label != "": PillBadge {
+                    label: delta-vtl-label;
+                    font-sz: 10.5px * hdr-scale;
+                    bg: Theme.sec-bg;
+                    fg: Theme.mint;
+                    bdr: Theme.mint;
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 4px;
+                StudioButton {
+                    label: "<";
+                    enabled: can-prev-take;
+                    min-width: 26px * hdr-scale;
+                    min-height: 24px * hdr-scale;
+                    pad-x: 4px;
+                    font-sz: 11px * hdr-scale;
+                    clicked => { root.prev-take(); }
+                }
+                StudioButton {
+                    label: take-chip-label + " ▾";
+                    min-height: 24px * hdr-scale;
+                    font-sz: 11px * hdr-scale;
+                    bdr: Theme.card-border;
+                    clicked => { root.toggle-takes-menu(); }
+                }
+                StudioButton {
+                    label: ">";
+                    enabled: can-next-take;
+                    min-width: 26px * hdr-scale;
+                    min-height: 24px * hdr-scale;
+                    pad-x: 4px;
+                    font-sz: 11px * hdr-scale;
+                    clicked => { root.next-take(); }
+                }
+            }
+        }
+
+        // Spectrum F2M Gauge Bar + Labels
+        VerticalLayout {
+            spacing: 2px;
+            F2MBar {
+                needle-pos: needle-pos;
+                show-ghost: show-ghost;
+                ghost-pos: ghost-pos;
+                goal-mode: goal-mode;
+                bar-h: 15px * Theme.scale;
+                large-needle: true;
+            }
+            HorizontalLayout {
+                Text { text: s.gauge-l; color: Theme.female; font-size: 11px * Theme.scale; font-weight: 600; horizontal-stretch: 1; }
+                Text { text: s.gauge-m; color: Theme.muted;  font-size: 11px * Theme.scale; horizontal-alignment: center; horizontal-stretch: 1; }
+                Text { text: s.gauge-r; color: Theme.male;   font-size: 11px * Theme.scale; font-weight: 600; horizontal-alignment: right; horizontal-stretch: 1; }
+            }
+        }
+
+        // Transport Strip (single-row on wide viewports; clean 2-row on compact/high-scale so scrubber never collapses)
+        if !compact: HorizontalLayout {
+            spacing: 10px;
+
+            StudioButton {
+                label: is-playing ? ("❚❚ " + s.pause-btn) : ("▶ " + s.play-btn);
+                enabled: has-audio;
+                bg: Theme.primary-bg;
+                hov-bg: Theme.primary-hov;
+                fg: Theme.white;
+                min-btn-width: 82px * min(Theme.scale, 1.25);
+                min-height: 30px * Theme.scale;
+                clicked => { root.play-toggle(); }
+            }
+
+            // Interactive Waveform Scrubber
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: 120px;
+                height: 30px * Theme.scale;
+                border-radius: 6px;
+                clip: true;
+                Image {
+                    source: waveform-image;
+                    width: 100%;
+                    height: 100%;
+                    image-fit: fill;
+                }
+                scrub-ta := TouchArea {
+                    enabled: has-audio;
+                    mouse-cursor: pointer;
+                    pointer-event(ev) => {
+                        if (ev.button == PointerEventButton.left) {
+                            if (ev.kind == PointerEventKind.down) {
+                                root.seek-transport(clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0), true);
+                            } else if (ev.kind == PointerEventKind.up) {
+                                root.seek-transport(clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0), false);
+                            }
+                        }
+                    }
+                    moved => {
+                        if (self.pressed) {
+                            root.seek-transport(clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0), true);
+                        }
+                    }
+                }
+            }
+
+            Text {
+                text: play-time-label;
+                color: Theme.muted;
+                font-size: 11.5px * Theme.scale;
+                vertical-alignment: center;
+            }
+
+            // Inline Goal Segmented Control
+            HorizontalLayout {
+                spacing: 3px;
+                Text {
+                    text: s.goal-short;
+                    color: Theme.muted;
+                    font-size: 11px * Theme.scale;
+                    vertical-alignment: center;
+                }
+                for item in [
+                    { id: "female",    lbl: s.onb-female, col: Theme.female },
+                    { id: "male",      lbl: s.onb-male,   col: Theme.male },
+                    { id: "nonbinary", lbl: s.onb-nb,     col: Theme.nb-btn },
+                ]: StudioButton {
+                    label: item.lbl;
+                    min-height: 26px * Theme.scale;
+                    pad-x: 8px;
+                    radius: 6px;
+                    font-sz: 10.5px * Theme.scale;
+                    bg: identity == item.id ? item.col : Theme.sec-bg;
+                    hov-bg: identity == item.id ? item.col : Theme.sec-hov;
+                    fg: identity == item.id ? Theme.white : Theme.muted;
+                    clicked => { root.set-identity(item.id); }
+                }
+            }
+
+            StudioButton {
+                label: auto-boost ? s.boost-on : s.boost-off;
+                min-height: 26px * Theme.scale;
+                radius: 13px;
+                pad-x: 10px;
+                font-sz: 10.5px * Theme.scale;
+                bg: auto-boost ? Theme.green-bg : Theme.sec-bg;
+                hov-bg: Theme.sec-hov;
+                fg: auto-boost ? Theme.green : Theme.muted;
+                bdr: auto-boost ? Theme.green : Theme.card-border;
+                clicked => { root.toggle-boost(); }
+            }
+        }
+
+        if compact: VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                StudioButton {
+                    label: is-playing ? ("❚❚ " + s.pause-btn) : ("▶ " + s.play-btn);
+                    enabled: has-audio;
+                    bg: Theme.primary-bg;
+                    hov-bg: Theme.primary-hov;
+                    fg: Theme.white;
+                    min-btn-width: 78px * min(Theme.scale, 1.25);
+                    min-height: 30px * Theme.scale;
+                    clicked => { root.play-toggle(); }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    min-width: 120px;
+                    height: 30px * Theme.scale;
+                    border-radius: 6px;
+                    clip: true;
+                    Image {
+                        source: waveform-image;
+                        width: 100%;
+                        height: 100%;
+                        image-fit: fill;
+                    }
+                    scrub-ta-c := TouchArea {
+                        enabled: has-audio;
+                        mouse-cursor: pointer;
+                        pointer-event(ev) => {
+                            if (ev.button == PointerEventButton.left) {
+                                if (ev.kind == PointerEventKind.down) {
+                                    root.seek-transport(clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0), true);
+                                } else if (ev.kind == PointerEventKind.up) {
+                                    root.seek-transport(clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0), false);
+                                }
+                            }
+                        }
+                        moved => {
+                            if (self.pressed) {
+                                root.seek-transport(clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0), true);
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: play-time-label;
+                    color: Theme.muted;
+                    font-size: 11px * min(Theme.scale, 1.35);
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 3px;
+                    Text {
+                        text: s.goal-short;
+                        color: Theme.muted;
+                        font-size: 10.5px * min(Theme.scale, 1.35);
+                        vertical-alignment: center;
+                    }
+                    for item in [
+                        { id: "female",    lbl: s.onb-female, col: Theme.female },
+                        { id: "male",      lbl: s.onb-male,   col: Theme.male },
+                        { id: "nonbinary", lbl: s.onb-nb,     col: Theme.nb-btn },
+                    ]: StudioButton {
+                        label: item.lbl;
+                        min-height: 26px * min(Theme.scale, 1.35);
+                        pad-x: 7px;
+                        radius: 6px;
+                        font-sz: 10.5px * min(Theme.scale, 1.35);
+                        bg: identity == item.id ? item.col : Theme.sec-bg;
+                        hov-bg: identity == item.id ? item.col : Theme.sec-hov;
+                        fg: identity == item.id ? Theme.white : Theme.muted;
+                        clicked => { root.set-identity(item.id); }
+                    }
+                }
+                StudioButton {
+                    label: auto-boost ? s.boost-on : s.boost-off;
+                    min-height: 26px * min(Theme.scale, 1.35);
+                    radius: 13px;
+                    pad-x: 8px;
+                    font-sz: 10.5px * min(Theme.scale, 1.35);
+                    bg: auto-boost ? Theme.green-bg : Theme.sec-bg;
+                    hov-bg: Theme.sec-hov;
+                    fg: auto-boost ? Theme.green : Theme.muted;
+                    bdr: auto-boost ? Theme.green : Theme.card-border;
+                    clicked => { root.toggle-boost(); }
+                }
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 4. Tab 0: Overview (Warning, Beginner Summary + Radar, 2-Col 5 Pillars + Obs)
+// -----------------------------------------------------------------------------
+export component OverviewTab inherits VerticalLayout {
+    in property <UiStrings> s;
+    in property <bool> compact: false;
+    in property <string> quality-warning;
+    in property <string> summary-text;
+    in property <string> expl-mode;
+    in property <string> coaching-cta-label;
+    in property <image> radar-image;
+    in property <[PillarItem]> pillars;
+    in property <string> observations-text;
+
+    callback set-expl(string);
+    callback open-coaching();
+    callback radar-hover(float, float, bool); // nx, ny, inside
+    callback radar-click(float, float);
+    callback pillar-click(int); // target tab
+
+    spacing: 14px;
+
+    // Optional Recording Quality Warning Banner
+    if quality-warning != "": Rectangle {
+        border-radius: 10px;
+        background: Theme.warn-bg;
+        border-width: 1px;
+        border-color: Theme.warn-border;
+        VerticalLayout {
+            padding: 12px;
+            Text {
+                text: "⚠  " + quality-warning;
+                color: Theme.warn-txt;
+                font-size: 12px * Theme.scale;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // Top Row: Summary Card + 5-Axis Radar Card (side-by-side when wide; stacked cleanly when compact)
+    if !compact: HorizontalLayout {
+        spacing: 14px;
+
+        StudioCard {
+            horizontal-stretch: 1;
+            bg: Theme.sum-bg;
+            bdr: Theme.sum-border;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: 8px;
+                    Text {
+                        text: s.summary-title;
+                        color: Theme.text;
+                        font-size: 14.5px * Theme.scale;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        for item in [
+                            { id: "beginner", lbl: s.expl-beg },
+                            { id: "combined", lbl: s.expl-comb },
+                            { id: "expert",   lbl: s.expl-exp },
+                        ]: StudioButton {
+                            label: item.lbl;
+                            min-height: 26px * Theme.scale;
+                            pad-x: 9px;
+                            font-sz: 11px * Theme.scale;
+                            bg: expl-mode == item.id ? Theme.primary-bg : Theme.sec-bg;
+                            hov-bg: expl-mode == item.id ? Theme.primary-hov : Theme.sec-hov;
+                            fg: expl-mode == item.id ? Theme.white : Theme.muted;
+                            clicked => { root.set-expl(item.id); }
+                        }
+                    }
+                }
+
+                Text {
+                    text: summary-text;
+                    color: Theme.text;
+                    font-size: 12.5px * Theme.scale;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+
+                Rectangle { height: 1px; background: Theme.sum-border; opacity: 0.5; }
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: 10px;
+                    Text {
+                        text: "★  " + s.coach-callout;
+                        color: Theme.text;
+                        font-size: 12px * Theme.scale;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                    StudioButton {
+                        label: coaching-cta-label;
+                        bg: Theme.primary-bg;
+                        hov-bg: Theme.primary-hov;
+                        fg: Theme.white;
+                        radius: 16px;
+                        min-height: 32px * Theme.scale;
+                        clicked => { root.open-coaching(); }
+                    }
+                }
+            }
+        }
+
+        // Interactive 5-Axis Radar Card
+        Rectangle {
+            property <float> r-scale: min(Theme.scale, 1.35);
+            width: 316px * r-scale;
+            height: 274px * r-scale;
+            border-radius: 14px;
+            clip: true;
+            Image {
+                source: radar-image;
+                width: 100%;
+                height: 100%;
+                image-fit: fill;
+            }
+            radar-ta := TouchArea {
+                mouse-cursor: pointer;
+                changed has-hover => {
+                    if (!self.has-hover) {
+                        root.radar-hover(-1.0, -1.0, false);
+                    }
+                }
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.cancel) {
+                        root.radar-hover(-1.0, -1.0, false);
+                    } else if (ev.kind == PointerEventKind.move) {
+                        root.radar-hover(
+                            clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0),
+                            clamp(self.mouse-y / max(self.height, 1px), 0.0, 1.0),
+                            self.has-hover
+                        );
+                    }
+                }
+                clicked => {
+                    root.radar-click(
+                        clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0),
+                        clamp(self.mouse-y / max(self.height, 1px), 0.0, 1.0)
+                    );
+                }
+            }
+        }
+    }
+
+    if compact: VerticalLayout {
+        spacing: 14px;
+
+        StudioCard {
+            bg: Theme.sum-bg;
+            bdr: Theme.sum-border;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text {
+                    text: s.summary-title;
+                    color: Theme.text;
+                    font-size: 14.5px * Theme.scale;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for item in [
+                        { id: "beginner", lbl: s.expl-beg },
+                        { id: "combined", lbl: s.expl-comb },
+                        { id: "expert",   lbl: s.expl-exp },
+                    ]: StudioButton {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        label: item.lbl;
+                        min-height: 28px * min(Theme.scale, 1.35);
+                        pad-x: 6px;
+                        font-sz: 11px * min(Theme.scale, 1.35);
+                        bg: expl-mode == item.id ? Theme.primary-bg : Theme.sec-bg;
+                        hov-bg: expl-mode == item.id ? Theme.primary-hov : Theme.sec-hov;
+                        fg: expl-mode == item.id ? Theme.white : Theme.muted;
+                        clicked => { root.set-expl(item.id); }
+                    }
+                }
+                Text {
+                    text: summary-text;
+                    color: Theme.text;
+                    font-size: 12.5px * Theme.scale;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: 1px; background: Theme.sum-border; opacity: 0.5; }
+                Text {
+                    text: "★  " + s.coach-callout;
+                    color: Theme.text;
+                    font-size: 12px * Theme.scale;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+                StudioButton {
+                    label: coaching-cta-label;
+                    bg: Theme.primary-bg;
+                    hov-bg: Theme.primary-hov;
+                    fg: Theme.white;
+                    radius: 16px;
+                    min-width: 0px;
+                    min-height: 32px * min(Theme.scale, 1.35);
+                    font-sz: 12px * min(Theme.scale, 1.35);
+                    clicked => { root.open-coaching(); }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                property <float> r-scale: min(Theme.scale, 1.35);
+                width: 316px * r-scale;
+                height: 274px * r-scale;
+                border-radius: 14px;
+                clip: true;
+                Image {
+                    source: radar-image;
+                    width: 100%;
+                    height: 100%;
+                    image-fit: fill;
+                }
+                radar-ta-c := TouchArea {
+                    mouse-cursor: pointer;
+                    changed has-hover => {
+                        if (!self.has-hover) {
+                            root.radar-hover(-1.0, -1.0, false);
+                        }
+                    }
+                    pointer-event(ev) => {
+                        if (ev.kind == PointerEventKind.cancel) {
+                            root.radar-hover(-1.0, -1.0, false);
+                        } else if (ev.kind == PointerEventKind.move) {
+                            root.radar-hover(
+                                clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0),
+                                clamp(self.mouse-y / max(self.height, 1px), 0.0, 1.0),
+                                self.has-hover
+                            );
+                        }
+                    }
+                    clicked => {
+                        root.radar-click(
+                            clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0),
+                            clamp(self.mouse-y / max(self.height, 1px), 0.0, 1.0)
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // 2-Column 5 Pillar Breakdown Cards + 6th Observations Card (stacked 1-column when compact)
+    if !compact: VerticalLayout {
+        spacing: 14px;
+        for row in 3: HorizontalLayout {
+            spacing: 14px;
+
+            // Left column: pillars[0], [2], [4]
+            if (row * 2) < pillars.length: StudioCard {
+                property <PillarItem> p: pillars[row * 2];
+                horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
+                bdr: pl-ta.has-hover ? Theme.primary-bg : Theme.card-border;
+
+                // Left accent stripe
+                Rectangle {
+                    x: 0px; y: 12px; width: 3.5px; height: parent.height - 24px; border-radius: 2px;
+                    background: p.accent-kind == 1 ? Theme.female : (p.accent-kind == 2 ? Theme.male : (p.accent-kind == 3 ? Theme.purple-txt : Theme.muted));
+                }
+
+                VerticalLayout {
+                    padding: 14px;
+                    padding-left: 16px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        alignment: space-between;
+                        spacing: 6px;
+                        Text { text: p.title; color: Theme.text; font-size: 13.5px * Theme.scale; font-weight: 700; overflow: elide; horizontal-stretch: 1; min-width: 0px; }
+                        Text {
+                            text: p.pct-label + " ›";
+                            color: p.accent-kind == 1 ? Theme.female : (p.accent-kind == 2 ? Theme.male : (p.accent-kind == 3 ? Theme.purple-txt : Theme.muted));
+                            font-size: 12.5px * Theme.scale;
+                            font-weight: 700;
+                        }
+                    }
+                    Text { text: p.weight-label; color: Theme.muted; font-size: 11px * Theme.scale; horizontal-alignment: right; }
+                    F2MBar { needle-pos: p.needle-pos; has-value: p.has-prob; bar-h: 9px; large-needle: false; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: p.measured; color: Theme.text; font-size: 11.5px * Theme.scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
+                        PillBadge {
+                            label: p.status-text;
+                            bg: p.status-kind == 1 ? Theme.female-bg : (p.status-kind == 2 ? Theme.male-bg : (p.status-kind == 3 ? Theme.purple-bg : Theme.sec-bg));
+                            fg: p.status-kind == 1 ? Theme.female : (p.status-kind == 2 ? Theme.male : (p.status-kind == 3 ? Theme.purple-txt : Theme.muted));
+                            bdr: p.status-kind == 1 ? Theme.female : (p.status-kind == 2 ? Theme.male : (p.status-kind == 3 ? Theme.purple-txt : Theme.card-border));
+                        }
+                    }
+                    Text { text: p.interp; color: Theme.muted; font-size: 11.5px * Theme.scale; wrap: word-wrap; }
+                    Text { text: p.norms; color: Theme.muted; font-size: 10.5px * Theme.scale; wrap: word-wrap; opacity: 0.85; }
+                }
+
+                pl-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.pillar-click(p.target-tab); }
+                }
+            }
+
+            // Right column: pillars[1], [3], and Observations Card for row==2
+            if (row * 2 + 1) < pillars.length: StudioCard {
+                property <PillarItem> p: pillars[row * 2 + 1];
+                horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
+                bdr: pr-ta.has-hover ? Theme.primary-bg : Theme.card-border;
+
+                Rectangle {
+                    x: 0px; y: 12px; width: 3.5px; height: parent.height - 24px; border-radius: 2px;
+                    background: p.accent-kind == 1 ? Theme.female : (p.accent-kind == 2 ? Theme.male : (p.accent-kind == 3 ? Theme.purple-txt : Theme.muted));
+                }
+
+                VerticalLayout {
+                    padding: 14px;
+                    padding-left: 16px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        alignment: space-between;
+                        spacing: 6px;
+                        Text { text: p.title; color: Theme.text; font-size: 13.5px * Theme.scale; font-weight: 700; overflow: elide; horizontal-stretch: 1; min-width: 0px; }
+                        Text {
+                            text: p.pct-label + " ›";
+                            color: p.accent-kind == 1 ? Theme.female : (p.accent-kind == 2 ? Theme.male : (p.accent-kind == 3 ? Theme.purple-txt : Theme.muted));
+                            font-size: 12.5px * Theme.scale;
+                            font-weight: 700;
+                        }
+                    }
+                    Text { text: p.weight-label; color: Theme.muted; font-size: 11px * Theme.scale; horizontal-alignment: right; }
+                    F2MBar { needle-pos: p.needle-pos; has-value: p.has-prob; bar-h: 9px; large-needle: false; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: p.measured; color: Theme.text; font-size: 11.5px * Theme.scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
+                        PillBadge {
+                            label: p.status-text;
+                            bg: p.status-kind == 1 ? Theme.female-bg : (p.status-kind == 2 ? Theme.male-bg : (p.status-kind == 3 ? Theme.purple-bg : Theme.sec-bg));
+                            fg: p.status-kind == 1 ? Theme.female : (p.status-kind == 2 ? Theme.male : (p.status-kind == 3 ? Theme.purple-txt : Theme.muted));
+                            bdr: p.status-kind == 1 ? Theme.female : (p.status-kind == 2 ? Theme.male : (p.status-kind == 3 ? Theme.purple-txt : Theme.card-border));
+                        }
+                    }
+                    Text { text: p.interp; color: Theme.muted; font-size: 11.5px * Theme.scale; wrap: word-wrap; }
+                    Text { text: p.norms; color: Theme.muted; font-size: 10.5px * Theme.scale; wrap: word-wrap; opacity: 0.85; }
+                }
+
+                pr-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.pillar-click(p.target-tab); }
+                }
+            }
+
+            if row == 2: StudioCard {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
+                accent-top: Theme.mint;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 8px;
+                    Text {
+                        text: s.obs-title;
+                        color: Theme.text;
+                        font-size: 13.5px * Theme.scale;
+                        font-weight: 700;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: observations-text;
+                        color: Theme.muted;
+                        font-size: 12px * Theme.scale;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+
+    if compact: VerticalLayout {
+        spacing: 12px;
+        for p in pillars: StudioCard {
+            bdr: pc-ta.has-hover ? Theme.primary-bg : Theme.card-border;
+
+            Rectangle {
+                x: 0px; y: 12px; width: 3.5px; height: parent.height - 24px; border-radius: 2px;
+                background: p.accent-kind == 1 ? Theme.female : (p.accent-kind == 2 ? Theme.male : (p.accent-kind == 3 ? Theme.purple-txt : Theme.muted));
+            }
+
+            VerticalLayout {
+                padding: 14px;
+                padding-left: 16px;
+                spacing: 6px;
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: 6px;
+                    Text { text: p.title; color: Theme.text; font-size: 13.5px * min(Theme.scale, 1.4); font-weight: 700; overflow: elide; horizontal-stretch: 1; min-width: 0px; }
+                    Text {
+                        text: p.pct-label + " ›";
+                        color: p.accent-kind == 1 ? Theme.female : (p.accent-kind == 2 ? Theme.male : (p.accent-kind == 3 ? Theme.purple-txt : Theme.muted));
+                        font-size: 12.5px * min(Theme.scale, 1.4);
+                        font-weight: 700;
+                    }
+                }
+                Text { text: p.weight-label; color: Theme.muted; font-size: 11px * min(Theme.scale, 1.4); horizontal-alignment: right; }
+                F2MBar { needle-pos: p.needle-pos; has-value: p.has-prob; bar-h: 9px; large-needle: false; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: p.measured; color: Theme.text; font-size: 11.5px * min(Theme.scale, 1.4); font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
+                    PillBadge {
+                        label: p.status-text;
+                        font-sz: 10.5px * min(Theme.scale, 1.3);
+                        height: 22px * min(Theme.scale, 1.3);
+                        bg: p.status-kind == 1 ? Theme.female-bg : (p.status-kind == 2 ? Theme.male-bg : (p.status-kind == 3 ? Theme.purple-bg : Theme.sec-bg));
+                        fg: p.status-kind == 1 ? Theme.female : (p.status-kind == 2 ? Theme.male : (p.status-kind == 3 ? Theme.purple-txt : Theme.muted));
+                        bdr: p.status-kind == 1 ? Theme.female : (p.status-kind == 2 ? Theme.male : (p.status-kind == 3 ? Theme.purple-txt : Theme.card-border));
+                    }
+                }
+                Text { text: p.interp; color: Theme.muted; font-size: 11.5px * min(Theme.scale, 1.4); wrap: word-wrap; }
+                Text { text: p.norms; color: Theme.muted; font-size: 10.5px * min(Theme.scale, 1.4); wrap: word-wrap; opacity: 0.85; }
+            }
+
+            pc-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.pillar-click(p.target-tab); }
+            }
+        }
+
+        StudioCard {
+            accent-top: Theme.mint;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                Text {
+                    text: s.obs-title;
+                    color: Theme.text;
+                    font-size: 13.5px * min(Theme.scale, 1.4);
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: observations-text;
+                    color: Theme.muted;
+                    font-size: 12px * min(Theme.scale, 1.4);
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 5. Tab 1: Voice Coach (Privacy-Gated Goal Picker + Guided Drills)
+// -----------------------------------------------------------------------------
+export component CoachingTab inherits VerticalLayout {
+    in property <UiStrings> s;
+    in property <bool> compact: false;
+    in property <string> identity;
+    in property <string> goal-heading;
+    in property <[CoachCardItem]> items;
+
+    callback set-identity(string);
+    callback practice-drill(int); // coaching card index
+
+    spacing: 14px;
+
+    // Identity Selector Card (2x2 balanced grid prevents clipping at 820px and 150-175% scale across all 16 languages)
+    StudioCard {
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Text { text: s.coach-title; color: Theme.text; font-size: 15px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+            Text { text: s.coach-desc; color: Theme.muted; font-size: 12px * Theme.scale; wrap: word-wrap; }
+
+            HorizontalLayout {
+                spacing: 8px;
+                StudioButton {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    label: s.id-f;
+                    bg: identity == "female" ? Theme.female : Theme.sec-bg;
+                    hov-bg: identity == "female" ? Theme.female : Theme.sec-hov;
+                    fg: identity == "female" ? Theme.white : Theme.text;
+                    bdr: identity == "female" ? Theme.female : Theme.card-border;
+                    clicked => { root.set-identity("female"); }
+                }
+                StudioButton {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    label: s.id-m;
+                    bg: identity == "male" ? Theme.male : Theme.sec-bg;
+                    hov-bg: identity == "male" ? Theme.male : Theme.sec-hov;
+                    fg: identity == "male" ? Theme.white : Theme.text;
+                    bdr: identity == "male" ? Theme.male : Theme.card-border;
+                    clicked => { root.set-identity("male"); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                StudioButton {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    label: s.id-nb;
+                    bg: identity == "nonbinary" ? Theme.nb-btn : Theme.sec-bg;
+                    hov-bg: identity == "nonbinary" ? Theme.nb-btn-hov : Theme.sec-hov;
+                    fg: identity == "nonbinary" ? Theme.white : Theme.text;
+                    bdr: identity == "nonbinary" ? Theme.nb-btn : Theme.card-border;
+                    clicked => { root.set-identity("nonbinary"); }
+                }
+                StudioButton {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    label: s.hide-tips;
+                    bg: Theme.sec-bg;
+                    hov-bg: Theme.sec-hov;
+                    fg: Theme.muted;
+                    bdr: Theme.card-border;
+                    clicked => { root.set-identity(""); }
+                }
+            }
+        }
+    }
+
+    // Locked Empty State when Identity is Unset
+    if identity == "": StudioCard {
+        VerticalLayout {
+            padding: 28px;
+            alignment: center;
+            Text {
+                text: "🔒  " + s.locked-msg;
+                color: Theme.muted;
+                font-size: 13px * Theme.scale;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // Unlocked Roadmap Heading + Cards
+    if identity != "": Text {
+        text: goal-heading;
+        color: Theme.text;
+        font-size: 14.5px * Theme.scale;
+        font-weight: 700;
+    }
+
+    if identity != "": VerticalLayout {
+        spacing: 12px;
+        for c in items: StudioCard {
+            accent-top: c.badge-kind == 0 ? Theme.coral : (c.badge-kind == 1 ? Theme.overlap : Theme.green);
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    PillBadge {
+                        label: c.badge-text;
+                        bg: c.badge-kind == 0 ? Theme.coral-bg : (c.badge-kind == 1 ? Theme.overlap-bg : Theme.green-bg);
+                        fg: c.badge-kind == 0 ? Theme.coral : (c.badge-kind == 1 ? Theme.overlap : Theme.green);
+                        bdr: c.badge-kind == 0 ? Theme.coral : (c.badge-kind == 1 ? Theme.overlap : Theme.green);
+                    }
+                    Text {
+                        text: c.title;
+                        color: Theme.text;
+                        font-size: 14px * Theme.scale;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                    }
+                }
+
+                // Current -> Target badges (wrapping rounded inset boxes when compact/scaled so text never clips)
+                if !compact: HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    if c.current-label != "": PillBadge {
+                        label: c.current-label;
+                        bg: Theme.sec-bg;
+                        fg: Theme.text;
+                        bdr: Theme.card-border;
+                    }
+                    if c.target-label != "": PillBadge {
+                        label: "→  " + c.target-label;
+                        bg: Theme.green-bg;
+                        fg: Theme.green;
+                        bdr: Theme.green;
+                    }
+                }
+                if compact: VerticalLayout {
+                    spacing: 6px;
+                    if c.current-label != "": Rectangle {
+                        border-radius: 8px;
+                        background: Theme.sec-bg;
+                        border-width: 1px;
+                        border-color: Theme.card-border;
+                        VerticalLayout {
+                            padding-left: 10px; padding-right: 10px; padding-top: 5px; padding-bottom: 5px;
+                            Text { text: c.current-label; color: Theme.text; font-size: 11px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                        }
+                    }
+                    if c.target-label != "": Rectangle {
+                        border-radius: 8px;
+                        background: Theme.green-bg;
+                        border-width: 1px;
+                        border-color: Theme.green;
+                        VerticalLayout {
+                            padding-left: 10px; padding-right: 10px; padding-top: 5px; padding-bottom: 5px;
+                            Text { text: "→  " + c.target-label; color: Theme.green; font-size: 11px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                        }
+                    }
+                }
+
+                Text {
+                    text: c.advice;
+                    color: Theme.muted;
+                    font-size: 12px * Theme.scale;
+                    wrap: word-wrap;
+                }
+
+                // Guided Drill Inset Box + Practice in Live Mode CTA
+                if c.drill-body != "": Rectangle {
+                    border-radius: 10px;
+                    background: Theme.win-bg;
+                    border-width: 1px;
+                    border-color: Theme.card-border;
+                    HorizontalLayout {
+                        padding: 12px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            Text {
+                                text: s.drill-lbl + ": " + c.drill-title;
+                                color: Theme.mint;
+                                font-size: 12px * Theme.scale;
+                                font-weight: 700;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: c.drill-body;
+                                color: Theme.text;
+                                font-size: 11.5px * Theme.scale;
+                                wrap: word-wrap;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            StudioButton {
+                                label: s.practice-live;
+                                bg: Theme.primary-bg;
+                                hov-bg: Theme.primary-hov;
+                                fg: Theme.white;
+                                min-height: 30px * Theme.scale;
+                                font-sz: 11.5px * Theme.scale;
+                                clicked => { root.practice-drill(c.index); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component KpiCard inherits StudioCard {
+    in property <KpiItem> k;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    accent-top: k.accent-kind == 1 ? Theme.female : (k.accent-kind == 2 ? Theme.male : (k.accent-kind == 3 ? Theme.mint : Theme.purple-txt));
+    VerticalLayout {
+        padding: 12px;
+        spacing: 4px;
+        Text { text: k.label; color: Theme.muted; font-size: 11px * min(Theme.scale, 1.45); font-weight: 600; overflow: elide; }
+        Text { text: k.value; color: Theme.text; font-size: 15.5px * min(Theme.scale, 1.45); font-weight: 800; overflow: elide; }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 6. Tab 2: Pitch & Trend (4 KPIs + Interactive Timeline + Histogram)
+// -----------------------------------------------------------------------------
+export component PitchTab inherits VerticalLayout {
+    in property <bool> compact: false;
+    in property <[KpiItem]> kpis;
+    in property <image> pitch-timeline-image;
+    in property <image> pitch-hist-image;
+
+    callback timeline-hover(float, float, bool);
+    callback timeline-seek(float, float, bool);
+    callback hist-hover(float, float, bool);
+
+    spacing: 14px;
+
+    if !compact: HorizontalLayout {
+        spacing: 12px;
+        for k in kpis: KpiCard { k: k; }
+    }
+    if compact && kpis.length >= 4: VerticalLayout {
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            KpiCard { k: kpis[0]; }
+            KpiCard { k: kpis[1]; }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            KpiCard { k: kpis[2]; }
+            KpiCard { k: kpis[3]; }
+        }
+    }
+
+    // Interactive Pitch Timeline Chart (Hover Tooltip + Click/Drag Audio Seek)
+    Rectangle {
+        height: min(320px * Theme.scale, max(220px, root.width * 0.36));
+        border-radius: 14px;
+        clip: true;
+        Image {
+            source: pitch-timeline-image;
+            width: 100%;
+            height: 100%;
+            image-fit: fill;
+        }
+        pt-ta := TouchArea {
+            mouse-cursor: pointer;
+            changed has-hover => {
+                if (!self.has-hover && !self.pressed) {
+                    root.timeline-hover(-1.0, -1.0, false);
+                }
+            }
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.cancel) {
+                    root.timeline-hover(-1.0, -1.0, false);
+                } else {
+                    let nx = clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0);
+                    let ny = clamp(self.mouse-y / max(self.height, 1px), 0.0, 1.0);
+                    if (ev.kind == PointerEventKind.move) {
+                        if (self.pressed) {
+                            root.timeline-seek(nx, ny, true);
+                        } else {
+                            root.timeline-hover(nx, ny, self.has-hover);
+                        }
+                    } else if (ev.button == PointerEventButton.left) {
+                        if (ev.kind == PointerEventKind.down) {
+                            root.timeline-seek(nx, ny, true);
+                        } else if (ev.kind == PointerEventKind.up) {
+                            root.timeline-seek(nx, ny, false);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Interactive Pitch Histogram Chart
+    Rectangle {
+        height: min(280px * Theme.scale, max(200px, root.width * 0.32));
+        border-radius: 14px;
+        clip: true;
+        Image {
+            source: pitch-hist-image;
+            width: 100%;
+            height: 100%;
+            image-fit: fill;
+        }
+        ph-ta := TouchArea {
+            changed has-hover => {
+                if (!self.has-hover) {
+                    root.hist-hover(-1.0, -1.0, false);
+                }
+            }
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.cancel) {
+                    root.hist-hover(-1.0, -1.0, false);
+                } else if (ev.kind == PointerEventKind.move) {
+                    root.hist-hover(
+                        clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0),
+                        clamp(self.mouse-y / max(self.height, 1px), 0.0, 1.0),
+                        self.has-hover
+                    );
+                }
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 7. Tab 3: Resonance & Formants (4 KPIs + Vowel Space + VTL Ladder)
+// -----------------------------------------------------------------------------
+export component ResonanceTab inherits VerticalLayout {
+    in property <bool> compact: false;
+    in property <[KpiItem]> kpis;
+    in property <image> vowel-image;
+    in property <image> vtl-image;
+
+    callback vowel-hover(float, float, bool);
+    callback vtl-hover(float, float, bool);
+
+    spacing: 14px;
+
+    if !compact: HorizontalLayout {
+        spacing: 12px;
+        for k in kpis: KpiCard { k: k; }
+    }
+    if compact && kpis.length >= 4: VerticalLayout {
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            KpiCard { k: kpis[0]; }
+            KpiCard { k: kpis[1]; }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            KpiCard { k: kpis[2]; }
+            KpiCard { k: kpis[3]; }
+        }
+    }
+
+    if !compact: HorizontalLayout {
+        spacing: 14px;
+
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            height: min(410px * Theme.scale, max(260px, (root.width - 14px) * 0.38));
+            border-radius: 14px;
+            clip: true;
+            Image {
+                source: vowel-image;
+                width: 100%;
+                height: 100%;
+                image-fit: fill;
+            }
+            vw-ta := TouchArea {
+                changed has-hover => {
+                    if (!self.has-hover) {
+                        root.vowel-hover(-1.0, -1.0, false);
+                    }
+                }
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.cancel) {
+                        root.vowel-hover(-1.0, -1.0, false);
+                    } else if (ev.kind == PointerEventKind.move) {
+                        root.vowel-hover(
+                            clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0),
+                            clamp(self.mouse-y / max(self.height, 1px), 0.0, 1.0),
+                            self.has-hover
+                        );
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            height: min(410px * Theme.scale, max(260px, (root.width - 14px) * 0.38));
+            border-radius: 14px;
+            clip: true;
+            Image {
+                source: vtl-image;
+                width: 100%;
+                height: 100%;
+                image-fit: fill;
+            }
+            vt-ta := TouchArea {
+                changed has-hover => {
+                    if (!self.has-hover) {
+                        root.vtl-hover(-1.0, -1.0, false);
+                    }
+                }
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.cancel) {
+                        root.vtl-hover(-1.0, -1.0, false);
+                    } else if (ev.kind == PointerEventKind.move) {
+                        root.vtl-hover(
+                            clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0),
+                            clamp(self.mouse-y / max(self.height, 1px), 0.0, 1.0),
+                            self.has-hover
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    if compact: VerticalLayout {
+        spacing: 14px;
+
+        Rectangle {
+            height: min(410px * Theme.scale, max(240px, root.width * 0.72));
+            border-radius: 14px;
+            clip: true;
+            Image {
+                source: vowel-image;
+                width: 100%;
+                height: 100%;
+                image-fit: fill;
+            }
+            vwc-ta := TouchArea {
+                changed has-hover => {
+                    if (!self.has-hover) {
+                        root.vowel-hover(-1.0, -1.0, false);
+                    }
+                }
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.cancel) {
+                        root.vowel-hover(-1.0, -1.0, false);
+                    } else if (ev.kind == PointerEventKind.move) {
+                        root.vowel-hover(
+                            clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0),
+                            clamp(self.mouse-y / max(self.height, 1px), 0.0, 1.0),
+                            self.has-hover
+                        );
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: min(410px * Theme.scale, max(240px, root.width * 0.72));
+            border-radius: 14px;
+            clip: true;
+            Image {
+                source: vtl-image;
+                width: 100%;
+                height: 100%;
+                image-fit: fill;
+            }
+            vtc-ta := TouchArea {
+                changed has-hover => {
+                    if (!self.has-hover) {
+                        root.vtl-hover(-1.0, -1.0, false);
+                    }
+                }
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.cancel) {
+                        root.vtl-hover(-1.0, -1.0, false);
+                    } else if (ev.kind == PointerEventKind.move) {
+                        root.vtl-hover(
+                            clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0),
+                            clamp(self.mouse-y / max(self.height, 1px), 0.0, 1.0),
+                            self.has-hover
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 8. Tab 4: Details & Clickable 0.5s Timeline Segments
+// -----------------------------------------------------------------------------
+export component DetailsTab inherits VerticalLayout {
+    in property <UiStrings> s;
+    in property <bool> compact: false;
+    in property <string> analyzed-date;
+    in property <bool> copied-flash;
+    in property <[MetricRow]> quality-rows;
+    in property <[MetricRow]> metric-rows;
+    in property <[SegmentRow]> segments;
+
+    callback copy-report();
+    callback seek-segment(int);
+
+    spacing: 14px;
+
+    HorizontalLayout {
+        alignment: space-between;
+        spacing: 8px;
+        Text {
+            text: s.rpt-date + ": " + analyzed-date;
+            color: Theme.mint;
+            font-size: 12.5px * Theme.scale;
+            font-weight: 700;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        StudioButton {
+            label: copied-flash ? ("✓ " + s.copied) : s.copy-report;
+            bg: copied-flash ? Theme.green-bg : Theme.primary-bg;
+            hov-bg: copied-flash ? Theme.green-bg : Theme.primary-hov;
+            fg: copied-flash ? Theme.green : Theme.white;
+            bdr: copied-flash ? Theme.green : transparent;
+            clicked => { root.copy-report(); }
+        }
+    }
+
+    // Card 1 & Card 2 side by side (stacked vertically in compact mode)
+    if !compact: HorizontalLayout {
+        spacing: 14px;
+
+        StudioCard {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            accent-top: Theme.male;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                Text { text: s.det-sec1; color: Theme.text; font-size: 14px * Theme.scale; font-weight: 700; overflow: elide; }
+                Rectangle { height: 1px; background: Theme.card-border; }
+                for r in quality-rows: HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: r.key; color: Theme.muted; font-size: 11.5px * Theme.scale; horizontal-stretch: 1; overflow: elide; }
+                    Text {
+                        text: r.val;
+                        color: r.accent-kind == 1 ? Theme.mint : (r.accent-kind == 2 ? Theme.overlap : Theme.text);
+                        font-size: 11.5px * Theme.scale;
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        StudioCard {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            accent-top: Theme.female;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                Text { text: s.det-sec2; color: Theme.text; font-size: 14px * Theme.scale; font-weight: 700; overflow: elide; }
+                Rectangle { height: 1px; background: Theme.card-border; }
+                for r in metric-rows: HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: r.key; color: Theme.muted; font-size: 11.5px * Theme.scale; horizontal-stretch: 1; overflow: elide; }
+                    Text {
+                        text: r.val;
+                        color: r.accent-kind == 1 ? Theme.mint : Theme.text;
+                        font-size: 11.5px * Theme.scale;
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+
+    if compact: VerticalLayout {
+        spacing: 14px;
+
+        StudioCard {
+            accent-top: Theme.male;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                Text { text: s.det-sec1; color: Theme.text; font-size: 14px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                Rectangle { height: 1px; background: Theme.card-border; }
+                for r in quality-rows: HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: r.key; color: Theme.muted; font-size: 11.5px * Theme.scale; horizontal-stretch: 1; overflow: elide; }
+                    Text {
+                        text: r.val;
+                        color: r.accent-kind == 1 ? Theme.mint : (r.accent-kind == 2 ? Theme.overlap : Theme.text);
+                        font-size: 11.5px * Theme.scale;
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        StudioCard {
+            accent-top: Theme.female;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                Text { text: s.det-sec2; color: Theme.text; font-size: 14px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                Rectangle { height: 1px; background: Theme.card-border; }
+                for r in metric-rows: HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: r.key; color: Theme.muted; font-size: 11.5px * Theme.scale; horizontal-stretch: 1; overflow: elide; }
+                    Text {
+                        text: r.val;
+                        color: r.accent-kind == 1 ? Theme.mint : Theme.text;
+                        font-size: 11.5px * Theme.scale;
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+
+    // Card 3: Clickable 0.5s Timeline Segments Table
+    StudioCard {
+        accent-top: Theme.mint;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+
+            if !compact: HorizontalLayout {
+                alignment: space-between;
+                spacing: 8px;
+                Text { text: s.det-sec3; color: Theme.text; font-size: 14px * Theme.scale; font-weight: 700; horizontal-stretch: 1; overflow: elide; }
+                Text { text: s.click-timeline-hint; color: Theme.muted; font-size: 11px * Theme.scale; vertical-alignment: center; overflow: elide; }
+            }
+            if compact: VerticalLayout {
+                spacing: 4px;
+                Text { text: s.det-sec3; color: Theme.text; font-size: 14px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                Text { text: s.click-timeline-hint; color: Theme.muted; font-size: 11px * Theme.scale; wrap: word-wrap; }
+            }
+            Rectangle { height: 1px; background: Theme.card-border; }
+
+            if segments.length == 0: Text {
+                text: s.det-noseg;
+                color: Theme.muted;
+                font-size: 12px * Theme.scale;
+            }
+
+            if segments.length > 0: VerticalLayout {
+                spacing: 4px;
+                // Column header (exact equal column widths via min-width: 0px + preferred-width: 0px)
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    Text { text: s.col-win;  color: Theme.muted; font-size: 11px * Theme.scale; font-weight: 700; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                    Text { text: s.col-f0;   color: Theme.muted; font-size: 11px * Theme.scale; font-weight: 700; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                    Text { text: s.col-hnr;  color: Theme.muted; font-size: 11px * Theme.scale; font-weight: 700; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                    Text { text: s.col-fmt;  color: Theme.muted; font-size: 11px * Theme.scale; font-weight: 700; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                    Text { text: s.col-locf; color: Theme.muted; font-size: 11px * Theme.scale; font-weight: 700; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; horizontal-alignment: right; }
+                }
+
+                for seg in segments: Rectangle {
+                    height: 30px * Theme.scale;
+                    border-radius: 7px;
+                    background: seg.active ? Theme.sum-bg : (seg-ta.has-hover ? Theme.sec-hov : Theme.win-bg);
+                    border-width: seg.active ? 1.5px : 0px;
+                    border-color: Theme.mint;
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        Text { text: (seg.active ? "▶ " : "") + seg.time-label; color: seg.active ? Theme.mint : Theme.text; font-size: 11.5px * Theme.scale; font-weight: seg.active ? 700 : 500; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                        Text { text: seg.f0-label;  color: Theme.text;  font-size: 11.5px * Theme.scale; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                        Text { text: seg.hnr-label; color: Theme.muted; font-size: 11.5px * Theme.scale; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                        Text { text: seg.res-label; color: Theme.muted; font-size: 11.5px * Theme.scale; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                        Text {
+                            text: seg.pct-label;
+                            color: seg.verdict-kind == 1 ? Theme.female : (seg.verdict-kind == 2 ? Theme.male : Theme.overlap);
+                            font-size: 11.5px * Theme.scale;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                            horizontal-alignment: right;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            preferred-width: 0px;
+                            overflow: elide;
+                        }
+                    }
+
+                    seg-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.seek-segment(seg.index); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 9. Live Microphone Studio View (Drill Banner, Prompt Card, 24-LED Meter, Plots)
+// -----------------------------------------------------------------------------
+export component LiveStudioView inherits VerticalLayout {
+    in property <UiStrings> s;
+    in property <bool> compact: false;
+    in property <bool> has-active-drill;
+    in property <string> drill-title;
+    in property <string> drill-target;
+    in property <string> drill-body;
+    in property <string> prompt-title;
+    in property <string> prompt-body;
+    in property <bool> live-active;
+    in property <string> live-female-str;
+    in property <string> live-male-str;
+    in property <string> live-elapsed-line;
+    in property <string> live-status-line;
+    in property <int> meter-lit-leds;
+    in property <int> meter-peak-led;
+    in property <string> meter-status-text;
+    in property <int> meter-status-kind;
+    in property <string> live-pitch-pill;
+    in property <string> live-res-pill;
+    in property <string> live-goal-pill;
+    in property <int> goal-mode;
+    in property <image> live-charts-image;
+
+    callback dismiss-drill();
+    callback toggle-prompt-menu();
+    callback start-live();
+    callback stop-and-eval();
+    callback cancel-back();
+
+    spacing: 14px;
+
+    // Optional Active Practice Drill Banner (target wraps onto its own row so × dismiss never clips off)
+    if has-active-drill: StudioCard {
+        bg: Theme.sum-bg;
+        bdr: Theme.mint;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 6px;
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: 8px;
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 8px;
+                    PillBadge { label: s.active-drill; bg: Theme.green-bg; fg: Theme.mint; bdr: Theme.mint; }
+                    Text {
+                        text: drill-title;
+                        color: Theme.text;
+                        font-size: 13px * Theme.scale;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                }
+                StudioButton {
+                    label: "×";
+                    min-width: 26px * min(Theme.scale, 1.35);
+                    min-height: 26px * min(Theme.scale, 1.35);
+                    pad-x: 4px;
+                    clicked => { root.dismiss-drill(); }
+                }
+            }
+            if drill-target != "": Rectangle {
+                border-radius: 8px;
+                background: Theme.sec-bg;
+                border-width: 1px;
+                border-color: Theme.card-border;
+                VerticalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 5px;
+                    padding-bottom: 5px;
+                    Text {
+                        text: drill-target;
+                        color: Theme.text;
+                        font-size: 11px * Theme.scale;
+                        font-weight: 700;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            Text { text: drill-body; color: Theme.muted; font-size: 12px * Theme.scale; wrap: word-wrap; }
+        }
+    }
+
+    // Header + Speaking Prompt Card
+    StudioCard {
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            if !compact: HorizontalLayout {
+                alignment: space-between;
+                spacing: 10px;
+                Text { text: s.live-title; color: Theme.text; font-size: 15px * Theme.scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: s.prompt-mode; color: Theme.muted; font-size: 11.5px * Theme.scale; vertical-alignment: center; overflow: elide; }
+                    StudioButton {
+                        label: prompt-title + "  ▾";
+                        bdr: Theme.card-border;
+                        font-sz: 11.5px * Theme.scale;
+                        clicked => { root.toggle-prompt-menu(); }
+                    }
+                }
+            }
+            if compact: VerticalLayout {
+                spacing: 8px;
+                Text { text: s.live-title; color: Theme.text; font-size: 15px * min(Theme.scale, 1.3); font-weight: 700; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: s.prompt-mode; color: Theme.muted; font-size: 11px * min(Theme.scale, 1.25); vertical-alignment: center; overflow: elide; }
+                    StudioButton {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        label: prompt-title + "  ▾";
+                        bdr: Theme.card-border;
+                        font-sz: 11px * min(Theme.scale, 1.25);
+                        clicked => { root.toggle-prompt-menu(); }
+                    }
+                }
+            }
+            Text {
+                text: prompt-body;
+                color: Theme.text;
+                font-size: 14px * Theme.scale;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // Live Verdict + 24-LED Signal Meter + Live Badges + Controls
+    StudioCard {
+        show-radiance: true;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+
+            if !compact: HorizontalLayout {
+                alignment: space-between;
+                spacing: 12px;
+                VerticalLayout {
+                    Text { text: live-female-str; color: Theme.female; font-size: 28px * Theme.scale; font-weight: 800; }
+                    Text { text: s.female-likelihood; color: Theme.muted; font-size: 10.5px * Theme.scale; }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 6px;
+                    Text { text: live-elapsed-line; color: Theme.muted; font-size: 11.5px * Theme.scale; horizontal-alignment: center; overflow: elide; }
+                    SignalLedMeter {
+                        lit-leds: meter-lit-leds;
+                        peak-led: meter-peak-led;
+                        status-text: meter-status-text;
+                        status-kind: meter-status-kind;
+                    }
+                    Text { text: live-status-line; color: Theme.text; font-size: 11.5px * Theme.scale; horizontal-alignment: center; overflow: elide; }
+                }
+                VerticalLayout {
+                    Text { text: live-male-str; color: Theme.male; font-size: 28px * Theme.scale; font-weight: 800; horizontal-alignment: right; }
+                    Text { text: s.male-likelihood; color: Theme.muted; font-size: 10.5px * Theme.scale; horizontal-alignment: right; }
+                }
+            }
+
+            if compact: VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: 10px;
+                    VerticalLayout {
+                        Text { text: live-female-str; color: Theme.female; font-size: 24px * min(Theme.scale, 1.35); font-weight: 800; }
+                        Text { text: s.female-likelihood; color: Theme.muted; font-size: 10px * min(Theme.scale, 1.35); }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 3px;
+                        Text { text: live-elapsed-line; color: Theme.muted; font-size: 11px * min(Theme.scale, 1.35); horizontal-alignment: center; overflow: elide; }
+                        Text { text: live-status-line; color: Theme.text; font-size: 11px * min(Theme.scale, 1.35); horizontal-alignment: center; overflow: elide; }
+                    }
+                    VerticalLayout {
+                        Text { text: live-male-str; color: Theme.male; font-size: 24px * min(Theme.scale, 1.35); font-weight: 800; horizontal-alignment: right; }
+                        Text { text: s.male-likelihood; color: Theme.muted; font-size: 10px * min(Theme.scale, 1.35); horizontal-alignment: right; }
+                    }
+                }
+                SignalLedMeter {
+                    lit-leds: meter-lit-leds;
+                    peak-led: meter-peak-led;
+                    status-text: meter-status-text;
+                    status-kind: meter-status-kind;
+                }
+            }
+
+            // Live Pitch / Resonance / Goal Badges (capped scale & 2-row wrap when compact)
+            if !compact: HorizontalLayout {
+                property <float> pill-scale: min(Theme.scale, 1.35);
+                alignment: center;
+                spacing: 8px;
+                if live-pitch-pill != "": PillBadge { label: live-pitch-pill; font-sz: 11px * pill-scale; height: 24px * pill-scale; bg: Theme.sec-bg; fg: Theme.text; bdr: Theme.card-border; }
+                if live-res-pill != "":   PillBadge { label: live-res-pill;   font-sz: 11px * pill-scale; height: 24px * pill-scale; bg: Theme.sec-bg; fg: Theme.mint; bdr: Theme.mint; }
+                if live-goal-pill != "":  PillBadge {
+                    label: live-goal-pill;
+                    font-sz: 11px * pill-scale;
+                    height: 24px * pill-scale;
+                    bg: goal-mode == 1 ? Theme.female-bg : (goal-mode == 2 ? Theme.male-bg : Theme.purple-bg);
+                    fg: goal-mode == 1 ? Theme.female : (goal-mode == 2 ? Theme.male : Theme.purple-txt);
+                    bdr: goal-mode == 1 ? Theme.female : (goal-mode == 2 ? Theme.male : Theme.purple-txt);
+                }
+            }
+            if compact: VerticalLayout {
+                property <float> pill-scale: min(Theme.scale, 1.2);
+                spacing: 6px;
+                if live-pitch-pill != "" || live-res-pill != "": HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    if live-pitch-pill != "": PillBadge { label: live-pitch-pill; font-sz: 11px * pill-scale; height: 24px * pill-scale; bg: Theme.sec-bg; fg: Theme.text; bdr: Theme.card-border; }
+                    if live-res-pill != "":   PillBadge { label: live-res-pill;   font-sz: 11px * pill-scale; height: 24px * pill-scale; bg: Theme.sec-bg; fg: Theme.mint; bdr: Theme.mint; }
+                }
+                if live-goal-pill != "": HorizontalLayout {
+                    alignment: center;
+                    PillBadge {
+                        label: live-goal-pill;
+                        font-sz: 11px * pill-scale;
+                        height: 24px * pill-scale;
+                        bg: goal-mode == 1 ? Theme.female-bg : (goal-mode == 2 ? Theme.male-bg : Theme.purple-bg);
+                        fg: goal-mode == 1 ? Theme.female : (goal-mode == 2 ? Theme.male : Theme.purple-txt);
+                        bdr: goal-mode == 1 ? Theme.female : (goal-mode == 2 ? Theme.male : Theme.purple-txt);
+                    }
+                }
+            }
+
+            // Control Buttons (capped button scale so all 3 buttons fit within 820px @ 175%)
+            HorizontalLayout {
+                property <float> ctl-scale: min(Theme.scale, 1.25);
+                alignment: compact ? stretch : center;
+                spacing: 8px;
+                StudioButton {
+                    horizontal-stretch: compact ? 1 : 0;
+                    shrinkable: compact;
+                    label: s.start-rec;
+                    enabled: !live-active;
+                    bg: Theme.primary-bg;
+                    hov-bg: Theme.primary-hov;
+                    fg: Theme.white;
+                    min-height: 36px * ctl-scale;
+                    min-btn-width: 150px * ctl-scale;
+                    font-sz: 12px * ctl-scale;
+                    clicked => { root.start-live(); }
+                }
+                StudioButton {
+                    horizontal-stretch: compact ? 1 : 0;
+                    shrinkable: compact;
+                    label: s.stop-reeval;
+                    enabled: live-active;
+                    bg: Theme.coral;
+                    hov-bg: Theme.coral;
+                    fg: Theme.white;
+                    min-height: 36px * ctl-scale;
+                    min-btn-width: 220px * ctl-scale;
+                    font-sz: 12px * ctl-scale;
+                    clicked => { root.stop-and-eval(); }
+                }
+                StudioButton {
+                    horizontal-stretch: compact ? 0 : 0;
+                    label: live-active ? s.cancel-btn : s.back-btn;
+                    bdr: Theme.card-border;
+                    min-height: 36px * ctl-scale;
+                    min-btn-width: 84px * ctl-scale;
+                    font-sz: 12px * ctl-scale;
+                    clicked => { root.cancel-back(); }
+                }
+            }
+        }
+    }
+
+    // Dual 12-Second Rolling Live Acoustic Plots
+    Rectangle {
+        height: min(410px * Theme.scale, max(280px, root.width * 0.44));
+        border-radius: 14px;
+        clip: true;
+        Image {
+            source: live-charts-image;
+            width: 100%;
+            height: 100%;
+            image-fit: fill;
+        }
+    }
+}

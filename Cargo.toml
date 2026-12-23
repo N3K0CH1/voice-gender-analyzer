@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vga-core",
+    "crates/vga-charts",
+    "crates/vga-desktop",
+    "crates/vga-android-jni",
+]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2021"
+authors = ["N3K0CH1"]
+license = "GPL-3.0-only"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "unwind"
+
+[profile.release-android]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+panic = "unwind"

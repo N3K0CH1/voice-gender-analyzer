@@ -1,0 +1,24 @@
+[package]
+name = "vga-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "100% offline 5-pillar psychoacoustic voice resonance, pitch, vowel clarity, and privacy-gated coaching engine"
+
+[dependencies]
+png = "0.17"
+symphonia = { version = "0.5", default-features = false, features = [
+    "mp3",
+    "flac",
+    "ogg",
+    "vorbis",
+    "aac",
+    "isomp4",
+    "mkv",
+    "wav",
+    "pcm",
+    "alac",
+    "aiff",
+    "adpcm",
+] }

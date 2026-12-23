@@ -1,0 +1,258 @@
+import { Theme } from "theme.slint";
+
+// Reusable Studio UI Components matching v1.5.4 visual polish
+
+export component StudioCard inherits Rectangle {
+    in property <color> accent-top: transparent;
+    in property <color> bg: Theme.card-bg;
+    in property <color> bdr: Theme.card-border;
+    in property <length> radius: 14px;
+    in property <bool> show-radiance: false;
+
+    background: bg;
+    border-radius: radius;
+    border-width: 1px;
+    border-color: bdr;
+    clip: true;
+
+    // Subtle dual-corner studio radiance for Hero Verdict & Onboarding cards
+    if show-radiance: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: @linear-gradient(120deg,
+            Theme.dark ? #F472B61F : #DE267A12 0%,
+            transparent 42%,
+            transparent 58%,
+            Theme.dark ? #56AEFE1F : #2268E212 100%);
+    }
+
+    // Optional crisp top accent bar
+    if accent-top != transparent: Rectangle {
+        x: 16px;
+        y: 0px;
+        width: parent.width - 32px;
+        height: 3px;
+        border-radius: 2px;
+        background: accent-top;
+    }
+
+    @children
+}
+
+export component StudioButton inherits Rectangle {
+    in property <string> label;
+    in property <color> bg: Theme.sec-bg;
+    in property <color> hov-bg: Theme.sec-hov;
+    in property <color> fg: Theme.text;
+    in property <color> bdr: transparent;
+    in property <length> radius: 8px;
+    in property <length> font-sz: 12.5px * Theme.scale;
+    in property <int> weight: 600;
+    in property <bool> enabled: true;
+    in property <length> pad-x: 12px;
+    in property <length> min-btn-width: 0px;
+    in property <bool> shrinkable: false;
+    callback clicked();
+
+    min-height: 30px * Theme.scale;
+    min-width: shrinkable ? 0px : max(min-btn-width, txt.preferred-width + pad-x * 2);
+    border-radius: radius;
+    border-width: bdr == transparent ? 0px : 1px;
+    border-color: bdr;
+    background: !enabled ? Theme.sec-bg : (ta.has-hover ? hov-bg : bg);
+    opacity: enabled ? 1.0 : 0.48;
+
+    txt := Text {
+        text: label;
+        color: !enabled ? Theme.muted : fg;
+        font-size: font-sz;
+        font-weight: weight;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        width: parent.width - pad-x;
+        x: pad-x / 2;
+        height: parent.height;
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component PillBadge inherits Rectangle {
+    in property <string> label;
+    in property <color> bg: Theme.sec-bg;
+    in property <color> fg: Theme.text;
+    in property <color> bdr: transparent;
+    in property <length> font-sz: 11px * Theme.scale;
+    in property <length> pad-x: 10px;
+
+    height: 24px * Theme.scale;
+    width: txt.preferred-width + pad-x * 2;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    background: bg;
+    border-width: bdr == transparent ? 0px : 1px;
+    border-color: bdr;
+
+    txt := Text {
+        text: label;
+        color: fg;
+        font-size: font-sz;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: parent.width - pad-x;
+        x: pad-x / 2;
+        height: parent.height;
+        overflow: elide;
+    }
+}
+
+export component ToggleSwitch inherits Rectangle {
+    in property <bool> checked: false;
+    callback toggled();
+
+    width: 46px * Theme.scale;
+    height: 24px * Theme.scale;
+    border-radius: self.height / 2;
+    background: checked ? Theme.primary-bg : Theme.sec-bg;
+    border-width: 1px;
+    border-color: checked ? Theme.primary-bg : Theme.card-border;
+    animate background { duration: 120ms; }
+
+    Rectangle {
+        width: parent.height - 6px;
+        height: parent.height - 6px;
+        border-radius: self.height / 2;
+        background: Theme.white;
+        y: 3px;
+        x: checked ? parent.width - self.width - 3px : 3px;
+        animate x { duration: 120ms; }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+// Pink -> Violet -> Blue Spectrum Gauge Bar with Animated Needle, Ghost Previous-Take Marker & Goal Marker
+export component F2MBar inherits Rectangle {
+    in property <float> needle-pos: 0.5;       // 0.0 = 100% Female, 1.0 = 100% Male
+    in property <bool> has-value: true;
+    in property <bool> show-ghost: false;
+    in property <float> ghost-pos: 0.5;
+    in property <int> goal-mode: 0;            // 0=none, 1=female, 2=male, 3=nonbinary
+    in property <length> bar-h: 14px;
+    in property <bool> large-needle: true;
+
+    height: bar-h + (large-needle ? 14px : 6px);
+    background: transparent;
+
+    // Track
+    Rectangle {
+        x: 0px;
+        y: (parent.height - bar-h) / 2;
+        width: parent.width;
+        height: bar-h;
+        border-radius: bar-h / 2;
+        background: has-value
+            ? @linear-gradient(90deg, Theme.female 0%, #8B5CF6 50%, Theme.male 100%)
+            : Theme.chart-bg;
+        border-width: has-value ? 0px : 1px;
+        border-color: Theme.card-border;
+    }
+
+    // Center 50% balance tick
+    Rectangle {
+        x: parent.width / 2 - 0.5px;
+        y: (parent.height - bar-h) / 2 - 2px;
+        width: 1px;
+        height: bar-h + 4px;
+        background: Theme.muted;
+        opacity: 0.7;
+    }
+
+    // Optional Goal Indicator dot on bar
+    if goal-mode > 0 && large-needle: Rectangle {
+        property <float> gx: goal-mode == 1 ? 0.14 : (goal-mode == 2 ? 0.86 : 0.50);
+        x: clamp(gx, 0.02, 0.98) * parent.width - 4px;
+        y: (parent.height - bar-h) / 2 - 6px;
+        width: 8px;
+        height: 4px;
+        border-radius: 2px;
+        background: goal-mode == 1 ? Theme.female : (goal-mode == 2 ? Theme.male : Theme.purple-txt);
+    }
+
+    // Ghost previous-take marker
+    if has-value && show-ghost && large-needle: Rectangle {
+        x: clamp(ghost-pos, 0.01, 0.99) * parent.width - 2px;
+        y: (parent.height - bar-h) / 2 - 2px;
+        width: 4px;
+        height: bar-h + 4px;
+        border-radius: 2px;
+        background: Theme.muted;
+        opacity: 0.75;
+    }
+
+    // Active Needle
+    if has-value: Rectangle {
+        property <color> acc: needle-pos <= 0.42 ? Theme.female : (needle-pos >= 0.58 ? Theme.male : #8B5CF6);
+        x: clamp(needle-pos, 0.008, 0.992) * parent.width - (large-needle ? 6px : 3px);
+        y: large-needle ? 2px : 1px;
+        width: large-needle ? 12px : 6px;
+        height: parent.height - (large-needle ? 4px : 2px);
+        border-radius: large-needle ? 6px : 3px;
+        background: large-needle ? Theme.card-bg : Theme.needle;
+        border-width: large-needle ? 2px : 0px;
+        border-color: acc;
+
+        if large-needle: Rectangle {
+            x: 4px;
+            y: 3px;
+            width: 4px;
+            height: parent.height - 6px;
+            border-radius: 2px;
+            background: Theme.needle;
+        }
+    }
+}
+
+// 24-LED dBFS Signal Meter + Live Status Pill (Studio Live Mode)
+export component SignalLedMeter inherits HorizontalLayout {
+    in property <int> lit-leds: 0;       // 0..24
+    in property <int> peak-led: -1;      // -1..23
+    in property <string> status-text: "";
+    in property <int> status-kind: 0;    // 0=ready/muted, 1=good(green), 2=low(amber), 3=hot(coral)
+
+    property <float> led-scale: min(Theme.scale, 1.25);
+
+    spacing: 10px;
+    alignment: center;
+
+    HorizontalLayout {
+        spacing: 3px;
+        alignment: center;
+        for i in 24: Rectangle {
+            width: 8px * led-scale;
+            height: 11px * led-scale;
+            border-radius: 2.5px;
+            property <color> on-col: i < 16 ? Theme.green : (i < 21 ? Theme.overlap : Theme.coral);
+            property <bool> is-lit: i < lit-leds || i == peak-led;
+            background: is-lit ? on-col : Theme.sec-bg;
+            border-width: is-lit ? 0px : 1px;
+            border-color: Theme.card-border;
+        }
+    }
+
+    if status-text != "": PillBadge {
+        label: status-text;
+        bg: status-kind == 1 ? Theme.green-bg : (status-kind == 2 ? Theme.overlap-bg : (status-kind == 3 ? Theme.coral-bg : Theme.sec-bg));
+        fg: status-kind == 1 ? Theme.green : (status-kind == 2 ? Theme.overlap : (status-kind == 3 ? Theme.coral : Theme.muted));
+        bdr: status-kind == 1 ? Theme.green : (status-kind == 2 ? Theme.overlap : (status-kind == 3 ? Theme.coral : Theme.card-border));
+    }
+}

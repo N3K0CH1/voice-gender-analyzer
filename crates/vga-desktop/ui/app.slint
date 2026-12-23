@@ -1,0 +1,626 @@
+import { Theme } from "theme.slint";
+import { UiStrings, PillarItem, CoachCardItem, KpiItem, MetricRow, SegmentRow, TakeItem, LangItem, PromptItem } from "types.slint";
+import { HeaderBar, WelcomeView, VerdictTransportCard, OverviewTab, CoachingTab, PitchTab, ResonanceTab, DetailsTab, LiveStudioView } from "views.slint";
+import { OnboardingModal, SettingsModal, HelpModal, ExportPopover, HeaderLangPopover, TakesPopover, PromptPopover, AnalyzingOverlay, ToastBanner } from "modals.slint";
+
+export { Theme, UiStrings, PillarItem, CoachCardItem, KpiItem, MetricRow, SegmentRow, TakeItem, LangItem, PromptItem }
+
+export component AppWindow inherits Window {
+    title: s.app-title != "" ? s.app-title : "Voice Gender & Acoustic Analyzer";
+    icon: app-icon;
+    preferred-width: 1220px;
+    preferred-height: 880px;
+    min-width: 820px;
+    min-height: 600px;
+    background: Theme.win-bg;
+    forward-focus: kb;
+    init => { kb.focus(); }
+
+    // Core UI State Properties
+    in-out property <UiStrings> s;
+    in-out property <image> app-icon;
+    in-out property <int> mode: 0;           // 0=welcome, 1=result, 2=live
+    in-out property <int> active-tab: 0;     // 0..4
+    in-out property <bool> has-result: false;
+    in-out property <bool> is-analyzing: false;
+
+    // Preferences
+    in-out property <string> lang-code-upper: "EN";
+    in-out property <string> current-lang-name: "English";
+    in-out property <[LangItem]> langs;
+    in-out property <string> expl-mode: "beginner";
+    in-out property <int> scale-pct: 100;
+    in-out property <string> identity: "";
+    in-out property <bool> identity-confirmed: false;
+    in-out property <int> goal-mode: 0;      // 0=none, 1=female, 2=male, 3=nonbinary
+    in-out property <string> goal-pill-text: "";
+    in-out property <string> mic-device-name: "System Default";
+    in-out property <string> out-device-name: "System Default";
+    in-out property <bool> auto-boost: true;
+    in-out property <int> auto-stop-s: 0;
+    in-out property <int> gate-idx: 1;
+
+    // Modals & Popovers
+    in-out property <bool> show-onboarding: false;
+    in-out property <bool> show-onboarding-lang-menu: false;
+    in-out property <bool> show-settings: false;
+    in-out property <bool> show-help: false;
+    in-out property <bool> show-export-menu: false;
+    in-out property <bool> show-lang-menu: false;
+    in-out property <bool> show-takes-menu: false;
+    in-out property <bool> show-prompt-menu: false;
+
+    // Toast
+    in-out property <string> toast-msg: "";
+    in-out property <bool> toast-is-error: false;
+
+    // Welcome Wave
+    in-out property <image> welcome-wave-image;
+
+    // Verdict & Transport
+    in-out property <string> female-pct-str: "--";
+    in-out property <string> male-pct-str: "--";
+    in-out property <string> verdict-text: "";
+    in-out property <int> verdict-kind: 3;
+    in-out property <string> conf-text: "";
+    in-out property <string> meta-subtitle: "";
+    in-out property <float> needle-pos: 0.5;
+    in-out property <bool> show-ghost: false;
+    in-out property <float> ghost-pos: 0.5;
+    in-out property <bool> show-takes-strip: false;
+    in-out property <string> vs-take-label: "";
+    in-out property <string> delta-pct-label: "";
+    in-out property <int> delta-pct-kind: 0;
+    in-out property <string> delta-f0-label: "";
+    in-out property <string> delta-vtl-label: "";
+    in-out property <string> take-chip-label: "";
+    in-out property <bool> can-prev-take: false;
+    in-out property <bool> can-next-take: false;
+    in-out property <[TakeItem]> takes;
+    in-out property <bool> has-audio: false;
+    in-out property <bool> is-playing: false;
+    in-out property <image> waveform-image;
+    in-out property <string> play-time-label: "0:00.0 / 0:00.0";
+    in-out property <string> export-clip-name: "";
+    in-out property <bool> can-export: false;
+    in-out property <bool> can-export-audio: false;
+    in-out property <bool> can-export-report: false;
+
+    // Tab 0: Overview
+    in-out property <string> quality-warning: "";
+    in-out property <string> summary-text: "";
+    in-out property <string> coaching-cta-label: "";
+    in-out property <image> radar-image;
+    in-out property <[PillarItem]> pillars;
+    in-out property <string> observations-text: "";
+
+    // Tab 1: Coaching
+    in-out property <string> goal-heading: "";
+    in-out property <[CoachCardItem]> coach-items;
+
+    // Tab 2: Pitch & Trend
+    in-out property <[KpiItem]> pitch-kpis;
+    in-out property <image> pitch-timeline-image;
+    in-out property <image> pitch-hist-image;
+
+    // Tab 3: Resonance
+    in-out property <[KpiItem]> res-kpis;
+    in-out property <image> vowel-image;
+    in-out property <image> vtl-image;
+
+    // Tab 4: Details
+    in-out property <string> analyzed-date: "--";
+    in-out property <bool> copied-flash: false;
+    in-out property <[MetricRow]> quality-rows;
+    in-out property <[MetricRow]> metric-rows;
+    in-out property <[SegmentRow]> segments;
+
+    // Live Mode
+    in-out property <bool> live-active: false;
+    in-out property <bool> has-active-drill: false;
+    in-out property <string> drill-title: "";
+    in-out property <string> drill-target: "";
+    in-out property <string> drill-body: "";
+    in-out property <string> prompt-title: "";
+    in-out property <string> prompt-body: "";
+    in-out property <[PromptItem]> prompts;
+    in-out property <string> live-female-str: "--";
+    in-out property <string> live-male-str: "--";
+    in-out property <string> live-elapsed-line: "";
+    in-out property <string> live-status-line: "";
+    in-out property <int> meter-lit-leds: 0;
+    in-out property <int> meter-peak-led: -1;
+    in-out property <string> meter-status-text: "";
+    in-out property <int> meter-status-kind: 0;
+    in-out property <string> live-pitch-pill: "";
+    in-out property <string> live-res-pill: "";
+    in-out property <string> live-goal-pill: "";
+    in-out property <image> live-charts-image;
+
+    // Callbacks handled by Rust Desktop Controller
+    callback on-open-audio();
+    callback on-go-live();
+    callback on-select-tab(int);
+    callback on-set-theme(bool);
+    callback on-set-lang(int);
+    callback on-set-expl(string);
+    callback on-set-scale(int);
+    callback on-set-identity(string);
+    callback on-pick-onboarding(string);
+    callback on-mic-prev();
+    callback on-mic-next();
+    callback on-out-prev();
+    callback on-out-next();
+    callback on-toggle-boost();
+    callback on-refresh-devices();
+    callback on-set-autostop(int);
+    callback on-set-gate(int);
+    callback on-reset-defaults();
+    callback on-play-toggle();
+    callback on-seek-transport(float, bool);
+    callback on-prev-take();
+    callback on-next-take();
+    callback on-select-take(int);
+    callback on-export-wav();
+    callback on-export-png();
+    callback on-export-md();
+    callback on-export-json();
+    callback on-copy-report();
+    callback on-practice-drill(int);
+    callback on-dismiss-drill();
+    callback on-select-prompt(int);
+    callback on-start-live();
+    callback on-stop-live();
+    callback on-cancel-live();
+    callback on-dismiss-toast();
+    callback on-radar-hover(float, float, bool);
+    callback on-radar-click(float, float);
+    callback on-timeline-hover(float, float, bool);
+    callback on-timeline-seek(float, float, bool);
+    callback on-hist-hover(float, float, bool);
+    callback on-vowel-hover(float, float, bool);
+    callback on-vtl-hover(float, float, bool);
+    callback on-seek-segment(int);
+    callback on-key-shortcut(string, bool);
+
+    public function scroll-content-by(delta: length) {
+        let max-y = max(0px, main-flick.content-height - main-flick.height);
+        let next-y = clamp(-main-flick.content-y + delta, 0px, max-y);
+        main-flick.content-y = -next-y;
+    }
+
+    public function scroll-content-top() {
+        main-flick.content-y = 0px;
+    }
+
+    public function scroll-content-end() {
+        let max-y = max(0px, main-flick.content-height - main-flick.height);
+        main-flick.content-y = -max-y;
+    }
+
+    // Global Keyboard Shortcut Handler wrapping all window content so focus never gets lost
+    kb := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        property <bool> any-modal: root.show-onboarding || root.show-settings || root.show-help
+            || root.show-export-menu || root.show-lang-menu || root.show-takes-menu
+            || root.show-prompt-menu || root.is-analyzing;
+
+        key-pressed(ev) => {
+            if (ev.modifiers.alt || ev.modifiers.meta) {
+                return reject;
+            }
+            if (ev.text == Key.Escape) {
+                root.on-key-shortcut("escape", ev.modifiers.control);
+                return accept;
+            }
+            if (ev.text == Key.Tab || ev.text == Key.Backtab) {
+                return reject;
+            }
+            if (ev.text == Key.F1) {
+                root.on-key-shortcut("f1", ev.modifiers.control);
+                return accept;
+            }
+            if (ev.text == Key.Space) {
+                root.on-key-shortcut("space", ev.modifiers.control);
+                return accept;
+            }
+            if (ev.text == Key.LeftArrow) {
+                root.on-key-shortcut("left", ev.modifiers.control);
+                return accept;
+            }
+            if (ev.text == Key.RightArrow) {
+                root.on-key-shortcut("right", ev.modifiers.control);
+                return accept;
+            }
+            if (ev.text == Key.UpArrow) {
+                if (!any-modal) { root.scroll-content-by(-64px); }
+                return accept;
+            }
+            if (ev.text == Key.DownArrow) {
+                if (!any-modal) { root.scroll-content-by(64px); }
+                return accept;
+            }
+            if (ev.text == Key.PageUp) {
+                if (!any-modal) { root.scroll-content-by(-260px); }
+                return accept;
+            }
+            if (ev.text == Key.PageDown) {
+                if (!any-modal) { root.scroll-content-by(260px); }
+                return accept;
+            }
+            if (ev.text == Key.Home) {
+                if (!any-modal) { root.scroll-content-top(); }
+                return accept;
+            }
+            if (ev.text == Key.End) {
+                if (!any-modal) { root.scroll-content-end(); }
+                return accept;
+            }
+            if (ev.text != "") {
+                root.on-key-shortcut(ev.text, ev.modifiers.control);
+                return accept;
+            }
+            return reject;
+        }
+
+    // Main Application Chrome
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        spacing: 0px;
+
+        hdr := HeaderBar {
+            s: root.s;
+            app-icon: root.app-icon;
+            mode: root.mode;
+            active-tab: root.active-tab;
+            has-result: root.has-result;
+            live-active: root.live-active;
+            can-export: root.can-export;
+            export-menu-open: root.show-export-menu;
+            lang-menu-open: root.show-lang-menu;
+            lang-code-upper: root.lang-code-upper;
+            is-dark: Theme.dark;
+            compact: root.width < 1060px * Theme.scale;
+
+            open-help => {
+                root.show-export-menu = false;
+                root.show-lang-menu = false;
+                root.show-takes-menu = false;
+                root.show-prompt-menu = false;
+                root.show-help = true;
+            }
+            open-audio => {
+                root.show-export-menu = false;
+                root.show-lang-menu = false;
+                root.show-takes-menu = false;
+                root.show-prompt-menu = false;
+                root.on-open-audio();
+            }
+            go-live => {
+                root.show-export-menu = false;
+                root.show-lang-menu = false;
+                root.show-takes-menu = false;
+                root.show-prompt-menu = false;
+                root.on-go-live();
+            }
+            select-tab(t) => {
+                root.show-export-menu = false;
+                root.show-lang-menu = false;
+                root.show-takes-menu = false;
+                root.show-prompt-menu = false;
+                root.on-select-tab(t);
+            }
+            toggle-export => {
+                root.show-lang-menu = false;
+                root.show-takes-menu = false;
+                root.show-prompt-menu = false;
+                root.show-export-menu = !root.show-export-menu;
+            }
+            toggle-lang => {
+                root.show-export-menu = false;
+                root.show-takes-menu = false;
+                root.show-prompt-menu = false;
+                root.show-lang-menu = !root.show-lang-menu;
+            }
+            toggle-theme => { root.on-set-theme(!Theme.dark); }
+            open-settings => {
+                root.show-export-menu = false;
+                root.show-lang-menu = false;
+                root.show-takes-menu = false;
+                root.show-prompt-menu = false;
+                root.show-settings = true;
+            }
+        }
+
+        // Scrollable Workspace Stage
+        main-flick := Flickable {
+            vertical-stretch: 1;
+            mouse-drag-pan-enabled: false;
+            content-height: max(self.height, body-stage.preferred-height);
+
+            body-stage := VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: root.width;
+                padding: 18px;
+                spacing: 14px;
+                alignment: mode == 0 ? center : start;
+
+                // Centered max-width 1180px studio stage
+                HorizontalLayout {
+                    alignment: center;
+                    VerticalLayout {
+                        width: min(root.width - 36px, 1180px * Theme.scale);
+                        spacing: 14px;
+
+                        if mode == 0: WelcomeView {
+                            s: root.s;
+                            wave-image: root.welcome-wave-image;
+                            goal-pill-text: root.goal-pill-text;
+                            goal-mode: root.goal-mode;
+                            open-audio => { root.on-open-audio(); }
+                            go-live => { root.on-go-live(); }
+                            open-onboarding => { root.show-onboarding = true; }
+                        }
+
+                        if mode == 1: VerdictTransportCard {
+                            s: root.s;
+                            compact: root.width < 980px * Theme.scale;
+                            female-pct-str: root.female-pct-str;
+                            male-pct-str: root.male-pct-str;
+                            verdict-text: root.verdict-text;
+                            verdict-kind: root.verdict-kind;
+                            conf-text: root.conf-text;
+                            meta-subtitle: root.meta-subtitle;
+                            needle-pos: root.needle-pos;
+                            show-ghost: root.show-ghost;
+                            ghost-pos: root.ghost-pos;
+                            goal-mode: root.goal-mode;
+                            show-takes-strip: root.show-takes-strip;
+                            vs-take-label: root.vs-take-label;
+                            delta-pct-label: root.delta-pct-label;
+                            delta-pct-kind: root.delta-pct-kind;
+                            delta-f0-label: root.delta-f0-label;
+                            delta-vtl-label: root.delta-vtl-label;
+                            take-chip-label: root.take-chip-label;
+                            can-prev-take: root.can-prev-take;
+                            can-next-take: root.can-next-take;
+                            has-audio: root.has-audio;
+                            is-playing: root.is-playing;
+                            waveform-image: root.waveform-image;
+                            play-time-label: root.play-time-label;
+                            identity: root.identity;
+                            auto-boost: root.auto-boost;
+
+                            prev-take => { root.on-prev-take(); }
+                            next-take => { root.on-next-take(); }
+                            toggle-takes-menu => {
+                                root.show-export-menu = false;
+                                root.show-lang-menu = false;
+                                root.show-takes-menu = !root.show-takes-menu;
+                            }
+                            play-toggle => { root.on-play-toggle(); }
+                            seek-transport(u, drag) => { root.on-seek-transport(u, drag); }
+                            set-identity(id) => { root.on-set-identity(id); }
+                            toggle-boost => { root.on-toggle-boost(); }
+                        }
+
+                        if mode == 1 && active-tab == 0: OverviewTab {
+                            s: root.s;
+                            compact: root.width < 980px * Theme.scale;
+                            quality-warning: root.quality-warning;
+                            summary-text: root.summary-text;
+                            expl-mode: root.expl-mode;
+                            coaching-cta-label: root.coaching-cta-label;
+                            radar-image: root.radar-image;
+                            pillars: root.pillars;
+                            observations-text: root.observations-text;
+                            set-expl(m) => { root.on-set-expl(m); }
+                            open-coaching => { root.on-select-tab(1); }
+                            radar-hover(x, y, h) => { root.on-radar-hover(x, y, h); }
+                            radar-click(x, y) => { root.on-radar-click(x, y); }
+                            pillar-click(t) => { root.on-select-tab(t); }
+                        }
+
+                        if mode == 1 && active-tab == 1: CoachingTab {
+                            s: root.s;
+                            compact: root.width < 980px * Theme.scale;
+                            identity: root.identity;
+                            goal-heading: root.goal-heading;
+                            items: root.coach-items;
+                            set-identity(id) => { root.on-set-identity(id); }
+                            practice-drill(idx) => { root.on-practice-drill(idx); }
+                        }
+
+                        if mode == 1 && active-tab == 2: PitchTab {
+                            compact: root.width < 980px * Theme.scale;
+                            kpis: root.pitch-kpis;
+                            pitch-timeline-image: root.pitch-timeline-image;
+                            pitch-hist-image: root.pitch-hist-image;
+                            timeline-hover(x, y, h) => { root.on-timeline-hover(x, y, h); }
+                            timeline-seek(x, y, d) => { root.on-timeline-seek(x, y, d); }
+                            hist-hover(x, y, h) => { root.on-hist-hover(x, y, h); }
+                        }
+
+                        if mode == 1 && active-tab == 3: ResonanceTab {
+                            compact: root.width < 980px * Theme.scale;
+                            kpis: root.res-kpis;
+                            vowel-image: root.vowel-image;
+                            vtl-image: root.vtl-image;
+                            vowel-hover(x, y, h) => { root.on-vowel-hover(x, y, h); }
+                            vtl-hover(x, y, h) => { root.on-vtl-hover(x, y, h); }
+                        }
+
+                        if mode == 1 && active-tab == 4: DetailsTab {
+                            s: root.s;
+                            compact: root.width < 980px * Theme.scale;
+                            analyzed-date: root.analyzed-date;
+                            copied-flash: root.copied-flash;
+                            quality-rows: root.quality-rows;
+                            metric-rows: root.metric-rows;
+                            segments: root.segments;
+                            copy-report => { root.on-copy-report(); }
+                            seek-segment(i) => { root.on-seek-segment(i); }
+                        }
+
+                        if mode == 2: LiveStudioView {
+                            s: root.s;
+                            compact: root.width < 980px * Theme.scale;
+                            has-active-drill: root.has-active-drill;
+                            drill-title: root.drill-title;
+                            drill-target: root.drill-target;
+                            drill-body: root.drill-body;
+                            prompt-title: root.prompt-title;
+                            prompt-body: root.prompt-body;
+                            live-active: root.live-active;
+                            live-female-str: root.live-female-str;
+                            live-male-str: root.live-male-str;
+                            live-elapsed-line: root.live-elapsed-line;
+                            live-status-line: root.live-status-line;
+                            meter-lit-leds: root.meter-lit-leds;
+                            meter-peak-led: root.meter-peak-led;
+                            meter-status-text: root.meter-status-text;
+                            meter-status-kind: root.meter-status-kind;
+                            live-pitch-pill: root.live-pitch-pill;
+                            live-res-pill: root.live-res-pill;
+                            live-goal-pill: root.live-goal-pill;
+                            goal-mode: root.goal-mode;
+                            live-charts-image: root.live-charts-image;
+
+                            dismiss-drill => { root.on-dismiss-drill(); }
+                            toggle-prompt-menu => { root.show-prompt-menu = !root.show-prompt-menu; }
+                            start-live => { root.on-start-live(); }
+                            stop-and-eval => { root.on-stop-live(); }
+                            cancel-back => { root.on-cancel-live(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Popover & Modal Overlay Stack
+    if show-export-menu: ExportPopover {
+        width: 100%; height: 100%;
+        s: root.s;
+        clip-name: root.export-clip-name;
+        auto-boost: root.auto-boost;
+        can-audio: root.can-export-audio;
+        can-report: root.can-export-report;
+        top-offset: hdr.height + 4px;
+        close => { root.show-export-menu = false; }
+        toggle-boost => { root.on-toggle-boost(); }
+        export-wav => { root.show-export-menu = false; root.on-export-wav(); }
+        export-png => { root.show-export-menu = false; root.on-export-png(); }
+        export-md => { root.show-export-menu = false; root.on-export-md(); }
+        export-json => { root.show-export-menu = false; root.on-export-json(); }
+    }
+
+    if show-lang-menu: HeaderLangPopover {
+        width: 100%; height: 100%;
+        title: root.s.lang-title;
+        langs: root.langs;
+        top-offset: hdr.height + 4px;
+        close => { root.show-lang-menu = false; }
+        select-lang(i) => { root.show-lang-menu = false; root.on-set-lang(i); }
+    }
+
+    if show-takes-menu: TakesPopover {
+        width: 100%; height: 100%;
+        title: root.s.takes-title;
+        takes: root.takes;
+        top-offset: hdr.height + 106px;
+        close => { root.show-takes-menu = false; }
+        select-take(i) => { root.show-takes-menu = false; root.on-select-take(i); }
+    }
+
+    if show-prompt-menu: PromptPopover {
+        width: 100%; height: 100%;
+        prompts: root.prompts;
+        top-offset: hdr.height + 70px;
+        close => { root.show-prompt-menu = false; }
+        select-prompt(i) => { root.show-prompt-menu = false; root.on-select-prompt(i); }
+    }
+
+    if show-settings: SettingsModal {
+        width: 100%; height: 100%;
+        s: root.s;
+        langs: root.langs;
+        is-dark: Theme.dark;
+        expl-mode: root.expl-mode;
+        scale-pct: root.scale-pct;
+        identity: root.identity;
+        mic-device-name: root.mic-device-name;
+        out-device-name: root.out-device-name;
+        auto-boost: root.auto-boost;
+        auto-stop-s: root.auto-stop-s;
+        gate-idx: root.gate-idx;
+
+        close => { root.show-settings = false; }
+        select-lang(i) => { root.on-set-lang(i); }
+        set-theme(d) => { root.on-set-theme(d); }
+        set-expl(m) => { root.on-set-expl(m); }
+        set-scale(sc) => { root.on-set-scale(sc); }
+        set-identity(id) => { root.on-set-identity(id); }
+        mic-prev => { root.on-mic-prev(); }
+        mic-next => { root.on-mic-next(); }
+        out-prev => { root.on-out-prev(); }
+        out-next => { root.on-out-next(); }
+        toggle-boost => { root.on-toggle-boost(); }
+        refresh-devices => { root.on-refresh-devices(); }
+        set-autostop(sec) => { root.on-set-autostop(sec); }
+        set-gate(g) => { root.on-set-gate(g); }
+        reset-defaults => { root.on-reset-defaults(); }
+    }
+
+    if show-help: HelpModal {
+        width: 100%; height: 100%;
+        s: root.s;
+        app-icon: root.app-icon;
+        close => { root.show-help = false; }
+    }
+
+    if show-onboarding: OnboardingModal {
+        width: 100%; height: 100%;
+        s: root.s;
+        app-icon: root.app-icon;
+        closable: root.identity-confirmed;
+        current-lang-name: root.current-lang-name;
+        identity: root.identity;
+        langs: root.langs;
+        show-lang-menu <=> root.show-onboarding-lang-menu;
+
+        pick-identity(id) => {
+            root.show-onboarding-lang-menu = false;
+            root.on-pick-onboarding(id);
+        }
+        select-lang(i) => { root.on-set-lang(i); }
+        close => {
+            if (root.show-onboarding-lang-menu) {
+                root.show-onboarding-lang-menu = false;
+            } else if (root.identity-confirmed) {
+                root.show-onboarding = false;
+            }
+        }
+    }
+
+    if is-analyzing: AnalyzingOverlay {
+        width: 100%; height: 100%;
+        message: root.s.analyzing;
+    }
+
+    if toast-msg != "": ToastBanner {
+        message: root.toast-msg;
+        is-error: root.toast-is-error;
+        max-toast-w: root.width - 48px;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 20px;
+        dismiss => { root.on-dismiss-toast(); }
+    }
+    } // end kb FocusScope
+}

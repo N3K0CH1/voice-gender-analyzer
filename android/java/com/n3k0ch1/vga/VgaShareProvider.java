@@ -49,7 +49,8 @@ public final class VgaShareProvider extends ContentProvider {
         try {
             File baseDir = getSharedExportsDir(ctx).getCanonicalFile();
             File target = new File(baseDir, name).getCanonicalFile();
-            if (!target.getParentFile().equals(baseDir) || !target.exists()) {
+            File parent = target.getParentFile();
+            if (parent == null || !parent.equals(baseDir) || !target.exists() || !target.isFile()) {
                 throw new FileNotFoundException("Missing shared export file");
             }
             return target;
@@ -76,7 +77,7 @@ public final class VgaShareProvider extends ContentProvider {
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        if (mode != null && !mode.startsWith("r")) {
+        if (mode != null && !"r".equals(mode)) {
             throw new SecurityException("Read-only provider");
         }
         File f = resolveSafeFile(uri);

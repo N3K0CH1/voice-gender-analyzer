@@ -1,0 +1,12 @@
+[package]
+name = "vga-charts"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "High-DPI tiny-skia + cosmic-text acoustic charts and 1400x1540 PNG report card renderer"
+
+[dependencies]
+vga-core = { path = "../vga-core" }
+tiny-skia = "0.12"
+cosmic-text = "0.19"

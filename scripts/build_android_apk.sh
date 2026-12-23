@@ -13,7 +13,7 @@ if [ ! -x "$JDK_DIR/bin/javac" ] || [ ! -d "$SDK_DIR/build-tools/35.0.0" ]; then
 fi
 
 export JAVA_HOME="$JDK_DIR"
-export PATH="$JAVA_HOME/bin:$PATH"
+export PATH="$HOME/.cargo/bin:$JAVA_HOME/bin:$PATH"
 
 BT_DIR="$SDK_DIR/build-tools/35.0.0"
 ANDROID_JAR="$SDK_DIR/platforms/android-35/android.jar"
@@ -30,16 +30,21 @@ if [ -f "$TOOLCHAIN_ROOT/ndk_path.txt" ]; then
         NDK_DIR="$CAND_NDK"
     fi
 fi
-if [ -z "$NDK_DIR" ]; then
+if [ -z "$NDK_DIR" ] && [ -d "$SDK_DIR/ndk" ]; then
     NDK_DIR="$(find "$SDK_DIR/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
 fi
 LLVM_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+if [ -z "$NDK_DIR" ] || [ ! -x "$LLVM_BIN/aarch64-linux-android24-clang" ]; then
+    echo "Android NDK not found under $SDK_DIR/ndk. Run bash scripts/setup_android_toolchain.sh first." >&2
+    exit 1
+fi
 STRIP_BIN="$LLVM_BIN/llvm-strip"
 
 echo "=== Using Toolchain ==="
-echo "JDK: $JDK_DIR"
-echo "SDK: $SDK_DIR (android-35 / build-tools 35.0.0)"
-echo "NDK: $NDK_DIR"
+echo "Rust: $(rustc --version)"
+echo "JDK:  $JDK_DIR"
+echo "SDK:  $SDK_DIR (android-35 / build-tools 35.0.0)"
+echo "NDK:  $NDK_DIR"
 
 # 1. Regenerate icons if missing or requested
 if [ ! -f "$AND_DIR/res/mipmap-xxxhdpi/ic_launcher.png" ] || [ "${REGEN_ANDROID_ICONS:-0}" = "1" ]; then
@@ -53,44 +58,40 @@ mkdir -p "$BUILD_DIR/gen" "$BUILD_DIR/classes" "$BUILD_DIR/dex" \
          "$BUILD_DIR/apk_stage/lib/armeabi-v7a" \
          "$BUILD_DIR/apk_stage/lib/x86_64"
 
-# 2. Cross-compile libvga_native.so for 3 ABIs in parallel with 16KB ELF segment alignment
-COMMON_CFLAGS="-O2 -std=c99 -Wall -Wextra -fPIC -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64"
-COMMON_INCLUDES=("-I$ROOT_DIR/core" "-I$ROOT_DIR/core/third_party" "-I$AND_DIR/jni")
-COMMON_LDFLAGS="-shared -pthread -lm -llog -Wl,-z,max-page-size=16384 -Wl,--build-id=none"
+# 2. Cross-compile Rust JNI libvga_native.so (vga-core + vga-android-jni) for 3 ABIs with 16KB ELF alignment
+echo "=== Building Rust libvga_native.so (arm64-v8a, armeabi-v7a, x86_64) ==="
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$LLVM_BIN/aarch64-linux-android24-clang"
+export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$LLVM_BIN/armv7a-linux-androideabi24-clang"
+export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$LLVM_BIN/x86_64-linux-android24-clang"
 
-echo "=== Compiling libvga_native.so (arm64-v8a, armeabi-v7a, x86_64 in parallel) ==="
-(
-    "$LLVM_BIN/aarch64-linux-android24-clang" $COMMON_CFLAGS "${COMMON_INCLUDES[@]}" \
-        "$AND_DIR/jni/vga_android_jni.c" \
-        -o "$BUILD_DIR/apk_stage/lib/arm64-v8a/libvga_native.so" $COMMON_LDFLAGS
-    "$STRIP_BIN" --strip-unneeded "$BUILD_DIR/apk_stage/lib/arm64-v8a/libvga_native.so"
-) &
-PID_ARM64=$!
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--build-id=none"
+export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--build-id=none"
+export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--build-id=none"
 
-(
-    "$LLVM_BIN/armv7a-linux-androideabi24-clang" $COMMON_CFLAGS -mthumb -mfpu=neon "${COMMON_INCLUDES[@]}" \
-        "$AND_DIR/jni/vga_android_jni.c" \
-        -o "$BUILD_DIR/apk_stage/lib/armeabi-v7a/libvga_native.so" $COMMON_LDFLAGS
-    "$STRIP_BIN" --strip-unneeded "$BUILD_DIR/apk_stage/lib/armeabi-v7a/libvga_native.so"
-) &
-PID_ARM32=$!
+export CC_aarch64_linux_android="$LLVM_BIN/aarch64-linux-android24-clang"
+export CC_armv7_linux_androideabi="$LLVM_BIN/armv7a-linux-androideabi24-clang"
+export CC_x86_64_linux_android="$LLVM_BIN/x86_64-linux-android24-clang"
+export AR_aarch64_linux_android="$LLVM_BIN/llvm-ar"
+export AR_armv7_linux_androideabi="$LLVM_BIN/llvm-ar"
+export AR_x86_64_linux_android="$LLVM_BIN/llvm-ar"
 
 (
-    "$LLVM_BIN/x86_64-linux-android24-clang" $COMMON_CFLAGS "${COMMON_INCLUDES[@]}" \
-        "$AND_DIR/jni/vga_android_jni.c" \
-        -o "$BUILD_DIR/apk_stage/lib/x86_64/libvga_native.so" $COMMON_LDFLAGS
-    "$STRIP_BIN" --strip-unneeded "$BUILD_DIR/apk_stage/lib/x86_64/libvga_native.so"
-) &
-PID_X64=$!
+    cd "$ROOT_DIR"
+    cargo build --profile release-android -p vga-android-jni --target aarch64-linux-android
+    cargo build --profile release-android -p vga-android-jni --target armv7-linux-androideabi
+    cargo build --profile release-android -p vga-android-jni --target x86_64-linux-android
+)
 
-NDK_FAIL=0
-wait "$PID_ARM64" || NDK_FAIL=1
-wait "$PID_ARM32" || NDK_FAIL=1
-wait "$PID_X64" || NDK_FAIL=1
-if [ "$NDK_FAIL" -ne 0 ]; then
-    echo "ERROR: Native ABI compilation failed." >&2
-    exit 1
-fi
+cp "$ROOT_DIR/target/aarch64-linux-android/release-android/libvga_native.so" \
+   "$BUILD_DIR/apk_stage/lib/arm64-v8a/libvga_native.so"
+cp "$ROOT_DIR/target/armv7-linux-androideabi/release-android/libvga_native.so" \
+   "$BUILD_DIR/apk_stage/lib/armeabi-v7a/libvga_native.so"
+cp "$ROOT_DIR/target/x86_64-linux-android/release-android/libvga_native.so" \
+   "$BUILD_DIR/apk_stage/lib/x86_64/libvga_native.so"
+
+"$STRIP_BIN" --strip-unneeded "$BUILD_DIR/apk_stage/lib/arm64-v8a/libvga_native.so"
+"$STRIP_BIN" --strip-unneeded "$BUILD_DIR/apk_stage/lib/armeabi-v7a/libvga_native.so"
+"$STRIP_BIN" --strip-unneeded "$BUILD_DIR/apk_stage/lib/x86_64/libvga_native.so"
 
 # 3. Compile & Link Android Resources via aapt2
 echo "=== Linking Resources (aapt2) ==="
@@ -154,8 +155,8 @@ if [ ! -f "$KEYSTORE" ]; then
             -storepass:env VGA_SIGN_PASS -keypass:env VGA_SIGN_PASS \
             -dname "CN=N3K0CH1, OU=VoiceGenderAnalyzer, O=N3K0CH1, L=Online, S=Online, C=DE"
     )
-    chmod 600 "$KEYSTORE"
 fi
+chmod 600 "$KEYSTORE" 2>/dev/null || true
 
 OUT_APK="${VGA_ANDROID_OUT:-$ROOT_DIR/VoiceGenderAnalyzer-android-universal.apk}"
 mkdir -p "$(dirname "$OUT_APK")"

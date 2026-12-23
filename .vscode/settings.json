@@ -2,8 +2,5 @@
   "java.project.sourcePaths": [
     "android/java"
   ],
-  "files.associations": {
-    "*.h": "c",
-    "*.c": "c"
-  }
+  "rust-analyzer.check.command": "clippy"
 }

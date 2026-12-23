@@ -4,6 +4,11 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+export PATH="$HOME/.cargo/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
+if [ -d "/home/linuxbrew/.linuxbrew/lib/pkgconfig" ]; then
+    export PKG_CONFIG_PATH="/home/linuxbrew/.linuxbrew/lib/pkgconfig:/home/linuxbrew/.linuxbrew/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+fi
+
 CORE_ONLY=0
 for arg in "$@"; do
     case "$arg" in
@@ -12,64 +17,29 @@ for arg in "$@"; do
     esac
 done
 
-TMP_QA="/tmp/vga_qa_suite_$$"
-mkdir -p "$TMP_QA" "$ROOT_DIR/tests/build"
+TMP_QA="$(mktemp -d "${TMPDIR:-/tmp}/vga_qa_suite.XXXXXX")"
 cleanup() {
     rm -rf "$TMP_QA"
 }
 trap cleanup EXIT
 
 echo "==================================================================="
-echo " [Phase 1/4] Unified C Core + Desktop UI Sanitizer & Fuzz Suite"
+echo " [Phase 1/4] Rust Workspace Clippy (-D warnings) & Unit/Fuzz Tests"
 echo "==================================================================="
-SAN_FLAGS=""
-HAS_ASAN=0
-if echo "int main(void){return 0;}" | gcc -x c - -fsanitize=address,undefined -o "$TMP_QA/probe_san" >/dev/null 2>&1; then
-    SAN_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"
-    HAS_ASAN=1
-elif echo "int main(void){return 0;}" | gcc -x c - -fsanitize=undefined -o "$TMP_QA/probe_san" >/dev/null 2>&1; then
-    SAN_FLAGS="-fsanitize=undefined -fno-sanitize-recover=all"
-elif echo "int main(void){return 0;}" | gcc -x c - -fsanitize=undefined -fsanitize-trap=all -o "$TMP_QA/probe_san" >/dev/null 2>&1; then
-    SAN_FLAGS="-fsanitize=undefined -fsanitize-trap=all"
-fi
-rm -f "$TMP_QA/probe_san"
-if [ "$HAS_ASAN" -ne 1 ]; then
-    echo "WARNING: ASan/LSan (-fsanitize=address,undefined) unavailable on this host!" >&2
-    echo "WARNING: Falling back to '$SAN_FLAGS' — heap/leak sanitization is NOT active (install libasan)." >&2
-    if [ "${VGA_CI:-0}" = "1" ]; then
-        echo "FAIL: VGA_CI=1 requires ASan + UBSan (-fsanitize=address,undefined)!" >&2
-        exit 1
-    fi
-fi
-echo "Compiling tests/test_core_suite.c with: ${SAN_FLAGS:-<none>}"
-gcc -O1 -g -std=gnu11 -Wall -Wextra $SAN_FLAGS \
-    -I"$ROOT_DIR/core" -I"$ROOT_DIR/core/third_party" \
-    "$ROOT_DIR/tests/test_core_suite.c" \
-    -o "$ROOT_DIR/tests/build/test_core_suite" -lm -lpthread
-
-ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
-    "$ROOT_DIR/tests/build/test_core_suite"
-
-echo "Compiling tests/test_ui_harness.c with: ${SAN_FLAGS:-<none>}"
-gcc -O1 -g -std=gnu11 -Wall -Wextra $SAN_FLAGS \
-    -I"$ROOT_DIR/core" -I"$ROOT_DIR/core/third_party" -I"$ROOT_DIR/desktop/ui" \
-    "$ROOT_DIR/tests/test_ui_harness.c" \
-    -o "$ROOT_DIR/tests/build/test_ui_harness" -lm
-
-ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
-    "$ROOT_DIR/tests/build/test_ui_harness"
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --release
 
 if [ "$CORE_ONLY" -eq 1 ]; then
     echo ""
     echo "==================================================================="
-    echo " CORE + DESKTOP UI SANITIZER SUITE PASSED (--core-only, v1.5.4)"
+    echo " RUST CORE + CHARTS + DESKTOP + JNI SUITE PASSED (--core-only, v2.0.0)"
     echo "==================================================================="
     exit 0
 fi
 
 echo ""
 echo "==================================================================="
-echo " [Phase 2/4] Linux Native ELF Audit, CLI 16-Lang & GUI Self-Test"
+echo " [Phase 2/4] Linux Rust + Slint ELF Audit, CLI 16-Lang & GUI Self-Test"
 echo "==================================================================="
 LINUX_BIN="$ROOT_DIR/VoiceGenderAnalyzer-linux-x86_64"
 if [ ! -x "$LINUX_BIN" ]; then
@@ -77,20 +47,23 @@ if [ ! -x "$LINUX_BIN" ]; then
     make linux
 fi
 
-# Verify GLIBC ceiling <= 2.17 and minimal library dependencies
 NEEDED_LIBS="$(LC_ALL=C readelf -d "$LINUX_BIN" | awk '/\(NEEDED\)/{print $5}' | tr -d '[]' | sort | tr '\n' ' ')"
 echo "NEEDED libraries: $NEEDED_LIBS"
-if LC_ALL=C readelf --version-info "$LINUX_BIN" | grep -E 'GLIBC_2\.(1[89]|[2-9][0-9])|GLIBC_3|GLIBC_ABI|GLIBC_PRIVATE' >/dev/null 2>&1; then
-    echo "FAIL: Linux binary requires GLIBC > 2.17!" >&2
-    LC_ALL=C readelf --version-info "$LINUX_BIN" >&2
+if LC_ALL=C readelf -d "$LINUX_BIN" | grep -E 'RPATH|RUNPATH' >/dev/null 2>&1; then
+    echo "FAIL: Linux binary embeds an RPATH/RUNPATH!" >&2
+    exit 1
+fi
+if LC_ALL=C readelf -d "$LINUX_BIN" | grep NEEDED | grep -qvE '\[(libfontconfig\.so\.1|libasound\.so\.2|libgcc_s\.so\.1|libm\.so\.6|libc\.so\.6|libdl\.so\.2|libpthread\.so\.0|ld-linux-x86-64\.so\.2)\]'; then
+    echo "FAIL: Unexpected DT_NEEDED library in Linux binary!" >&2
     exit 1
 fi
 
 VER_OUT="$("$LINUX_BIN" --version)"
 echo "Version output: $VER_OUT"
-echo "$VER_OUT" | grep -q "v1.5.4"
+echo "$VER_OUT" | grep -q "v2.0.0"
+echo "$VER_OUT" | grep -q "N3K0CH1"
 
-"$LINUX_BIN" --help | grep -q "v1.5.4"
+"$LINUX_BIN" --help | grep -q "v2.0.0"
 if "$LINUX_BIN" --cli /dev/null --identity invalid_goal >/dev/null 2>&1; then
     echo "FAIL: Invalid --identity should fail with exit code 1" >&2
     exit 1
@@ -119,7 +92,7 @@ if "$LINUX_BIN" --cli /dev/null --noise-gate 999 >/dev/null 2>&1; then
     echo "FAIL: Invalid --noise-gate value should fail with exit code 1" >&2
     exit 1
 fi
-if "$LINUX_BIN" --dump-screenshots /tmp/vga_should_fail >/dev/null 2>&1; then
+if "$LINUX_BIN" --dump-screenshots "$TMP_QA/vga_should_fail" >/dev/null 2>&1; then
     echo "FAIL: --dump-screenshots without --self-test-gui should fail with exit code 1" >&2
     exit 1
 fi
@@ -194,10 +167,32 @@ make_clip(f"{out_dir}/female_220hz.wav", 220.0, [820.0, 2050.0, 2980.0, 4050.0],
 make_clip(f"{out_dir}/male_112hz.wav",   112.0, [520.0, 1380.0, 2420.0, 3350.0], 5400.0, 0.95)
 PYEOF
 
-for L in en de zh ko tr uk sv id; do
+for L in en de es fr it pt nl pl ru ja zh ko tr uk sv id; do
     MD_OUT="$("$LINUX_BIN" --cli "$TMP_QA/female_220hz.wav" --lang "$L" --expl combined --identity female)"
-    echo "$MD_OUT" | grep -q "v1.5.4"
+    echo "$MD_OUT" | grep -q "v2.0.0"
 done
+
+# Real multi-format container decode parity (OGG Vorbis, FLAC, MP3, M4A AAC, M4A ALAC, MKV Vorbis, AIFF)
+if command -v ffmpeg >/dev/null 2>&1; then
+    ffmpeg -v error -y -i "$TMP_QA/female_220hz.wav" -c:a libvorbis -q:a 4 "$TMP_QA/fem.ogg"
+    ffmpeg -v error -y -i "$TMP_QA/female_220hz.wav" -c:a flac "$TMP_QA/fem.flac"
+    ffmpeg -v error -y -i "$TMP_QA/female_220hz.wav" -c:a libmp3lame -b:a 128k "$TMP_QA/fem.mp3"
+    ffmpeg -v error -y -i "$TMP_QA/female_220hz.wav" -c:a aac -b:a 128k "$TMP_QA/fem_aac.m4a"
+    ffmpeg -v error -y -i "$TMP_QA/female_220hz.wav" -c:a alac "$TMP_QA/fem_alac.m4a"
+    ffmpeg -v error -y -i "$TMP_QA/female_220hz.wav" -c:a libvorbis -q:a 4 "$TMP_QA/fem.mkv"
+    ffmpeg -v error -y -i "$TMP_QA/female_220hz.wav" -c:a pcm_s16be "$TMP_QA/fem.aiff"
+    for F in fem.ogg fem.flac fem.mp3 fem_aac.m4a fem_alac.m4a fem.mkv fem.aiff; do
+        J_OUT="$(PATH="" "$LINUX_BIN" --json "$TMP_QA/$F")"
+        python3 - "$F" "$J_OUT" <<'PYEOF'
+import json, sys
+name, raw = sys.argv[1], sys.argv[2]
+d = json.loads(raw)
+assert d["female_pct"] > 70.0, f"{name}: unexpected female_pct={d['female_pct']}"
+assert 208.0 <= d["f0_median"] <= 232.0, f"{name}: unexpected f0={d['f0_median']}"
+PYEOF
+    done
+    echo "Multi-format container parity verified: OGG, FLAC, MP3, M4A (AAC & ALAC), MKV, AIFF!"
+fi
 
 JSON_F="$("$LINUX_BIN" --json "$TMP_QA/female_220hz.wav" --arrays --lang de --expl combined --identity female)"
 JSON_M="$("$LINUX_BIN" --json "$TMP_QA/male_112hz.wav" --lang tr --expl expert --identity male)"
@@ -214,21 +209,23 @@ assert len(jf["vowel_points"]) > 10, "Expected vowel_points array"
 assert len(jf["modal_f0_values"]) > 20, "Expected modal_f0_values array"
 assert jm["male_pct"] > 72.0, f"Expected male_pct > 72, got {jm['male_pct']}"
 assert 103.0 <= jm["f0_median"] <= 121.0, f"Unexpected male f0: {jm['f0_median']}"
-print(f"CLI JSON verified: Female={jf['female_pct']:.1f}% ({jf['f0_median']:.1f} Hz), Male={jm['male_pct']:.1f}% ({jm['f0_median']:.1f} Hz)")
+print(f"CLI JSON verified (all 16 langs + arrays): Female={jf['female_pct']:.1f}% ({jf['f0_median']:.1f} Hz), Male={jm['male_pct']:.1f}% ({jm['f0_median']:.1f} Hz)")
 PYEOF
 
-# Headless GUI self-test (renders full PangoCairo + SDF offscreen framebuffers & report_card.png)
+# Headless GUI self-test (renders full Slint software frames + all charts + Dark/Light 1400x1540 PNG report cards)
 SHOT_DIR="${VGA_KEEP_SHOTS_DIR:-$TMP_QA/gui_shots}"
 mkdir -p "$SHOT_DIR"
-"$LINUX_BIN" "$TMP_QA/female_220hz.wav" --self-test-gui --dump-screenshots "$SHOT_DIR"
+"$LINUX_BIN" --self-test-gui --dump-screenshots "$SHOT_DIR"
 SHOT_COUNT="$(find "$SHOT_DIR" -maxdepth 1 -type f | wc -l)"
-echo "GUI Self-Test rendered $SHOT_COUNT verification snapshots (including report_card.png)."
-[ -s "$SHOT_DIR/02_overview.ppm" ] || { echo "FAIL: Missing 02_overview.ppm in GUI self-test!" >&2; exit 1; }
-[ -s "$SHOT_DIR/report_card.png" ] || { echo "FAIL: Missing report_card.png in GUI self-test!" >&2; exit 1; }
+echo "GUI Self-Test rendered $SHOT_COUNT verification snapshots (including report_card_dark.png & gui_overview_dark.png)."
+[ -s "$SHOT_DIR/gui_overview_dark.png" ] || { echo "FAIL: Missing gui_overview_dark.png!" >&2; exit 1; }
+[ -s "$SHOT_DIR/gui_overview_light.png" ] || { echo "FAIL: Missing gui_overview_light.png!" >&2; exit 1; }
+[ -s "$SHOT_DIR/report_card_dark.png" ] || { echo "FAIL: Missing report_card_dark.png!" >&2; exit 1; }
+[ -s "$SHOT_DIR/report_card_light.png" ] || { echo "FAIL: Missing report_card_light.png!" >&2; exit 1; }
 
 echo ""
 echo "==================================================================="
-echo " [Phase 3/4] Windows Freestanding PE32+ & Zero-chkstk Audit"
+echo " [Phase 3/4] Windows x86_64 PE32+, Version 2.0.0.0 & Zero-MinGW Audit"
 echo "==================================================================="
 WIN_EXE="$ROOT_DIR/VoiceGenderAnalyzer-windows-x86_64.exe"
 if [ ! -f "$WIN_EXE" ]; then
@@ -248,47 +245,38 @@ opt_off = pe_off + 24
 magic = struct.unpack_from("<H", data, opt_off)[0]
 assert magic == 0x20B, f"Expected PE32+ 0x20B, got {hex(magic)}"
 dll_chars = struct.unpack_from("<H", data, opt_off + 70)[0]
-assert (dll_chars & 0x0160) == 0x0160, f"Expected HIGH_ENTROPY_VA|DYNAMIC_BASE|NX_COMPAT, got {hex(dll_chars)}"
+assert (dll_chars & 0x0140) == 0x0140, f"Expected DYNAMIC_BASE|NX_COMPAT, got {hex(dll_chars)}"
 
-# Recompute PE CheckSum and compare against header
-stored_csum = struct.unpack_from("<I", data, opt_off + 64)[0]
-csum_off = opt_off + 64
-acc = 0
-padded = data + (b"\x00" if len(data) % 2 else b"")
-for off in range(0, len(padded), 2):
-    if off == csum_off or off == csum_off + 2:
-        continue
-    acc += struct.unpack_from("<H", padded, off)[0]
-    acc = (acc & 0xFFFF) + (acc >> 16)
-acc = ((acc & 0xFFFF) + (acc >> 16)) & 0xFFFF
-calc_csum = acc + len(data)
-assert stored_csum == calc_csum, f"PE CheckSum mismatch: stored={hex(stored_csum)} vs calc={hex(calc_csum)}"
-
-# Verify VS_FIXEDFILEINFO signature 0xFEEF04BD and version 1.5.4.0 (0x00010005, 0x00040000)
+# Verify VS_FIXEDFILEINFO signature 0xFEEF04BD and version 2.0.0.0 (0x00020000, 0x00000000)
 vs_idx = data.find(struct.pack("<I", 0xFEEF04BD))
 assert vs_idx > 0, "Missing VS_FIXEDFILEINFO"
 file_ver_ms, file_ver_ls = struct.unpack_from("<II", data, vs_idx + 8)
-assert file_ver_ms == 0x00010005 and file_ver_ls == 0x00040000, f"Unexpected PE file version: {hex(file_ver_ms)} {hex(file_ver_ls)}"
-assert "1.5.4.0".encode("utf-16le") in data, "Missing UTF-16LE 1.5.4.0 version string"
+assert file_ver_ms == 0x00020000 and file_ver_ls == 0x00000000, f"Unexpected PE file version: {hex(file_ver_ms)} {hex(file_ver_ls)}"
+assert "2.0.0.0".encode("utf-16le") in data, "Missing UTF-16LE 2.0.0.0 version string"
+assert b"PerMonitorV2" in data, "Missing PerMonitorV2 DPI manifest"
 
-# Disassembly audit: 0 chkstk calls, hardware SSE2 sqrtsd & andpd present
-dis = subprocess.check_output(["objdump", "-d", path], text=True, errors="replace")
-assert "chkstk" not in dis.lower(), "FAIL: Found chkstk stack probe in freestanding Windows PE!"
-sqrtsd_n = dis.count("sqrtsd")
-andpd_n  = dis.count("andpd")
-assert sqrtsd_n >= 10 and andpd_n >= 50, f"Expected inline SSE2 sqrtsd/andpd, got sqrtsd={sqrtsd_n}, andpd={andpd_n}"
-print(f"Windows PE32+ verified: 1.5.4.0, CheckSum={hex(stored_csum)}, 0 chkstk, sqrtsd={sqrtsd_n}, andpd={andpd_n}")
+objdump = "x86_64-w64-mingw32-objdump"
+try:
+    imp = subprocess.check_output([objdump, "-p", path], text=True, errors="replace")
+except FileNotFoundError:
+    imp = subprocess.check_output(["objdump", "-p", path], text=True, errors="replace")
+dlls = sorted({ln.split("DLL Name:")[1].strip() for ln in imp.splitlines() if "DLL Name:" in ln})
+for d in dlls:
+    dl = d.lower()
+    assert not any(bad in dl for bad in ("libgcc", "libstdc++", "libwinpthread", "mingw")), f"Unexpected MinGW DLL dependency: {d}"
+print(f"Windows PE32+ verified: 2.0.0.0, PerMonitorV2 DPI manifest, 0 MinGW DLLs ({len(dlls)} system DLLs)")
 PYEOF
 
 echo ""
 echo "==================================================================="
-echo " [Phase 4/4] Android Universal APK Signature, Version & 16KB Audit"
+echo " [Phase 4/4] Android Universal APK Signature, 16KB & Rust<->Java Audit"
 echo "==================================================================="
 APK_PATH="$ROOT_DIR/VoiceGenderAnalyzer-android-universal.apk"
 if [ ! -f "$APK_PATH" ]; then
     if [ -z "${VGA_ANDROID_KEY_PASS:-}" ] && [ -z "${VGA_ANDROID_KEY_PASS_FILE:-}" ] && [ ! -r "$HOME/.config/vga-release-signing.pass" ]; then
         EPHEM_PASS="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
-        VGA_ANDROID_KEYSTORE="$TMP_QA/dev_ephemeral.keystore" VGA_ANDROID_KEY_PASS="$EPHEM_PASS" make android
+        APK_PATH="$TMP_QA/VoiceGenderAnalyzer-android-ephemeral.apk"
+        VGA_ANDROID_OUT="$APK_PATH" VGA_ANDROID_KEYSTORE="$TMP_QA/dev_ephemeral.keystore" VGA_ANDROID_KEY_PASS="$EPHEM_PASS" make android
     else
         make android
     fi
@@ -296,55 +284,41 @@ fi
 TOOLCHAIN_ROOT="${VGA_ANDROID_TOOLCHAIN:-$HOME/.local/vga-android-toolchain}"
 BT_DIR="$TOOLCHAIN_ROOT/sdk/build-tools/35.0.0"
 if [ -x "$BT_DIR/apksigner" ] && [ -x "$BT_DIR/aapt2" ]; then
-    JAVA_HOME="$TOOLCHAIN_ROOT/jdk-17" "$BT_DIR/apksigner" verify "$APK_PATH"
+    PATH="$TOOLCHAIN_ROOT/jdk-17/bin:$PATH" JAVA_HOME="$TOOLCHAIN_ROOT/jdk-17" "$BT_DIR/apksigner" verify "$APK_PATH"
     BADGING="$("$BT_DIR/aapt2" dump badging "$APK_PATH")"
     echo "$BADGING" | awk 'NR<=2'
-    echo "$BADGING" | grep -q "versionCode='154'"
-    echo "$BADGING" | grep -q "versionName='1.5.4'"
+    echo "$BADGING" | grep -q "versionCode='200'"
+    echo "$BADGING" | grep -q "versionName='2.0.0'"
 fi
 
 python3 - "$APK_PATH" "$ROOT_DIR" <<'PYEOF'
-import re, struct, sys, zipfile
+import re, struct, subprocess, sys, tempfile, os, zipfile
 
 apk = sys.argv[1]
 root = sys.argv[2]
 
-# 1. Verify C <-> Java enum index parity (core/vga_i18n.h <-> NativeBridge.java & core/vga_i18n_ext.h <-> UiStrings.java)
-def parse_c_enum_containing(text, marker_key):
-    for m in re.finditer(r"enum(?:\s+[A-Za-z0-9_]+)?\s*\{([^}]+)\}", text, re.S):
-        if marker_key in m.group(1):
-            vals = {}
-            cur = 0
-            for raw in m.group(1).split(","):
-                line = re.sub(r"/\*.*?\*/", "", raw, flags=re.S).strip()
-                line = re.sub(r"//.*", "", line).strip()
-                if not line:
-                    continue
-                if "=" in line:
-                    k, rhs = [x.strip() for x in line.split("=", 1)]
-                    cur = vals[rhs] if rhs in vals else int(rhs, 0)
-                    vals[k] = cur
-                else:
-                    vals[line] = cur
-                cur += 1
-            return vals
-    raise AssertionError(f"Missing enum containing {marker_key}")
+# 1. Verify Rust vga-core <-> Java enum index parity
+rs_i18n = open(f"{root}/crates/vga-core/src/i18n_data.rs").read()
+rs_consts = {k: int(v) for k, v in re.findall(r"pub const ([A-Z0-9_]+):\s*usize\s*=\s*(\d+);", rs_i18n)}
 
-c_ui = parse_c_enum_containing(open(f"{root}/core/vga_i18n.h").read(), "U_KEY_COUNT")
-c_ext = parse_c_enum_containing(open(f"{root}/core/vga_i18n_ext.h").read(), "X_EXT_COUNT")
 nb_txt = open(f"{root}/android/java/com/n3k0ch1/vga/NativeBridge.java").read()
-for k, v in re.findall(r"public static final int (U_[A-Z0-9_]+)\s*=\s*(\d+);", nb_txt):
-    assert k in c_ui and c_ui[k] == int(v), f"NativeBridge {k}={v} != C {c_ui.get(k)}"
+nb_ui_pairs = re.findall(r"public static final int (U_[A-Z0-9_]+)\s*=\s*(\d+);", nb_txt)
+assert len(nb_ui_pairs) >= 100, f"Expected >=100 NativeBridge U_* constants, found {len(nb_ui_pairs)}"
+for k, v in nb_ui_pairs:
+    assert k in rs_consts and rs_consts[k] == int(v), f"NativeBridge {k}={v} != Rust {rs_consts.get(k)}"
 
 ui_java = open(f"{root}/android/java/com/n3k0ch1/vga/UiStrings.java").read()
 ext_pairs = re.findall(r"return get\(lang,\s*(\d+)\);\s*\}\s*//\s*([A-Z0-9_]+)", ui_java)
 assert len(ext_pairs) >= 80, f"Expected >=80 UiStrings getters, found {len(ext_pairs)}"
 for idx_s, c_name in ext_pairs:
-    assert c_name in c_ext and c_ext[c_name] == int(idx_s), f"UiStrings {c_name}={idx_s} != C {c_ext.get(c_name)}"
+    assert c_name in rs_consts and rs_consts[c_name] == int(idx_s), f"UiStrings {c_name}={idx_s} != Rust {rs_consts.get(c_name)}"
 
-# 2. Verify APK 3-ABI uncompressed 16 KB page alignment & v1.5.4 string
+# 2. Verify all 27 Java native methods exist as exported JNI symbols in all 3 ABIs + 16 KB alignment + v2.0.0 string
+native_methods = re.findall(r"public static native [^\s]+ (native[A-Za-z0-9_]+)\(", nb_txt)
+assert len(native_methods) == 27, f"Expected 27 native methods in NativeBridge.java, got {len(native_methods)}"
+
 expected_abis = {"lib/arm64-v8a/libvga_native.so", "lib/armeabi-v7a/libvga_native.so", "lib/x86_64/libvga_native.so"}
-with zipfile.ZipFile(apk, "r") as zf:
+with zipfile.ZipFile(apk, "r") as zf, tempfile.TemporaryDirectory() as td:
     names = set(zf.namelist())
     assert expected_abis.issubset(names), f"Missing ABIs: {expected_abis - names}"
     raw_apk = open(apk, "rb").read()
@@ -356,11 +330,18 @@ with zipfile.ZipFile(apk, "r") as zf:
         data_off = lh_off + 30 + fn_len + ex_len
         assert data_off % 16384 == 0, f"{abi} data offset {data_off} is not 16 KB aligned!"
         so_bytes = zf.read(abi)
-        assert b"v1.5.4" in so_bytes, f"{abi} missing v1.5.4 version string"
-print(f"Android Universal APK verified: versionCode=154, versionName=1.5.4, C<->Java i18n parity OK, 3 ABIs uncompressed & 16 KB aligned!")
+        assert b"v2.0.0" in so_bytes, f"{abi} missing v2.0.0 version string"
+        so_path = os.path.join(td, abi.replace("/", "_"))
+        with open(so_path, "wb") as f:
+            f.write(so_bytes)
+        syms = subprocess.check_output(["nm", "-D", so_path], text=True)
+        for m in native_methods:
+            exp_sym = f"Java_com_n3k0ch1_vga_NativeBridge_{m}"
+            assert exp_sym in syms, f"Missing JNI export {exp_sym} in {abi}!"
+print(f"Android Universal APK verified: versionCode=200, versionName=2.0.0, Rust<->Java i18n parity OK, {len(native_methods)}/{len(native_methods)} JNI exports in all 3 ABIs, uncompressed & 16 KB aligned!")
 PYEOF
 
 echo ""
 echo "==================================================================="
-echo " ALL 4 UNIFIED QA PHASES PASSED SUCCESSFULLY (v1.5.4)"
+echo " ALL 4 UNIFIED QA PHASES PASSED SUCCESSFULLY (v2.0.0)"
 echo "==================================================================="

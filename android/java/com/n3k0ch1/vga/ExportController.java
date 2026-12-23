@@ -274,7 +274,7 @@ final class ExportController {
         if (act.safPickerOpen && (nowMs - act.lastExportLaunchMs) > 120_000L) {
             act.safPickerOpen = false;
         }
-        if (act.exportBusy || (nowMs - act.lastExportLaunchMs) < 500L) return;
+        if (act.exportBusy || act.safPickerOpen || (nowMs - act.lastExportLaunchMs) < 500L) return;
         act.lastExportLaunchMs = nowMs;
         final Context appCtx = act.getApplicationContext();
         final ExportSnapshot snap = captureExportSnapshot(act, kind, mime, ext);

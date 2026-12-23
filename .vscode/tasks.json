@@ -15,20 +15,20 @@
         "kind": "build",
         "isDefault": true
       },
-      "problemMatcher": "$gcc"
+      "problemMatcher": "$rustc"
     },
     {
       "label": "Build Windows PE32+ Executable",
       "type": "shell",
-      "command": "python3",
+      "command": "bash",
       "args": [
-        "scripts/build_win_pe.py"
+        "scripts/build_windows.sh"
       ],
       "options": {
         "cwd": "${workspaceFolder}"
       },
       "group": "build",
-      "problemMatcher": "$gcc"
+      "problemMatcher": "$rustc"
     },
     {
       "label": "Build Android Universal APK",
@@ -54,7 +54,7 @@
         "cwd": "${workspaceFolder}"
       },
       "group": "test",
-      "problemMatcher": "$gcc"
+      "problemMatcher": "$rustc"
     },
     {
       "label": "Clean Build Intermediates",

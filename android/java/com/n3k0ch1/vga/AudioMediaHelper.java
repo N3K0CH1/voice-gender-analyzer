@@ -88,6 +88,11 @@ public final class AudioMediaHelper {
 
     public static String resolveDisplayName(Context ctx, Uri uri) {
         if (uri == null) return "audio";
+        try {
+            validateReadableUri(ctx, uri);
+        } catch (Throwable ignored) {
+            return "audio";
+        }
         String name = null;
         String scheme = uri.getScheme();
         if ("content".equalsIgnoreCase(scheme)) {
@@ -167,12 +172,90 @@ public final class AudioMediaHelper {
         return msg.trim();
     }
 
-    private static File resolveLocalFileUri(Uri uri) throws IOException {
+    private static boolean isInternalAuthority(Context ctx, String candidate) {
+        if (candidate == null || candidate.isEmpty()) return false;
+        String low = candidate.toLowerCase(Locale.US);
+        int at = low.lastIndexOf('@');
+        if (at >= 0) low = low.substring(at + 1);
+        int colon = low.indexOf(':');
+        if (colon >= 0) low = low.substring(0, colon);
+        if (low.equals(VgaShareProvider.AUTHORITY.toLowerCase(Locale.US))) {
+            return true;
+        }
+        if (ctx != null) {
+            String pkg = ctx.getPackageName().toLowerCase(Locale.US);
+            if (low.equals(pkg) || low.startsWith(pkg + ".")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isPathEqualOrUnder(String path, String dir) {
+        return path.equals(dir) || path.startsWith(dir + File.separator);
+    }
+
+    /** Enforce strict URI confinement against confused-deputy reads of app-private files or own provider. */
+    private static void validateReadableUri(Context ctx, Uri uri) throws IOException {
+        if (uri == null) throw new FileNotFoundException("Empty audio URI.");
+        String scheme = uri.getScheme();
+        if ("content".equalsIgnoreCase(scheme)) {
+            if (isInternalAuthority(ctx, uri.getAuthority()) || isInternalAuthority(ctx, uri.getHost())) {
+                throw new SecurityException("Access to internal app provider URI is not allowed.");
+            }
+            return;
+        }
+        if ("file".equalsIgnoreCase(scheme) || (scheme == null && uri.getPath() != null && uri.getPath().startsWith("/"))) {
+            String path = uri.getPath();
+            if (path == null || path.trim().isEmpty()) {
+                throw new FileNotFoundException("Empty file URI path.");
+            }
+            File canon = new File(path).getCanonicalFile();
+            String cp = canon.getPath();
+            if (isPathEqualOrUnder(cp, "/proc")
+                    || isPathEqualOrUnder(cp, "/sys")
+                    || isPathEqualOrUnder(cp, "/dev")) {
+                throw new SecurityException("Access to system pseudo-filesystem path is not allowed.");
+            }
+            // Reject all Android app-private sandbox trees including Android 11+ bind-mount aliases
+            if (isPathEqualOrUnder(cp, "/data/data")
+                    || isPathEqualOrUnder(cp, "/data/user")
+                    || isPathEqualOrUnder(cp, "/data/user_de")
+                    || isPathEqualOrUnder(cp, "/data_mirror")) {
+                throw new SecurityException("Access to app-private sandbox file is not allowed.");
+            }
+            if (ctx != null) {
+                File dataDir = (Build.VERSION.SDK_INT >= 24)
+                    ? ctx.getDataDir()
+                    : (ctx.getFilesDir() != null ? ctx.getFilesDir().getParentFile() : null);
+                if (dataDir != null) {
+                    String dp = dataDir.getCanonicalFile().getPath();
+                    if (isPathEqualOrUnder(cp, dp)) {
+                        throw new SecurityException("Access to app-private sandbox file is not allowed.");
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= 24) {
+                    try {
+                        Context deCtx = ctx.createDeviceProtectedStorageContext();
+                        File deDir = (deCtx != null) ? deCtx.getDataDir() : null;
+                        if (deDir != null && isPathEqualOrUnder(cp, deDir.getCanonicalFile().getPath())) {
+                            throw new SecurityException("Access to app-private sandbox file is not allowed.");
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+            return;
+        }
+        throw new IOException("Unsupported URI scheme: " + scheme);
+    }
+
+    private static File resolveLocalFileUri(Context ctx, Uri uri) throws IOException {
+        validateReadableUri(ctx, uri);
         String path = (uri != null) ? uri.getPath() : null;
         if (path == null || path.trim().isEmpty()) {
             throw new FileNotFoundException("Empty file URI path.");
         }
-        File f = new File(path);
+        File f = new File(path).getCanonicalFile();
         if (!f.exists()) {
             // Throw explicit EACCES if existing parent directory cannot be traversed under Scoped Storage
             File parent = f.getParentFile();
@@ -191,13 +274,13 @@ public final class AudioMediaHelper {
     }
 
     public static InputStream openUriInputStream(Context ctx, Uri uri) throws IOException {
-        if (uri == null) throw new FileNotFoundException("Empty audio URI.");
+        validateReadableUri(ctx, uri);
         String scheme = uri.getScheme();
         if ("file".equalsIgnoreCase(scheme) || (scheme == null && uri.getPath() != null && uri.getPath().startsWith("/"))) {
-            File f = resolveLocalFileUri(uri);
+            File f = resolveLocalFileUri(ctx, uri);
             return new FileInputStream(f);
         }
-        if ("content".equalsIgnoreCase(scheme) || "android.resource".equalsIgnoreCase(scheme)) {
+        if ("content".equalsIgnoreCase(scheme)) {
             InputStream is = ctx.getContentResolver().openInputStream(uri);
             if (is == null) throw new FileNotFoundException("Could not open audio stream.");
             return is;
@@ -206,13 +289,13 @@ public final class AudioMediaHelper {
     }
 
     public static ParcelFileDescriptor openUriFileDescriptor(Context ctx, Uri uri) throws IOException {
-        if (uri == null) throw new FileNotFoundException("Empty audio URI.");
+        validateReadableUri(ctx, uri);
         String scheme = uri.getScheme();
         if ("file".equalsIgnoreCase(scheme) || (scheme == null && uri.getPath() != null && uri.getPath().startsWith("/"))) {
-            File f = resolveLocalFileUri(uri);
+            File f = resolveLocalFileUri(ctx, uri);
             return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
         }
-        if ("content".equalsIgnoreCase(scheme) || "android.resource".equalsIgnoreCase(scheme)) {
+        if ("content".equalsIgnoreCase(scheme)) {
             ParcelFileDescriptor pfd = ctx.getContentResolver().openFileDescriptor(uri, "r");
             if (pfd == null) throw new FileNotFoundException("Cannot open file descriptor for media decode.");
             return pfd;
@@ -220,24 +303,38 @@ public final class AudioMediaHelper {
         throw new IOException("Unsupported URI scheme: " + scheme);
     }
 
-    private static int queryUriSizeHint(Context ctx, Uri uri) {
-        if (uri == null) return 65536;
+    private static long queryUriExactLength(Context ctx, Uri uri) {
+        if (uri == null) return -1L;
+        try {
+            validateReadableUri(ctx, uri);
+        } catch (Throwable ignored) {
+            return -1L;
+        }
         String scheme = uri.getScheme();
         if ("file".equalsIgnoreCase(scheme) || scheme == null) {
             String p = uri.getPath();
             if (p != null) {
                 long len = new File(p).length();
-                if (len > 0 && len <= MAX_FILE_BYTES) return (int) len;
+                if (len > 0L) return len;
             }
         } else if ("content".equalsIgnoreCase(scheme)) {
             try (AssetFileDescriptor afd = ctx.getContentResolver().openAssetFileDescriptor(uri, "r")) {
-                if (afd != null) {
-                    long len = afd.getLength();
-                    if (len > 0 && len <= MAX_FILE_BYTES) return (int) len;
+                if (afd != null && afd.getLength() > 0L) {
+                    return afd.getLength();
+                }
+            } catch (Throwable ignored) {}
+            try (Cursor c = ctx.getContentResolver().query(
+                    uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    int idx = c.getColumnIndex(OpenableColumns.SIZE);
+                    if (idx >= 0 && !c.isNull(idx)) {
+                        long sz = c.getLong(idx);
+                        if (sz > 0L) return sz;
+                    }
                 }
             } catch (Throwable ignored) {}
         }
-        return 131072;
+        return -1L;
     }
 
     /** Writes an entire byte[] payload using a >= 64 KB BufferedOutputStream in 64 KB chunks. */
@@ -401,7 +498,14 @@ public final class AudioMediaHelper {
     }
 
     public static byte[] readUriBytes(Context ctx, Uri uri) throws IOException {
-        int sizeHint = Math.max(65536, Math.min(MAX_FILE_BYTES, queryUriSizeHint(ctx, uri)));
+        validateReadableUri(ctx, uri);
+        long exactLen = queryUriExactLength(ctx, uri);
+        if (exactLen > MAX_FILE_BYTES) {
+            throw new IOException("Audio file is larger than 80 MB limit.");
+        }
+        int sizeHint = (exactLen > 0L)
+            ? (int) Math.max(65536L, Math.min((long) MAX_FILE_BYTES, exactLen))
+            : 131072;
         try (InputStream raw = openUriInputStream(ctx, uri);
              BufferedInputStream bis = new BufferedInputStream(raw, IO_BUFFER_BYTES)) {
             ByteArrayOutputStream bos = new ByteArrayOutputStream(sizeHint);
@@ -420,13 +524,14 @@ public final class AudioMediaHelper {
     }
 
     public static DecodedPcm decodeWithMediaCodec(Context ctx, Uri uri, String extHint, String langCode) throws Exception {
+        validateReadableUri(ctx, uri);
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec codec = null;
         AssetFileDescriptor afd = null;
         ParcelFileDescriptor pfd = null;
         try {
             String scheme = (uri != null) ? uri.getScheme() : null;
-            if ("content".equalsIgnoreCase(scheme) || "android.resource".equalsIgnoreCase(scheme)) {
+            if ("content".equalsIgnoreCase(scheme)) {
                 afd = ctx.getContentResolver().openAssetFileDescriptor(uri, "r");
                 if (afd == null) {
                     throw new FileNotFoundException("Cannot open asset descriptor for media decode.");
