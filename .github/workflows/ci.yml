@@ -1,0 +1,269 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - 'NOTICE'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - 'NOTICE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-checks:
+    name: Clippy & Rust Unit Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: rust-checks
+
+      - name: Clippy (-D warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Workspace unit & security tests
+        run: cargo test --workspace
+
+      - name: Android codec-subset vga-core tests
+        run: cargo test -p vga-core --no-default-features --features android-codecs
+
+  linux-build-qa:
+    name: Linux Build (GLIBC <= 2.28) & QA
+    needs: rust-checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build & QA dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev pkg-config ffmpeg binutils file
+
+      - name: Setup Zig 0.17.1 (GLIBC <= 2.28 linker)
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-release
+
+      - name: Build portable Linux ELF64 binary
+        run: bash scripts/build_linux.sh
+
+      - name: Run vga-qa (Linux ELF64, 16 langs, 7+96s formats, 26 GUI shots)
+        run: cargo run --release -p vga-qa -- --only linux .
+
+      - name: Upload Linux CI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceGenderAnalyzer-linux-x86_64
+          path: VoiceGenderAnalyzer-linux-x86_64
+          retention-days: 7
+
+  windows-build:
+    name: Windows Cross-Build & PE32+ QA
+    needs: rust-checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MinGW-w64 cross-toolchain
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 libfontconfig1-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-release
+
+      - name: Cross-compile standalone Windows PE32+ executable
+        run: bash scripts/build_windows.sh
+
+      - name: Run vga-qa (Windows PE32+ static audit)
+        run: cargo run --release -p vga-qa -- --only windows .
+
+      - name: Upload Windows CI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceGenderAnalyzer-windows-x86_64
+          path: VoiceGenderAnalyzer-windows-x86_64.exe
+          retention-days: 7
+
+  windows-runtime-test:
+    name: Windows Native Runtime & WASAPI Test
+    needs: windows-build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: VoiceGenderAnalyzer-windows-x86_64
+          path: .
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-native-test
+
+      - name: Run native Windows vga-app unit tests (cpal/WASAPI)
+        run: cargo test -p vga-app
+
+      - name: Execute built Windows .exe (--version, --help, --self-test-gui, --json)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path (Get-Location) 'VoiceGenderAnalyzer-windows-x86_64.exe'
+
+          # Piping forces synchronous wait on GUI-subsystem PE binaries while capturing stdout
+          $ver = (& $exe --version 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "--version failed with exit $LASTEXITCODE" }
+          Write-Host $ver
+          if ($ver -notmatch 'N3K0CH1') { throw "Missing N3K0CH1 attribution in --version" }
+
+          $help = (& $exe --help 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "--help failed with exit $LASTEXITCODE" }
+
+          $shots = Join-Path $env:RUNNER_TEMP 'win_shots'
+          $st = (& $exe --self-test-gui --dump-screenshots $shots 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "--self-test-gui failed with exit $LASTEXITCODE`: $st" }
+          Write-Host $st
+          foreach ($f in @('gui_overview_dark.png', 'gui_overview_light.png', 'report_card_dark.png', 'studio_icon_256.png')) {
+            $p = Join-Path $shots $f
+            if (-not (Test-Path $p) -or ((Get-Item $p).Length -lt 4096)) {
+              throw "Missing or empty Windows GUI self-test dump: $p"
+            }
+          }
+
+          # Generate a clean 1.5s 220 Hz synthetic female voice WAV natively in PowerShell and verify --json
+          $wav = Join-Path $env:RUNNER_TEMP 'win_test.wav'
+          $sr = 44100; $n = [int]($sr * 1.5); $dataBytes = $n * 2
+          $fs = [System.IO.File]::Create($wav)
+          $bw = [System.IO.BinaryWriter]::new($fs)
+          try {
+            $bw.Write([System.Text.Encoding]::ASCII.GetBytes('RIFF'))
+            $bw.Write([uint32](36 + $dataBytes))
+            $bw.Write([System.Text.Encoding]::ASCII.GetBytes('WAVEfmt '))
+            $bw.Write([uint32]16); $bw.Write([uint16]1); $bw.Write([uint16]1)
+            $bw.Write([uint32]$sr); $bw.Write([uint32]($sr * 2)); $bw.Write([uint16]2); $bw.Write([uint16]16)
+            $bw.Write([System.Text.Encoding]::ASCII.GetBytes('data'))
+            $bw.Write([uint32]$dataBytes)
+            for ($i = 0; $i -lt $n; $i++) {
+              $t = $i / [double]$sr
+              $v = 14000.0 * (0.55 * [Math]::Sin(2 * [Math]::PI * 220 * $t) + 0.28 * [Math]::Sin(2 * [Math]::PI * 440 * $t) + 0.15 * [Math]::Sin(2 * [Math]::PI * 660 * $t))
+              $bw.Write([int16][Math]::Clamp([int]$v, -32767, 32767))
+            }
+          } finally { $bw.Dispose(); $fs.Dispose() }
+          $jsonStr = (& $exe --json $wav --lang en --identity female | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "--json failed with exit $LASTEXITCODE" }
+          $parsed = $jsonStr | ConvertFrom-Json
+          if ($parsed.f0_median -lt 180 -or $parsed.f0_median -gt 260) {
+            throw "Unexpected Windows f0_median: $($parsed.f0_median)"
+          }
+          Write-Host "Windows runtime test PASS: F0=$($parsed.f0_median) Hz, Female=$($parsed.female_pct)%"
+
+  android-build-qa:
+    name: Android 3-APK Build (16 KB) & QA
+    needs: rust-checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Android packaging dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zip libfontconfig1-dev pkg-config
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Ensure Android API 35 & Build-Tools 35.0.0
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -f "$SDK/platforms/android-35/android.jar" ] || [ ! -x "$SDK/build-tools/35.0.0/aapt2" ]; then
+            yes | "$SDKMGR" --licenses >/dev/null || true
+            "$SDKMGR" "platforms;android-35" "build-tools;35.0.0"
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-release
+
+      - name: Build & sign 3 Android APKs (ephemeral CI keystore)
+        env:
+          VGA_ANDROID_KEYSTORE: ${{ runner.temp }}/ci_ephemeral.keystore
+          VGA_ANDROID_KEY_PASS: ci-ephemeral-signing-key-only
+        run: bash scripts/build_android_apk.sh
+
+      - name: Run vga-qa (Android 3-APK 16 KB + signature + 10 JNI exports)
+        run: cargo run --release -p vga-qa -- --only android .
+
+      - name: Upload Android CI APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceGenderAnalyzer-android-apks
+          path: |
+            VoiceGenderAnalyzer-android-arm64-v8a.apk
+            VoiceGenderAnalyzer-android-x86_64.apk
+            VoiceGenderAnalyzer-android-universal.apk
+          retention-days: 7
+
+  macos-check:
+    name: macOS Compile & CoreAudio Check
+    needs: rust-checks
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-check
+
+      - name: Clippy vga-app & vga-desktop on macOS
+        run: cargo clippy -p vga-app -p vga-desktop --all-targets -- -D warnings
+
+      - name: Run vga-app tests on macOS
+        run: cargo test -p vga-app

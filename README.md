@@ -7,6 +7,7 @@
 **Studio-grade, 100% offline 5-pillar psychoacoustic voice resonance, pitch, vowel clarity & privacy-gated coaching suite — 100% unified pure-Rust + Slint across Linux, Windows & Android.**
 
 [![Release v2.1.0](https://img.shields.io/badge/Release-v2.1.0-7c5cff?style=flat-square)](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v2.1.0)
+[![CI](https://github.com/N3K0CH1/voice-gender-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/N3K0CH1/voice-gender-analyzer/actions/workflows/ci.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 ![100% Offline · Zero Telemetry](https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_Zero_Telemetry-10b981?style=flat-square)
 ![Linux · Windows · Android](https://img.shields.io/badge/Platforms-Linux_%C2%B7_Windows_%C2%B7_Android-3b82f6?style=flat-square)

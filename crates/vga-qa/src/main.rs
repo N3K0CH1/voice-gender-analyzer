@@ -958,14 +958,59 @@ fn verify_one_apk(apk: &Path, expected_abis: &[&str], bt_dir: &Path, jdk_bin: &P
     ))
 }
 
-fn verify_android(root: &Path) -> Result<String, String> {
-    let t0 = Instant::now();
+fn resolve_android_tools() -> (PathBuf, PathBuf) {
     let home = env::var("HOME").unwrap_or_default();
     let tc_root = env::var("VGA_ANDROID_TOOLCHAIN")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(home).join(".local/vga-android-toolchain"));
-    let bt_dir = tc_root.join("sdk/build-tools/35.0.0");
-    let jdk_bin = tc_root.join("jdk-17/bin");
+        .unwrap_or_else(|_| PathBuf::from(&home).join(".local/vga-android-toolchain"));
+
+    let sdk_candidates: Vec<PathBuf> = [
+        Some(tc_root.join("sdk")),
+        env::var("ANDROID_HOME").ok().map(PathBuf::from),
+        env::var("ANDROID_SDK_ROOT").ok().map(PathBuf::from),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+
+    let mut bt_dir = tc_root.join("sdk/build-tools/35.0.0");
+    'outer: for sdk in &sdk_candidates {
+        let exact = sdk.join("build-tools/35.0.0");
+        if exact.join("apksigner").is_file() {
+            bt_dir = exact;
+            break;
+        }
+        let bt_root = sdk.join("build-tools");
+        if let Ok(rd) = fs::read_dir(&bt_root) {
+            let mut dirs: Vec<PathBuf> = rd
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.join("apksigner").is_file())
+                .collect();
+            dirs.sort();
+            if let Some(best) = dirs.pop() {
+                bt_dir = best;
+                break 'outer;
+            }
+        }
+    }
+
+    let mut jdk_bin = tc_root.join("jdk-17/bin");
+    if !jdk_bin.join("java").is_file() {
+        if let Ok(jh) = env::var("JAVA_HOME") {
+            let cand = PathBuf::from(jh).join("bin");
+            if cand.join("java").is_file() {
+                jdk_bin = cand;
+            }
+        }
+    }
+
+    (bt_dir, jdk_bin)
+}
+
+fn verify_android(root: &Path) -> Result<String, String> {
+    let t0 = Instant::now();
+    let (bt_dir, jdk_bin) = resolve_android_tools();
 
     let apks: &[(&str, &[&str])] = &[
         ("VoiceGenderAnalyzer-android-arm64-v8a.apk", &["arm64-v8a"]),
@@ -999,10 +1044,37 @@ fn verify_android(root: &Path) -> Result<String, String> {
 
 fn main() {
     let t_all = Instant::now();
-    let root = env::args()
-        .nth(1)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    let mut root: Option<PathBuf> = None;
+    let mut only: Option<String> = None;
+    let mut it = env::args().skip(1);
+    while let Some(arg) = it.next() {
+        if arg == "--only" {
+            let Some(val) = it.next() else {
+                eprintln!("QA FAILURE: --only requires a value (linux|windows|android)");
+                std::process::exit(1);
+            };
+            only = Some(val);
+        } else if let Some(val) = arg.strip_prefix("--only=") {
+            only = Some(val.to_string());
+        } else if root.is_none() {
+            root = Some(PathBuf::from(arg));
+        } else {
+            eprintln!("QA FAILURE: unexpected argument: {arg}");
+            std::process::exit(1);
+        }
+    }
+    let root = root.unwrap_or_else(|| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+
+    let run_lin = matches!(only.as_deref(), None | Some("linux"));
+    let run_win = matches!(only.as_deref(), None | Some("windows"));
+    let run_and = matches!(only.as_deref(), None | Some("android"));
+    if !run_lin && !run_win && !run_and {
+        eprintln!(
+            "QA FAILURE: unknown --only target {:?} (expected linux, windows, or android)",
+            only.unwrap_or_default()
+        );
+        std::process::exit(1);
+    }
 
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1014,23 +1086,38 @@ fn main() {
         std::process::exit(1);
     }
 
-    let res = std::thread::scope(|s| -> Result<(String, String, String), String> {
-        let h_lin = s.spawn(|| verify_linux(&root, &tmp_dir));
-        let h_win = s.spawn(|| verify_windows(&root));
-        let h_and = s.spawn(|| verify_android(&root));
-        let r_lin = h_lin.join().map_err(|_| "linux QA panic")??;
-        let r_win = h_win.join().map_err(|_| "windows QA panic")??;
-        let r_and = h_and.join().map_err(|_| "android QA panic")??;
-        Ok((r_lin, r_win, r_and))
+    let res = std::thread::scope(|s| -> Result<[Option<String>; 3], String> {
+        let h_lin = run_lin.then(|| s.spawn(|| verify_linux(&root, &tmp_dir)));
+        let h_win = run_win.then(|| s.spawn(|| verify_windows(&root)));
+        let h_and = run_and.then(|| s.spawn(|| verify_android(&root)));
+        let r_lin = match h_lin {
+            Some(h) => Some(h.join().map_err(|_| "linux QA panic")??),
+            None => None,
+        };
+        let r_win = match h_win {
+            Some(h) => Some(h.join().map_err(|_| "windows QA panic")??),
+            None => None,
+        };
+        let r_and = match h_and {
+            Some(h) => Some(h.join().map_err(|_| "android QA panic")??),
+            None => None,
+        };
+        Ok([r_lin, r_win, r_and])
     });
 
     let _ = fs::remove_dir_all(&tmp_dir);
 
     match res {
-        Ok((lin, win, and)) => {
-            println!("=== [Phase 2/4] {lin}");
-            println!("=== [Phase 3/4] {win}");
-            println!("=== [Phase 4/4] {and}");
+        Ok([lin, win, and]) => {
+            if let Some(msg) = lin {
+                println!("=== [Phase 2/4] {msg}");
+            }
+            if let Some(msg) = win {
+                println!("=== [Phase 3/4] {msg}");
+            }
+            if let Some(msg) = and {
+                println!("=== [Phase 4/4] {msg}");
+            }
             println!(
                 "=== ALL BINARY QA PHASES PASSED IN {:.2}s ({VGA_APP_VERSION}) ===",
                 t_all.elapsed().as_secs_f64()

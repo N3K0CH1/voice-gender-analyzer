@@ -4,11 +4,29 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AND_DIR="$ROOT_DIR/android"
 TOOLCHAIN_ROOT="${VGA_ANDROID_TOOLCHAIN:-$HOME/.local/vga-android-toolchain}"
-JDK_DIR="$TOOLCHAIN_ROOT/jdk-17"
-SDK_DIR="$TOOLCHAIN_ROOT/sdk"
 
-if [ ! -x "$JDK_DIR/bin/javac" ] || [ ! -d "$SDK_DIR/build-tools/35.0.0" ]; then
-    echo "Android toolchain not found at $TOOLCHAIN_ROOT. Run bash scripts/setup_android_toolchain.sh first." >&2
+# Auto-detect JDK 17+: prefer local user-space toolchain, fall back to system JAVA_HOME / PATH (e.g. GitHub Actions)
+JDK_DIR=""
+if [ -x "$TOOLCHAIN_ROOT/jdk-17/bin/javac" ]; then
+    JDK_DIR="$TOOLCHAIN_ROOT/jdk-17"
+elif [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ]; then
+    JDK_DIR="$JAVA_HOME"
+elif command -v javac >/dev/null 2>&1; then
+    JDK_DIR="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"
+fi
+
+# Auto-detect Android SDK: prefer local user-space toolchain, fall back to ANDROID_HOME / ANDROID_SDK_ROOT
+SDK_DIR=""
+if [ -d "$TOOLCHAIN_ROOT/sdk/build-tools" ]; then
+    SDK_DIR="$TOOLCHAIN_ROOT/sdk"
+elif [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/build-tools" ]; then
+    SDK_DIR="$ANDROID_HOME"
+elif [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -d "$ANDROID_SDK_ROOT/build-tools" ]; then
+    SDK_DIR="$ANDROID_SDK_ROOT"
+fi
+
+if [ -z "$JDK_DIR" ] || [ -z "$SDK_DIR" ]; then
+    echo "Android toolchain not found at $TOOLCHAIN_ROOT (nor via JAVA_HOME/ANDROID_HOME). Run bash scripts/setup_android_toolchain.sh first." >&2
     exit 1
 fi
 
@@ -17,8 +35,17 @@ export ANDROID_HOME="$SDK_DIR"
 export ANDROID_SDK_ROOT="$SDK_DIR"
 export PATH="$HOME/.cargo/bin:$JAVA_HOME/bin:$PATH"
 
-BT_DIR="$SDK_DIR/build-tools/35.0.0"
+BT_DIR=""
+if [ -x "$SDK_DIR/build-tools/35.0.0/aapt2" ]; then
+    BT_DIR="$SDK_DIR/build-tools/35.0.0"
+else
+    BT_DIR="$(find "$SDK_DIR/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+fi
 ANDROID_JAR="$SDK_DIR/platforms/android-35/android.jar"
+if [ -z "$BT_DIR" ] || [ ! -x "$BT_DIR/aapt2" ] || [ ! -f "$ANDROID_JAR" ]; then
+    echo "Android SDK build-tools (aapt2/d8/zipalign/apksigner) or android-35 platform missing under $SDK_DIR." >&2
+    exit 1
+fi
 AAPT2="$BT_DIR/aapt2"
 D8="$BT_DIR/d8"
 ZIPALIGN="$BT_DIR/zipalign"
@@ -32,6 +59,11 @@ if [ -f "$TOOLCHAIN_ROOT/ndk_path.txt" ]; then
         NDK_DIR="$CAND_NDK"
     fi
 fi
+for CAND_NDK in "${ANDROID_NDK_ROOT:-}" "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_LATEST_HOME:-}"; do
+    if [ -z "$NDK_DIR" ] && [ -n "$CAND_NDK" ] && [ -x "$CAND_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]; then
+        NDK_DIR="$CAND_NDK"
+    fi
+done
 if [ -z "$NDK_DIR" ] && [ -d "$SDK_DIR/ndk" ]; then
     NDK_DIR="$(find "$SDK_DIR/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
 fi
@@ -46,7 +78,7 @@ STRIP_BIN="$LLVM_BIN/llvm-strip"
 echo "=== Using Android Slint Toolchain ==="
 echo "Rust: $(rustc --version)"
 echo "JDK:  $JDK_DIR"
-echo "SDK:  $SDK_DIR (android-35 / build-tools 35.0.0)"
+echo "SDK:  $SDK_DIR (android-35 / build-tools $(basename "$BT_DIR"))"
 echo "NDK:  $NDK_DIR"
 
 # 1. Regenerate icons if missing or requested
