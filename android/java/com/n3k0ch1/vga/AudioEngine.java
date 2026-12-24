@@ -11,6 +11,7 @@ import android.media.MediaRecorder;
 import android.media.audiofx.AcousticEchoCanceler;
 import android.media.audiofx.NoiseSuppressor;
 import android.os.Build;
+import android.os.Looper;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -232,7 +233,8 @@ public final class AudioEngine {
             }
             stopActiveRecordNow();
             if (capT != null && capT != Thread.currentThread()) {
-                try { capT.join(450); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                long waitMs = (Looper.myLooper() == Looper.getMainLooper()) ? 100L : 250L;
+                try { capT.join(waitMs); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
             }
             synchronized (this) {
                 if (thread == capT && (capT == null || !capT.isAlive())) thread = null;
@@ -609,7 +611,8 @@ public final class AudioEngine {
 
         private void joinPlayThread(Thread t) {
             if (t != null && t != Thread.currentThread()) {
-                try { t.join(350); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                long waitMs = (Looper.myLooper() == Looper.getMainLooper()) ? 100L : 200L;
+                try { t.join(waitMs); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
             }
             synchronized (this) {
                 if (thread == t && (t == null || !t.isAlive())) thread = null;

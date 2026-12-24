@@ -48,6 +48,7 @@ final class ExportController {
             return;
         }
         if (act.pendingSave != null) {
+            MainActivity.nativeOnExportResult(false, save.errMsg);
             return;
         }
         final String safeName = sanitizeFilename(save.filename);
@@ -136,7 +137,10 @@ final class ExportController {
                     final Uri uri = VgaShareProvider.uriForFile(safeName);
                     act.runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            if (act.isFinishing() || act.isDestroyed()) return;
+                            if (act.isFinishing() || act.isDestroyed()) {
+                                MainActivity.nativeOnExportResult(false, errMsg);
+                                return;
+                            }
                             try {
                                 Intent share = new Intent(Intent.ACTION_SEND);
                                 share.setType(mime);

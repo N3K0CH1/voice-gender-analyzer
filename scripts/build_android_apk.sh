@@ -57,13 +57,21 @@ if [ -n "${VGA_ANDROID_NDK_ROOT:-}" ] && [ -x "$VGA_ANDROID_NDK_ROOT/toolchains/
     NDK_DIR="$VGA_ANDROID_NDK_ROOT"
 fi
 if [ -z "$NDK_DIR" ] && [ -d "$SDK_DIR/ndk" ]; then
-    # Prefer the highest installed NDK under $SDK_DIR/ndk (e.g. NDK r30 matching prebuilt skia-bindings ABI)
+    # Prefer NDK r30 (matches prebuilt skia-bindings 0.157 libc++ ABI), then fall back to highest installed NDK
     while IFS= read -r CAND_NDK; do
         if [ -x "$CAND_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]; then
             NDK_DIR="$CAND_NDK"
             break
         fi
-    done < <(find "$SDK_DIR/ndk" -mindepth 1 -maxdepth 1 -type d | sort -Vr)
+    done < <(find "$SDK_DIR/ndk" -mindepth 1 -maxdepth 1 -type d -name '30.*' | sort -Vr)
+    if [ -z "$NDK_DIR" ]; then
+        while IFS= read -r CAND_NDK; do
+            if [ -x "$CAND_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]; then
+                NDK_DIR="$CAND_NDK"
+                break
+            fi
+        done < <(find "$SDK_DIR/ndk" -mindepth 1 -maxdepth 1 -type d | sort -Vr)
+    fi
 fi
 if [ -z "$NDK_DIR" ] && [ -f "$TOOLCHAIN_ROOT/ndk_path.txt" ]; then
     CAND_NDK="$(cat "$TOOLCHAIN_ROOT/ndk_path.txt")"

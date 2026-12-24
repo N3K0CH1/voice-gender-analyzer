@@ -1,7 +1,7 @@
-//! Voice Gender & Acoustic Analyzer v2.1.0 — Pure-Rust Parallel QA & Release Binary Verifier
+//! Voice Gender & Acoustic Analyzer v2.1.2 — Pure-Rust Parallel QA & Release Binary Verifier
 //! Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0 (+ Section 7(b)/(c) Attribution Notice)
 //!
-//! Replaces slow sequential Bash/Python QA loops with zero-external-dep native Rust ELF64,
+//! Replaces slow sequential Bash/Python QA loops with native self-contained Rust ELF64,
 //! PE32+, and ZIP parsers plus `std::thread::scope` parallel CLI, multi-format codec,
 //! headless GUI self-test, Windows resource, and 3-APK Android verification.
 
@@ -850,6 +850,12 @@ fn verify_one_apk(apk: &Path, expected_abis: &[&str], bt_dir: &Path, jdk_bin: &P
             ));
         }
         sig_verified = true;
+    } else if env::var("VGA_QA_ALLOW_UNVERIFIED_SIG").as_deref() != Ok("1") {
+        return Err(format!(
+            "apksigner/aapt2 not found under {} — refusing to pass {} without signature/version verification (set VGA_QA_ALLOW_UNVERIFIED_SIG=1 to override)",
+            bt_dir.display(),
+            apk.display()
+        ));
     }
 
     // 2. Native Rust ZIP Central Directory scan -> 16 KB alignment + ELF64 audit of libvga_native.so

@@ -219,7 +219,7 @@ fn make_ogg_page(hdr_type: u8, serial: u32, seq: u32, segs: &[u8], payload: &[u8
 
 #[test]
 fn test_i18n_lang_routing_and_enums() {
-    assert_eq!(VGA_APP_VERSION, "v2.1.1");
+    assert_eq!(VGA_APP_VERSION, "v2.1.2");
     assert_eq!(VGA_NUM_LANGS, 16);
     assert_eq!(lang_idx("en"), 0);
     assert_eq!(lang_idx("de_DE.UTF-8"), 1);
@@ -945,6 +945,227 @@ fn test_decoder_ima_adpcm_wav() {
     let ad = decode_memory_file(&wav, "tone_ima.wav").expect("IMA ADPCM WAV decode failed");
     assert_eq!(ad.orig_sr, sr);
     assert!(ad.total_duration_s > 0.45 && ad.total_duration_s < 0.60);
+    assert!(!ad.x44.is_empty());
+}
+
+#[cfg(feature = "full-codecs")]
+#[test]
+fn test_decoder_ms_adpcm_wav_with_ffmpeg_list_info() {
+    // Construct a valid mono 16 kHz MS-ADPCM (format tag 0x0002) WAV carrying an ffmpeg-style
+    // LIST/INFO/ISFT metadata chunk to verify both MS-ADPCM decoding and bounded LIST validation.
+    const ADAPTATION_TABLE: [i32; 16] = [
+        230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230,
+    ];
+    const COEFFS: [(i16, i16); 7] = [
+        (256, 0),
+        (512, -256),
+        (0, 0),
+        (192, 64),
+        (240, 0),
+        (460, -208),
+        (392, -232),
+    ];
+
+    let sr = 16000u32;
+    let block_align = 256u16;
+    let samples_per_block = (block_align - 7) * 2 + 2; // 500
+    let num_blocks = 16usize; // 8000 samples = 0.50s
+    let mut data_bytes = Vec::with_capacity(num_blocks * block_align as usize);
+    let mut sample_idx = 0usize;
+
+    for _ in 0..num_blocks {
+        let s2 = ((2.0 * PI * 220.0 * sample_idx as f64 / sr as f64).sin() * 12000.0) as i16;
+        sample_idx += 1;
+        let s1 = ((2.0 * PI * 220.0 * sample_idx as f64 / sr as f64).sin() * 12000.0) as i16;
+        sample_idx += 1;
+        let mut delta = 128i32;
+        let mut prev1 = s1 as i32;
+        data_bytes.push(0u8); // bPredictor = 0 -> (256, 0)
+        data_bytes.extend_from_slice(&(delta as i16).to_le_bytes());
+        data_bytes.extend_from_slice(&s1.to_le_bytes());
+        data_bytes.extend_from_slice(&s2.to_le_bytes());
+        for _ in 0..(block_align as usize - 7) {
+            let mut packed = 0u8;
+            for nib_pos in 0..2 {
+                let target =
+                    ((2.0 * PI * 220.0 * sample_idx as f64 / sr as f64).sin() * 12000.0) as i32;
+                sample_idx += 1;
+                let pred = prev1; // predictor 0 -> (256 * prev1 + 0 * prev2) >> 8
+                let err = target - pred;
+                let q = (err / delta.max(1)).clamp(-8, 7);
+                let nib = (q & 0x0F) as u8;
+                let recon = (pred + q * delta).clamp(-32768, 32767);
+                prev1 = recon;
+                delta = ((ADAPTATION_TABLE[nib as usize] * delta) >> 8).max(16);
+                if nib_pos == 0 {
+                    packed = nib << 4;
+                } else {
+                    packed |= nib;
+                }
+            }
+            data_bytes.push(packed);
+        }
+    }
+
+    let mut fmt_body = Vec::with_capacity(50);
+    fmt_body.extend_from_slice(&0x0002u16.to_le_bytes()); // MS-ADPCM
+    fmt_body.extend_from_slice(&1u16.to_le_bytes());      // mono
+    fmt_body.extend_from_slice(&sr.to_le_bytes());
+    fmt_body.extend_from_slice(&((sr * block_align as u32) / samples_per_block as u32).to_le_bytes());
+    fmt_body.extend_from_slice(&block_align.to_le_bytes());
+    fmt_body.extend_from_slice(&4u16.to_le_bytes());      // 4 bits/sample
+    fmt_body.extend_from_slice(&32u16.to_le_bytes());     // cbSize = 32
+    fmt_body.extend_from_slice(&samples_per_block.to_le_bytes());
+    fmt_body.extend_from_slice(&(COEFFS.len() as u16).to_le_bytes());
+    for (c1, c2) in COEFFS {
+        fmt_body.extend_from_slice(&c1.to_le_bytes());
+        fmt_body.extend_from_slice(&c2.to_le_bytes());
+    }
+
+    // Authentic ffmpeg-style LIST/INFO/ISFT chunk (with odd-length subchunk + pad byte)
+    let isft_val = b"Lavf61.1.100\0"; // 13 bytes -> padded to 14
+    let mut list_body = Vec::new();
+    list_body.extend_from_slice(b"INFO");
+    list_body.extend_from_slice(b"ISFT");
+    list_body.extend_from_slice(&(isft_val.len() as u32).to_le_bytes());
+    list_body.extend_from_slice(isft_val);
+    list_body.push(0); // RIFF word-alignment pad
+
+    let total_sz = 4 + (8 + fmt_body.len()) + (8 + list_body.len()) + (8 + data_bytes.len());
+    let mut wav = Vec::with_capacity(8 + total_sz);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(total_sz as u32).to_le_bytes());
+    wav.extend_from_slice(b"WAVE");
+    wav.extend_from_slice(b"fmt ");
+    wav.extend_from_slice(&(fmt_body.len() as u32).to_le_bytes());
+    wav.extend_from_slice(&fmt_body);
+    wav.extend_from_slice(b"LIST");
+    wav.extend_from_slice(&(list_body.len() as u32).to_le_bytes());
+    wav.extend_from_slice(&list_body);
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(data_bytes.len() as u32).to_le_bytes());
+    wav.extend_from_slice(&data_bytes);
+
+    let ad = decode_memory_file(&wav, "tone_ms_adpcm_list.wav")
+        .expect("MS-ADPCM WAV with ffmpeg LIST/INFO chunk should decode cleanly");
+    assert_eq!(ad.orig_sr, sr);
+    assert!(ad.total_duration_s > 0.45 && ad.total_duration_s < 0.60);
+    assert!(!ad.x44.is_empty());
+
+    // Oversized INFO subchunk declaration inside a bounded LIST must still be rejected
+    let mut bad_list = wav.clone();
+    let list_off = 12 + 8 + fmt_body.len();
+    let isft_len_off = list_off + 8 + 4 + 4;
+    bad_list[isft_len_off..isft_len_off + 4].copy_from_slice(&0x7FFF_FFFFu32.to_le_bytes());
+    assert!(decode_memory_file(&bad_list, "bad_list_oom.wav").is_err());
+}
+
+#[test]
+fn test_decoder_valid_ogg_flac_stream() {
+    // Build a minimal, bit-exact 8 kHz 0.512s mono OGG-FLAC stream in pure Rust so positive
+    // OGG container validation + Symphonia OggReader + FlacDecoder paths are always unit-tested.
+    fn make_ogg_page(flags: u8, granule: u64, serial: u32, seq: u32, payload: &[u8]) -> Vec<u8> {
+        let mut segs = Vec::new();
+        let mut rem = payload.len();
+        while rem >= 255 {
+            segs.push(255u8);
+            rem -= 255;
+        }
+        segs.push(rem as u8);
+        let mut p = Vec::with_capacity(27 + segs.len() + payload.len());
+        p.extend_from_slice(b"OggS");
+        p.push(0); // version
+        p.push(flags);
+        p.extend_from_slice(&granule.to_le_bytes());
+        p.extend_from_slice(&serial.to_le_bytes());
+        p.extend_from_slice(&seq.to_le_bytes());
+        p.extend_from_slice(&0u32.to_le_bytes()); // CRC placeholder
+        p.push(segs.len() as u8);
+        p.extend_from_slice(&segs);
+        p.extend_from_slice(payload);
+        let mut crc = 0u32;
+        for &b in &p {
+            crc ^= (b as u32) << 24;
+            for _ in 0..8 {
+                crc = if (crc & 0x8000_0000) != 0 {
+                    (crc << 1) ^ 0x04C1_1DB7
+                } else {
+                    crc << 1
+                };
+            }
+        }
+        p[22..26].copy_from_slice(&crc.to_le_bytes());
+        p
+    }
+    fn flac_crc8(data: &[u8]) -> u8 {
+        let mut c = 0u8;
+        for &b in data {
+            c ^= b;
+            for _ in 0..8 {
+                c = if (c & 0x80) != 0 { (c << 1) ^ 0x07 } else { c << 1 };
+            }
+        }
+        c
+    }
+    fn flac_crc16(data: &[u8]) -> u16 {
+        let mut c = 0u16;
+        for &b in data {
+            c ^= (b as u16) << 8;
+            for _ in 0..8 {
+                c = if (c & 0x8000) != 0 { (c << 1) ^ 0x8005 } else { c << 1 };
+            }
+        }
+        c
+    }
+
+    let sr = 8000u32;
+    let n_samples = 4096usize; // 0.512s
+
+    // Packet 0: OGG-FLAC mapping v1.0 identification header + STREAMINFO (51 bytes)
+    let mut pkt0 = Vec::with_capacity(51);
+    pkt0.extend_from_slice(b"\x7fFLAC");
+    pkt0.extend_from_slice(&[1, 0]);       // mapping v1.0
+    pkt0.extend_from_slice(&[0, 1]);       // 1 additional metadata header packet
+    pkt0.extend_from_slice(b"fLaC");
+    pkt0.extend_from_slice(&[0x00, 0x00, 0x00, 34]); // STREAMINFO, is_last = 0, len = 34
+    pkt0.extend_from_slice(&(n_samples as u16).to_be_bytes()); // min_blocksize
+    pkt0.extend_from_slice(&(n_samples as u16).to_be_bytes()); // max_blocksize
+    pkt0.extend_from_slice(&[0, 0, 0]);    // min_framesize unknown
+    pkt0.extend_from_slice(&[0, 0, 0]);    // max_framesize unknown
+    let packed = ((sr as u64) << 44) | (15u64 << 36) | (n_samples as u64); // 1ch, 16-bit
+    pkt0.extend_from_slice(&packed.to_be_bytes());
+    pkt0.extend_from_slice(&[0u8; 16]);    // MD5 unset
+
+    // Packet 1: Minimal VORBIS_COMMENT metadata block with is_last = 1 (16 bytes)
+    let mut pkt1 = Vec::with_capacity(16);
+    pkt1.extend_from_slice(&[0x84, 0x00, 0x00, 12]);
+    pkt1.extend_from_slice(&4u32.to_le_bytes());
+    pkt1.extend_from_slice(b"vga!");
+    pkt1.extend_from_slice(&0u32.to_le_bytes());
+
+    // Packet 2: Single FLAC verbatim 16-bit frame (4096 samples of 220 Hz sine at 8 kHz)
+    let mut frame = Vec::with_capacity(8 + n_samples * 2);
+    let hdr = [0xFFu8, 0xF8, 0xC4, 0x08, 0x00]; // sync, 4096 blk, 8 kHz, mono 16-bit, frame 0
+    frame.extend_from_slice(&hdr);
+    frame.push(flac_crc8(&hdr));
+    frame.push(0x02); // subframe type = VERBATIM, no wasted bits
+    for i in 0..n_samples {
+        let s = ((2.0 * PI * 220.0 * i as f64 / sr as f64).sin() * 14000.0) as i16;
+        frame.extend_from_slice(&s.to_be_bytes());
+    }
+    let crc16 = flac_crc16(&frame);
+    frame.extend_from_slice(&crc16.to_be_bytes());
+
+    let serial = 0x5647_4101u32;
+    let mut ogg = Vec::new();
+    ogg.extend_from_slice(&make_ogg_page(0x02, 0, serial, 0, &pkt0));
+    ogg.extend_from_slice(&make_ogg_page(0x00, 0, serial, 1, &pkt1));
+    ogg.extend_from_slice(&make_ogg_page(0x04, n_samples as u64, serial, 2, &frame));
+
+    let ad = decode_memory_file(&ogg, "tone_valid.ogg")
+        .expect("Valid OGG-FLAC stream should decode cleanly");
+    assert_eq!(ad.orig_sr, sr);
+    assert!(ad.total_duration_s > 0.48 && ad.total_duration_s < 0.56);
     assert!(!ad.x44.is_empty());
 }
 

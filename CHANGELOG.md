@@ -4,6 +4,24 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux**, **
 
 ---
 
+## [v2.1.2](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v2.1.2) — 2026-12-24
+
+### External Audit Follow-Up: Decoder Compatibility, Bounded Audio Teardown & CI/QA Hardening
+- **Pure-Rust ADPCM WAV `LIST/INFO` Support & Positive Decoder Tests (`vga-core`)**:
+  - Replaced blanket `LIST` rejection in `validate_adpcm_wav()` (`crates/vga-core/src/decoders.rs`) with bounded RIFF `LIST` / `INFO` subchunk framing validation (preserving the OOM guard against Symphonia `0.5.5`'s unbounded `InfoChunk` allocation while restoring native pure-Rust decoding for `ffmpeg`-generated ADPCM WAVs carrying `LIST/INFO/ISFT`).
+  - Added self-contained pure-Rust positive unit tests in `crates/vga-core/src/tests.rs` covering valid MS-ADPCM (`0x0002`) with `LIST/INFO/ISFT` (+ oversized `LIST` OOM rejection) and valid OGG-FLAC streams.
+- **Bounded Audio Teardown & PulseAudio Enumeration Budget (`vga-app`, `android/`)**:
+  - Bounded Linux `AudioEngine::stop_playback()` thread join to `150 ms` (mirroring `stop_capture()`) and gave PulseAudio `pa_context_get_source/sink_info_list` its own `300 ms` deadline separate from daemon connection (`crates/vga-app/src/audio_linux.rs`).
+  - Capped Android UI-thread teardown joins in `AudioEngine.java` (`LiveRecorder.joinThread` / `AudioPlayer.joinPlayThread`) to `100 ms` on the main looper and tightened `MainActivity.copyToClipboard()` latch timeout from `1500 ms` to `300 ms`.
+  - Emitted explicit `nativeOnExportResult(false, ...)` feedback when a concurrent export is attempted while a SAF picker is already open or when an activity finishes before sharing (`android/java/com/n3k0ch1/vga/ExportController.java`), and tightened `on_on_set_gate` clamping (`g.clamp(0, 2) as usize`) in both `vga-desktop` and `vga-android`.
+- **Self-Healing QA, Strict APK Signature Verification, Build Scripts & CI/Release Hardening**:
+  - Updated `tests/run_qa_all.sh` to verify version parity of existing Linux, Windows, and Android artifacts and rebuild stale binaries automatically.
+  - Made `crates/vga-qa` fail by default if `apksigner`/`aapt2` are absent (unless `VGA_QA_ALLOW_UNVERIFIED_SIG=1` is explicitly set).
+  - Hardened `scripts/build_linux.sh` (`readelf -d | grep || true`), `scripts/build_windows.sh` (explicit `objdump` availability + non-empty `KERNEL32.dll` import check), and `scripts/build_android_apk.sh` (prefer NDK `30.*` matching prebuilt `skia-bindings 0.157` before falling back to highest installed NDK).
+  - Added `concurrency` (`cancel-in-progress: false`), stricter semver tag glob (`v[0-9]+.[0-9]+.[0-9]+*`), and job `timeout-minutes` across `.github/workflows/{ci,release,security}.yml`, added `rust-toolchain.toml` (`1.100.1`), updated workspace MSRV in `Cargo.toml` to `1.95` (matching `slint 1.19.1`), added Windows skip hints in `Makefile`, and documented `libfontconfig1-dev` / `pkg-config` prerequisites in `README.md`.
+
+---
+
 ## [v2.1.1](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v2.1.1) — 2026-12-24
 
 ### Critical Android Boot & JNI Fixes (Galaxy S25 Ultra / Android 15+ Verified)

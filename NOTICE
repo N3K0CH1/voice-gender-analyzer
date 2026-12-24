@@ -45,10 +45,10 @@ following mandatory attribution and origin-marking requirements:
    distinct from the official releases by N3K0CH1.
 
 ================================================================================
-THIRD-PARTY OPEN-SOURCE COMPONENTS (v2.1.1 UNIFIED RUST + SLINT STACK)
+THIRD-PARTY OPEN-SOURCE COMPONENTS (v2.1.2 UNIFIED RUST + SLINT STACK)
 ================================================================================
 
-Voice Gender & Acoustic Analyzer v2.1.1 incorporates the following open-source
+Voice Gender & Acoustic Analyzer v2.1.2 incorporates the following open-source
 Rust libraries under licenses compatible with GNU GPL v3.0:
 
 - Slint UI Toolkit (slint / slint-build / android-activity / Skia OpenGL)

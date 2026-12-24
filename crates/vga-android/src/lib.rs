@@ -1998,7 +1998,7 @@ mod android_app {
             ui.on_on_set_gate(move |g| {
                 let Some(ui) = ui_weak.upgrade() else { return };
                 let mut st = st_rc.borrow_mut();
-                let gi = (g as usize).min(2);
+                let gi = g.clamp(0, 2) as usize;
                 if st.prefs.gate_idx != gi {
                     st.prefs.gate_idx = gi;
                     st.save_prefs();

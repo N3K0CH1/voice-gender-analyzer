@@ -6,7 +6,7 @@
 
 **Studio-grade, 100% offline 5-pillar psychoacoustic voice resonance, pitch, vowel clarity & privacy-gated coaching suite — 100% unified pure-Rust + Slint across Linux, Windows & Android.**
 
-[![Release v2.1.1](https://img.shields.io/badge/Release-v2.1.1-7c5cff?style=flat-square)](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v2.1.1)
+[![Release v2.1.2](https://img.shields.io/badge/Release-v2.1.2-7c5cff?style=flat-square)](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v2.1.2)
 [![CI](https://github.com/N3K0CH1/voice-gender-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/N3K0CH1/voice-gender-analyzer/actions/workflows/ci.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 ![100% Offline · Zero Telemetry](https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_Zero_Telemetry-10b981?style=flat-square)
@@ -23,7 +23,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-desktop-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero-desktop-light.png">
-  <img alt="Voice Gender & Acoustic Analyzer Studio v2.1.1" src="docs/screenshots/hero-desktop-dark.png" width="100%">
+  <img alt="Voice Gender & Acoustic Analyzer Studio v2.1.2" src="docs/screenshots/hero-desktop-dark.png" width="100%">
 </picture>
 
 > [!TIP]
@@ -33,29 +33,29 @@
 
 ## Direct Binary Downloads
 
-All three platforms are built from the **Unified Multi-Platform Rust + Slint Monorepo (`v2.1.1`)** on `main`, sharing one memory-safe pure-Rust [`crates/vga-core/`](crates/vga-core/) 5-pillar psychoacoustic engine, one [`crates/vga-charts/`](crates/vga-charts/) HiDPI chart & report-card renderer, and one mobile-adaptive Slint UI:
+All three platforms are built from the **Unified Multi-Platform Rust + Slint Monorepo (`v2.1.2`)** on `main`, sharing one memory-safe pure-Rust [`crates/vga-core/`](crates/vga-core/) 5-pillar psychoacoustic engine, one [`crates/vga-charts/`](crates/vga-charts/) HiDPI chart & report-card renderer, and one mobile-adaptive Slint UI:
 
-| Platform | Platform Source | Direct `v2.1.1` Binary Download | Size | Runtime & System Requirements |
+| Platform | Platform Source | Direct `v2.1.2` Binary Download | Size | Runtime & System Requirements |
 | :--- | :--- | :--- | :--- | :--- |
-| **Linux (`x86_64`)** | [`crates/vga-desktop/`](crates/vga-desktop/) + [`vga-app`](crates/vga-app/) + [`vga-charts`](crates/vga-charts/) + [`vga-core`](crates/vga-core/) | [**`VoiceGenderAnalyzer-linux-x86_64`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v2.1.1/VoiceGenderAnalyzer-linux-x86_64) | `21.1 MB` | Portable `GLIBC <= 2.28` (`x86_64`); X11 or Wayland (`--wayland`); FemtoVG GPU + Software fallback; runtime-`dlopen` PulseAudio/PipeWire-first + ALSA fallback (`0` `libasound.so.2` `DT_NEEDED`, `0` RPATH) |
-| **Windows (`x86_64`)** | [`crates/vga-desktop/`](crates/vga-desktop/) + [`vga-app`](crates/vga-app/) + [`vga-charts`](crates/vga-charts/) + [`vga-core`](crates/vga-core/) | [**`VoiceGenderAnalyzer-windows-x86_64.exe`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v2.1.1/VoiceGenderAnalyzer-windows-x86_64.exe) | `17.0 MB` | Windows 10 / 11 (`x64`); standalone `PerMonitorV2` HiDPI PE32+ executable with DWM dark titlebar & 4-size transparent RGBA icon (`0` MinGW DLLs) |
-| **Android (`arm64-v8a`, Recommended)** | [`crates/vga-android/`](crates/vga-android/) + [`android/`](android/) + shared Slint UI & [`vga-core`](crates/vga-core/) | [**`VoiceGenderAnalyzer-android-arm64-v8a.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v2.1.1/VoiceGenderAnalyzer-android-arm64-v8a.apk) | `19.6 MB` | Android 7.0 – 15+ (`API 24–35`); 64-bit ARM phones & tablets; Skia OpenGL + Slint; `16 KB` page-aligned; GrapheneOS-ready (`0` internet permissions) |
-| **Android (`x86_64`)** | [`crates/vga-android/`](crates/vga-android/) + [`android/`](android/) + shared Slint UI & [`vga-core`](crates/vga-core/) | [**`VoiceGenderAnalyzer-android-x86_64.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v2.1.1/VoiceGenderAnalyzer-android-x86_64.apk) | `22.4 MB` | Android `x86_64` Chromebooks & emulators (`API 24–35`); `16 KB` page-aligned (`0` internet permissions) |
-| **Android (`Universal`)** | [`crates/vga-android/`](crates/vga-android/) + [`android/`](android/) + shared Slint UI & [`vga-core`](crates/vga-core/) | [**`VoiceGenderAnalyzer-android-universal.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v2.1.1/VoiceGenderAnalyzer-android-universal.apk) | `41.6 MB` | Combined `arm64-v8a` + `x86_64` APK (`API 24–35`); `16 KB` page-aligned (`0` internet permissions) |
+| **Linux (`x86_64`)** | [`crates/vga-desktop/`](crates/vga-desktop/) + [`vga-app`](crates/vga-app/) + [`vga-charts`](crates/vga-charts/) + [`vga-core`](crates/vga-core/) | [**`VoiceGenderAnalyzer-linux-x86_64`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v2.1.2/VoiceGenderAnalyzer-linux-x86_64) | `21.1 MB` | Portable `GLIBC <= 2.28` (`x86_64`); X11 or Wayland (`--wayland`); FemtoVG GPU + Software fallback; runtime-`dlopen` PulseAudio/PipeWire-first + ALSA fallback (`0` `libasound.so.2` `DT_NEEDED`, `0` RPATH) |
+| **Windows (`x86_64`)** | [`crates/vga-desktop/`](crates/vga-desktop/) + [`vga-app`](crates/vga-app/) + [`vga-charts`](crates/vga-charts/) + [`vga-core`](crates/vga-core/) | [**`VoiceGenderAnalyzer-windows-x86_64.exe`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v2.1.2/VoiceGenderAnalyzer-windows-x86_64.exe) | `17.0 MB` | Windows 10 / 11 (`x64`); standalone `PerMonitorV2` HiDPI PE32+ executable with DWM dark titlebar & 4-size transparent RGBA icon (`0` MinGW DLLs) |
+| **Android (`arm64-v8a`, Recommended)** | [`crates/vga-android/`](crates/vga-android/) + [`android/`](android/) + shared Slint UI & [`vga-core`](crates/vga-core/) | [**`VoiceGenderAnalyzer-android-arm64-v8a.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v2.1.2/VoiceGenderAnalyzer-android-arm64-v8a.apk) | `19.6 MB` | Android 7.0 – 15+ (`API 24–35`); 64-bit ARM phones & tablets; Skia OpenGL + Slint; `16 KB` page-aligned; GrapheneOS-ready (`0` internet permissions) |
+| **Android (`x86_64`)** | [`crates/vga-android/`](crates/vga-android/) + [`android/`](android/) + shared Slint UI & [`vga-core`](crates/vga-core/) | [**`VoiceGenderAnalyzer-android-x86_64.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v2.1.2/VoiceGenderAnalyzer-android-x86_64.apk) | `22.4 MB` | Android `x86_64` Chromebooks & emulators (`API 24–35`); `16 KB` page-aligned (`0` internet permissions) |
+| **Android (`Universal`)** | [`crates/vga-android/`](crates/vga-android/) + [`android/`](android/) + shared Slint UI & [`vga-core`](crates/vga-core/) | [**`VoiceGenderAnalyzer-android-universal.apk`**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v2.1.2/VoiceGenderAnalyzer-android-universal.apk) | `41.6 MB` | Combined `arm64-v8a` + `x86_64` APK (`API 24–35`); `16 KB` page-aligned (`0` internet permissions) |
 
 **Quick Start — Linux (`x86_64`) & Android (`adb`):**
 
 ```bash
 # Linux (x86_64) — portable single-file Rust + Slint binary (GLIBC <= 2.28)
-curl -fLO https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v2.1.1/VoiceGenderAnalyzer-linux-x86_64
+curl -fLO https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v2.1.2/VoiceGenderAnalyzer-linux-x86_64
 chmod +x VoiceGenderAnalyzer-linux-x86_64 && ./VoiceGenderAnalyzer-linux-x86_64
 
 # Android (arm64-v8a — recommended for modern phones; or use universal APK)
-curl -fLO https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v2.1.1/VoiceGenderAnalyzer-android-arm64-v8a.apk
+curl -fLO https://github.com/N3K0CH1/voice-gender-analyzer/releases/download/v2.1.2/VoiceGenderAnalyzer-android-arm64-v8a.apk
 adb install -r VoiceGenderAnalyzer-android-arm64-v8a.apk
 ```
 
-Full SHA-256 checksums (`SHA256SUMS.txt`) and release notes are published on the [**GitHub Release `v2.1.1` Page**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v2.1.1) and in [`CHANGELOG.md`](CHANGELOG.md).
+Full SHA-256 checksums (`SHA256SUMS.txt`) and release notes are published on the [**GitHub Release `v2.1.2` Page**](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v2.1.2) and in [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
@@ -214,7 +214,10 @@ Run batch acoustic analysis in scripts, CI pipelines, or terminal workflows with
 
 ## Build from Source
 
-The unified `main` Cargo workspace builds **Linux (`x86_64`, `GLIBC <= 2.28`)**, **Windows (`x86_64` PE32+ via `x86_64-pc-windows-gnu` or native MSVC)**, and **3 signed 16 KB-aligned Android Slint APKs (`arm64-v8a`, `x86_64`, `universal`)** from a single codebase using Rust (`cargo`), `zig cc` (for `GLIBC <= 2.28` Linux portability), and a self-contained user-space JDK 17 + Android SDK 35 + NDK toolchain (`make toolchain`).
+The unified `main` Cargo workspace builds **Linux (`x86_64`, `GLIBC <= 2.28`)**, **Windows (`x86_64` PE32+ via `x86_64-pc-windows-gnu` or native MSVC)**, and **3 signed 16 KB-aligned Android Slint APKs (`arm64-v8a`, `x86_64`, `universal`)** from a single codebase using Rust (`rust-toolchain.toml` pins `1.100.1`; workspace MSRV `1.95`), `zig cc` (for `GLIBC <= 2.28` Linux portability), and a self-contained user-space JDK 17 + Android SDK 35 + NDK r30 toolchain (`make toolchain`).
+
+> [!NOTE]
+> **Linux build/test prerequisites:** Building or testing `vga-charts` / `vga-desktop` (including `cargo test --workspace`) on Linux requires Fontconfig development headers and `pkg-config` (`sudo apt-get install libfontconfig1-dev pkg-config` on Debian/Ubuntu, or `fontconfig-devel pkgconf` on Fedora). Core DSP and audio tests (`cargo test -p vga-core -p vga-app`) require no system C headers.
 
 ### Unified Cargo Workspace & Android Monorepo Layout (`main`)
 
@@ -238,7 +241,7 @@ The unified `main` Cargo workspace builds **Linux (`x86_64`, `GLIBC <= 2.28`)**,
 ├── scripts/                      # Build scripts (Linux GLIBC 2.28 ELF, Windows PE32+, Android 3-APK & toolchain)
 ├── tests/                        # Unified 4-phase automated QA runner (`run_qa_all.sh`)
 ├── docs/screenshots/             # Adaptive Dark/Light desktop & Android Slint studio screenshots & RGBA app icon
-├── CHANGELOG.md                  # Release history (v1.2.0 – v2.1.1)
+├── CHANGELOG.md                  # Release history (v1.2.0 – v2.1.2)
 ├── Makefile                      # `make`, `make all`, `make linux`, `make windows`, `make android`, `make test`, `make test-core`
 └── README.md
 ```
@@ -260,7 +263,7 @@ make clean              # Cleans intermediate build artifacts
 ```
 
 - **Linux (`scripts/build_linux.sh`)**: Builds `vga-desktop` in release mode (`panic = "unwind"`, thin LTO, stripped symbols) via `zig cc` (`x86_64-unknown-linux-gnu.2.28`) with FemtoVG + Software renderers, X11 + Wayland support, runtime-`dlopen` PulseAudio/PipeWire-first + ALSA fallback (`0` `libasound.so.2` `DT_NEEDED`, `0` `RPATH`), and non-blocking native file dialogs.
-- **Windows (`scripts/build_windows.sh`)**: Cross-compiles `vga-desktop` for `x86_64-pc-windows-gnu` with statically linked libgcc/libstdc++/winpthread (`0` MinGW DLLs), `PerMonitorV2` DPI manifest, 4-size transparent RGBA PNG-in-ICO icon, Windows 10/11 DWM dark titlebar, and `VS_VERSION_INFO` (`2.1.1.0`), and also supports native `x86_64-pc-windows-msvc` builds (`rc.exe`).
+- **Windows (`scripts/build_windows.sh`)**: Cross-compiles `vga-desktop` for `x86_64-pc-windows-gnu` with statically linked libgcc/libstdc++/winpthread (`0` MinGW DLLs), `PerMonitorV2` DPI manifest, 4-size transparent RGBA PNG-in-ICO icon, Windows 10/11 DWM dark titlebar, and `VS_VERSION_INFO` (`2.1.2.0`), and also supports native `x86_64-pc-windows-msvc` builds (`rc.exe`).
 - **Android (`scripts/build_android_apk.sh`)**: Cross-compiles `vga-android` (`libvga_native.so`) across `aarch64-linux-android` and `x86_64-linux-android` with `16 KB` ELF page alignment (`-Wl,-z,max-page-size=16384`, `zipalign -P 16`), links resources with `aapt2`, dexes the thin Java shim with `d8` (`53 KB` `classes.dex`), and signs all 3 APKs (`arm64-v8a`, `x86_64`, `universal`) via `apksigner` v2/v3 using `VGA_ANDROID_KEY_PASS` or `VGA_ANDROID_KEY_PASS_FILE` (defaulting to `$HOME/.config/vga-release-signing.pass`; auto-generating a local `0600` PKCS12 keystore when `android/vga_release.keystore` is absent).
 
 ---

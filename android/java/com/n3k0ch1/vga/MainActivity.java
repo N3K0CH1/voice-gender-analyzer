@@ -407,7 +407,7 @@ public class MainActivity extends NativeActivity {
             }
         });
         try {
-            latch.await(1500L, TimeUnit.MILLISECONDS);
+            latch.await(300L, TimeUnit.MILLISECONDS);
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
         }

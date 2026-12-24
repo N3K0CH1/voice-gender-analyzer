@@ -578,8 +578,46 @@ fn validate_adpcm_wav(buf: &[u8]) -> Option<usize> {
             return None;
         }
         if cid == b"LIST" {
-            // Reject RIFF LIST/INFO chunks (Symphonia InfoChunk allocates declared subchunk size directly)
-            return None;
+            // Validate RIFF LIST framing strictly (including ffmpeg's LIST/INFO/ISFT tags) while
+            // blocking Symphonia 0.5.5 InfoChunk's unbounded `vec![0u8; len as usize]` OOM vector.
+            if !(4..=1024 * 1024).contains(&csz) {
+                return None;
+            }
+            let list_end = pos + csz;
+            let is_info = &buf[pos..pos + 4] == b"INFO";
+            let mut lp = pos + 4;
+            let mut sub_chunks = 0usize;
+            let mut info_bytes = 0usize;
+            while lp + 8 <= list_end {
+                sub_chunks += 1;
+                if sub_chunks > 64 {
+                    return None;
+                }
+                let sub_len = rd_u32le(&buf[lp + 4..lp + 8]) as usize;
+                lp += 8;
+                if sub_len > list_end.saturating_sub(lp) {
+                    return None;
+                }
+                if is_info {
+                    if sub_len > 64 * 1024 {
+                        return None;
+                    }
+                    info_bytes = info_bytes.saturating_add(sub_len);
+                    if info_bytes > 256 * 1024 {
+                        return None;
+                    }
+                }
+                let sub_adv = sub_len.saturating_add(sub_len & 1);
+                if sub_adv > list_end.saturating_sub(lp) {
+                    lp = list_end;
+                    break;
+                }
+                lp += sub_adv;
+            }
+            // Reject truncated trailing subchunk header inside LIST
+            if list_end.saturating_sub(lp) > 1 {
+                return None;
+            }
         } else if cid == b"fmt " {
             if csz < 20 {
                 return None;

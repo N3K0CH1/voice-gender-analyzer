@@ -41,7 +41,7 @@ echo "=== Linux ELF Portability & GLIBC <= 2.28 Audit ==="
 if command -v file >/dev/null 2>&1; then
     file "${OUT}"
 fi
-LC_ALL=C readelf -d "${OUT}" | grep -E 'NEEDED|RPATH|RUNPATH'
+LC_ALL=C readelf -d "${OUT}" | grep -E 'NEEDED|RPATH|RUNPATH' || true
 
 if LC_ALL=C readelf -d "${OUT}" | grep -E 'RPATH|RUNPATH' >/dev/null 2>&1; then
     echo "ERROR: Unexpected RPATH/RUNPATH embedded in Linux release binary!" >&2

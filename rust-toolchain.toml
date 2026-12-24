@@ -1,0 +1,5 @@
+# Verified toolchain pinned across local dev, CI, and official releases
+# (avoids Rust 1.101.0 x86_64-pc-windows-gnu native-TLS startup crash under Ubuntu 24.04 mingw-w64)
+[toolchain]
+channel = "1.100.1"
+components = ["clippy"]

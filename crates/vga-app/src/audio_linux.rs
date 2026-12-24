@@ -381,6 +381,7 @@ fn enumerate_pulse_devices(sys_default_label: &str) -> Option<AudioDeviceList> {
 
             if ready {
                 connected = true;
+                let list_deadline = Instant::now() + Duration::from_millis(300);
                 let op_src = (pa.context_get_source_info_list)(
                     ctx,
                     pa_source_cb,
@@ -397,7 +398,7 @@ fn enumerate_pulse_devices(sys_default_label: &str) -> Option<AudioDeviceList> {
                 if op_snk.is_null() {
                     (*snk_ptr).done = true;
                 }
-                while (!(*src_ptr).done || !(*snk_ptr).done) && Instant::now() < deadline {
+                while (!(*src_ptr).done || !(*snk_ptr).done) && Instant::now() < list_deadline {
                     let st = (pa.context_get_state)(ctx);
                     if st == PA_CONTEXT_FAILED || st == PA_CONTEXT_TERMINATED {
                         break;
@@ -900,7 +901,13 @@ impl AudioEngine {
             pb.stop();
         }
         if let Some(jh) = self.play_thread.take() {
-            let _ = jh.join();
+            let deadline = Instant::now() + Duration::from_millis(150);
+            while !jh.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if jh.is_finished() {
+                let _ = jh.join();
+            }
         }
         self.playback = None;
     }
