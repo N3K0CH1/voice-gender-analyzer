@@ -43,7 +43,8 @@ jobs:
       - name: Install Linux system libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev pkg-config
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pin verified 1.100.1 for reproducible builds (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: clippy
 
@@ -75,7 +76,8 @@ jobs:
         with:
           version: 0.17.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pin verified 1.100.1 for reproducible builds (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: x86_64-unknown-linux-gnu
 
@@ -106,7 +108,8 @@ jobs:
       - name: Install MinGW-w64 cross-toolchain
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 libfontconfig1-dev pkg-config
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pin verified 1.100.1 for reproducible builds (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: x86_64-pc-windows-gnu
 
@@ -139,7 +142,8 @@ jobs:
           name: VoiceGenderAnalyzer-windows-x86_64
           path: .
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pin verified 1.100.1 for reproducible builds (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
+      - uses: dtolnay/rust-toolchain@1.100.1
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -230,7 +234,8 @@ jobs:
             "$SDKMGR" "${PKGS[@]}"
           fi
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pin verified 1.100.1 for reproducible builds (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: aarch64-linux-android,x86_64-linux-android
 
@@ -265,7 +270,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pin verified 1.100.1 for reproducible builds (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: clippy
 
