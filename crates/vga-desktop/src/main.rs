@@ -1,4 +1,4 @@
-//! Voice Gender & Acoustic Analyzer v2.0.0 — Rust + Slint Desktop Studio
+//! Voice Gender & Acoustic Analyzer v2.1.0 — Rust + Slint Desktop Studio
 //! Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0 (+ Section 7(b)/(c) Attribution Notice)
 
 #![cfg_attr(
@@ -6,8 +6,6 @@
     windows_subsystem = "windows"
 )]
 
-mod audio;
-mod cli;
 mod platform;
 mod state;
 mod ui_model;
@@ -16,38 +14,29 @@ use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use slint::{ComponentHandle, Timer, TimerMode};
+use vga_app::cli::{parse_cli_args, print_cli_usage, run_cli_mode, CliArgs};
+use vga_app::prefs::{load_prefs, normalize_scale_pct, save_prefs, step_scale, DesktopPrefs};
+use vga_app::session::SessionTake;
+use vga_app::LIVE_SR;
 use vga_charts::{
     render_live_charts, render_pitch_histogram, render_pitch_timeline, render_radar,
     render_report_card_png, render_studio_icon_rgba, render_vowel_space, render_vtl_ladder,
     render_waveform_scrubber, render_welcome_wave, LiveHistoryPoint,
 };
 use vga_core::{
-    analyze_audio, clamp_f64, encode_png_rgba_mem, prepare_audio_from_pcm, LiveSnapshot,
-    VGA_APP_VERSION, VGA_LANG_CODES,
+    analyze_audio, clamp_f64, encode_png_premul_rgba_mem, encode_png_rgb_mem, encode_png_rgba_mem,
+    lang_idx, prepare_audio_from_pcm, ui_str, LiveSnapshot, U_LISTENING, VGA_APP_VERSION,
+    VGA_LANG_CODES,
 };
 
-use crate::cli::{parse_cli_args, print_cli_usage, run_cli_mode, CliArgs};
-use crate::platform::{load_prefs, save_prefs};
 use crate::state::DesktopState;
 use crate::ui_model::studio_icon_image;
 
 slint::include_modules!();
-
-#[cfg(target_os = "windows")]
-fn attach_parent_console_if_needed(args: &[String]) {
-    if args.len() > 1 {
-        #[link(name = "kernel32")]
-        extern "system" {
-            fn AttachConsole(dw_process_id: u32) -> i32;
-        }
-        unsafe {
-            let _ = AttachConsole(u32::MAX); // ATTACH_PARENT_PROCESS = -1
-        }
-    }
-}
 
 fn run_headless_self_test(args: &CliArgs) -> i32 {
     // 1. Synthesize clean female voice sample & verify core DSP pipeline
@@ -74,7 +63,7 @@ fn run_headless_self_test(args: &CliArgs) -> i32 {
         }
     };
     let res = match analyze_audio(&ad, "studio_sample.wav", "studio_sample.wav", 1.0) {
-        Ok(r) => r,
+        Ok(r) => Arc::new(r),
         Err(e) => {
             eprintln!("Self-test analysis failed: {e}");
             return 1;
@@ -85,10 +74,29 @@ fn run_headless_self_test(args: &CliArgs) -> i32 {
         return 1;
     }
 
-    // 2. Render every chart + studio icon + dark & light 1400x1540 PNG report cards
+    // Also synthesize a second slightly lower take to exercise multi-take delta strip & ghost marker
+    let mut pcm2 = vec![0.0f32; n];
+    for (i, s) in pcm2.iter_mut().enumerate() {
+        let t = i as f64 / sr as f64;
+        let f0 = 196.0 + 10.0 * (2.0 * PI * 0.65 * t).sin();
+        let env = 0.55 + 0.45 * (2.0 * PI * 1.2 * t).sin().abs();
+        let v = env
+            * (0.28 * (2.0 * PI * f0 * t).sin()
+                + 0.16 * (2.0 * PI * 2.0 * f0 * t).sin()
+                + 0.10 * (2.0 * PI * 3.0 * f0 * t).sin());
+        *s = v as f32;
+    }
+    let ad2 = prepare_audio_from_pcm(&pcm2, sr, 1, sr * 16, dur, "wav", "pcm_s16le").unwrap();
+    let prev_res = Arc::new(analyze_audio(&ad2, "take_01.wav", "take_01.wav", 1.0).unwrap());
+
+    // 2. Render every chart + glossy transparent icon + dark & light 1400x1540 PNG report cards
     let icon = render_studio_icon_rgba(256);
+    if icon[3] != 0 || icon[(255 * 256 + 255) * 4 + 3] != 0 {
+        eprintln!("Self-test failed: studio icon corners must be transparent RGBA");
+        return 1;
+    }
     let wave = render_welcome_wave(680, 150, true, 1.2);
-    let scrub = render_waveform_scrubber(&res, 640, 34, true, 1.1, dur, None);
+    let scrub = render_waveform_scrubber(&res, 640, 34, true, 1.1, dur, Some(220.0));
     let (radar, _) = render_radar(&res, "female", "en", true, 340, 290, Some((170.0, 90.0)));
     let (pt, _, _, _) = render_pitch_timeline(&res, "en", true, 1140, 340, 1.1, dur, true, None);
     let ph = render_pitch_histogram(&res, "en", true, 1140, 290, None);
@@ -132,53 +140,69 @@ fn run_headless_self_test(args: &CliArgs) -> i32 {
         return 1;
     };
 
-    // 3. Optionally dump PNG verification frames (including full Slint software-rendered GUI!)
+    // 3. Optionally dump PNG verification frames in parallel
     if let Some(ref dump_dir) = args.dump_dir {
+        use std::sync::atomic::{AtomicBool, Ordering};
         let dir = Path::new(dump_dir);
         if let Err(e) = std::fs::create_dir_all(dir) {
             eprintln!("Failed to create dump dir {}: {e}", dir.display());
             return 1;
         }
-        let _ = std::fs::write(dir.join("report_card_dark.png"), &report_dark);
-        let _ = std::fs::write(dir.join("report_card_light.png"), &report_light);
-        if let Some(p) = encode_png_rgba_mem(&icon, 256, 256) {
-            let _ = std::fs::write(dir.join("studio_icon_256.png"), p);
+        let failed = AtomicBool::new(false);
+        if let Err(e) = std::fs::write(dir.join("report_card_dark.png"), &report_dark) {
+            eprintln!("Failed writing report_card_dark.png: {e}");
+            failed.store(true, Ordering::Relaxed);
         }
-        let unpremul_save = |name: &str, rgba: &[u8], w: u32, h: u32| {
-            let mut straight = vec![0u8; rgba.len()];
-            for (dst, src) in straight
-                .as_chunks_mut::<4>()
-                .0
-                .iter_mut()
-                .zip(rgba.as_chunks::<4>().0.iter())
-            {
-                let a = src[3];
-                if a == 255 {
-                    dst.copy_from_slice(src);
-                } else if a > 0 {
-                    let af = 255.0 / a as f32;
-                    dst[0] = (src[0] as f32 * af).min(255.0) as u8;
-                    dst[1] = (src[1] as f32 * af).min(255.0) as u8;
-                    dst[2] = (src[2] as f32 * af).min(255.0) as u8;
-                    dst[3] = a;
+        if let Err(e) = std::fs::write(dir.join("report_card_light.png"), &report_light) {
+            eprintln!("Failed writing report_card_light.png: {e}");
+            failed.store(true, Ordering::Relaxed);
+        }
+        match encode_png_rgba_mem(&icon, 256, 256) {
+            Some(p) => {
+                if let Err(e) = std::fs::write(dir.join("studio_icon_256.png"), p) {
+                    eprintln!("Failed writing studio_icon_256.png: {e}");
+                    failed.store(true, Ordering::Relaxed);
                 }
             }
-            if let Some(p) = encode_png_rgba_mem(&straight, w, h) {
-                let _ = std::fs::write(dir.join(name), p);
+            None => {
+                eprintln!("Failed encoding studio_icon_256.png");
+                failed.store(true, Ordering::Relaxed);
             }
-        };
-        unpremul_save("chart_welcome.png", &wave.rgba, wave.width, wave.height);
-        unpremul_save("chart_scrubber.png", &scrub.rgba, scrub.width, scrub.height);
-        unpremul_save("chart_radar.png", &radar.rgba, radar.width, radar.height);
-        unpremul_save("chart_pitch_timeline.png", &pt.rgba, pt.width, pt.height);
-        unpremul_save("chart_pitch_hist.png", &ph.rgba, ph.width, ph.height);
-        unpremul_save("chart_vowel_space.png", &vw.rgba, vw.width, vw.height);
-        unpremul_save("chart_vtl_ladder.png", &vtl.rgba, vtl.width, vtl.height);
-        unpremul_save("chart_live_monitor.png", &live.rgba, live.width, live.height);
+        }
+        let charts_to_save: [(&str, &[u8], u32, u32); 8] = [
+            ("chart_welcome.png", &wave.rgba, wave.width, wave.height),
+            ("chart_scrubber.png", &scrub.rgba, scrub.width, scrub.height),
+            ("chart_radar.png", &radar.rgba, radar.width, radar.height),
+            ("chart_pitch_timeline.png", &pt.rgba, pt.width, pt.height),
+            ("chart_pitch_hist.png", &ph.rgba, ph.width, ph.height),
+            ("chart_vowel_space.png", &vw.rgba, vw.width, vw.height),
+            ("chart_vtl_ladder.png", &vtl.rgba, vtl.width, vtl.height),
+            ("chart_live_monitor.png", &live.rgba, live.width, live.height),
+        ];
+        std::thread::scope(|s| {
+            let failed_ref = &failed;
+            for (name, rgba, w, h) in charts_to_save {
+                s.spawn(move || match encode_png_premul_rgba_mem(rgba, w, h) {
+                    Some(p) => {
+                        if let Err(e) = std::fs::write(dir.join(name), p) {
+                            eprintln!("Failed writing {name}: {e}");
+                            failed_ref.store(true, Ordering::Relaxed);
+                        }
+                    }
+                    None => {
+                        eprintln!("Failed encoding {name}");
+                        failed_ref.store(true, Ordering::Relaxed);
+                    }
+                });
+            }
+        });
+        if failed.load(Ordering::Relaxed) {
+            return 1;
+        }
     }
 
-    // 4. Headless Slint software-renderer verification (proves Slint layout & UI tree render cleanly without X11/Wayland!)
-    let sw_ok = verify_slint_software_render(&res, args.dump_dir.as_deref());
+    // 4. Headless Slint software-renderer verification (Desktop + Compact + Mobile 390x844 + Multi-Script)
+    let sw_ok = verify_slint_software_render(&res, &prev_res, &snap, &hist, args.dump_dir.as_deref());
     if !sw_ok {
         eprintln!("Self-test failed: Slint software renderer verification failed");
         return 1;
@@ -194,7 +218,13 @@ fn run_headless_self_test(args: &CliArgs) -> i32 {
     0
 }
 
-fn verify_slint_software_render(res: &vga_core::VgaResult, dump_dir: Option<&str>) -> bool {
+fn verify_slint_software_render(
+    res: &Arc<vga_core::VgaResult>,
+    prev_res: &Arc<vga_core::VgaResult>,
+    snap: &LiveSnapshot,
+    hist: &[LiveHistoryPoint],
+    dump_dir: Option<&str>,
+) -> bool {
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
     use slint::platform::{Platform, WindowAdapter};
     use slint::{PhysicalSize, Rgb8Pixel};
@@ -208,7 +238,7 @@ fn verify_slint_software_render(res: &vga_core::VgaResult, dump_dir: Option<&str
         }
     }
 
-    let sw_win = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
+    let sw_win = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     let _ = slint::platform::set_platform(Box::new(HeadlessPlatform {
         window: sw_win.clone(),
     }));
@@ -217,26 +247,53 @@ fn verify_slint_software_render(res: &vga_core::VgaResult, dump_dir: Option<&str
     };
     sw_win.set_size(PhysicalSize::new(1220, 880));
 
-    let mut prefs = platform::DesktopPrefs {
+    let prefs = DesktopPrefs {
         identity: "female".to_string(),
         identity_confirmed: true,
         expl: "combined".to_string(),
-        ..platform::DesktopPrefs::default()
+        ..DesktopPrefs::default()
     };
-    let mut st = DesktopState::new_headless(prefs.clone());
-    st.result = Some(res.clone());
-    st.proc_ms = 18.4;
+    let mut st = DesktopState::new_headless(prefs);
+    st.take_ring.push_take(SessionTake {
+        res: Arc::clone(prev_res),
+        proc_ms: 16.2,
+        analysis_date: "2026-12-23 13:58:00".to_string(),
+        analysis_stamp: "20261223_135800".to_string(),
+        cached_audio: None,
+        pcm_raw: None,
+        pcm_boost: None,
+        sr: LIVE_SR,
+    });
+    st.take_ring.push_take(SessionTake {
+        res: Arc::clone(res),
+        proc_ms: 14.8,
+        analysis_date: "2026-12-23 14:00:00".to_string(),
+        analysis_stamp: "20261223_140000".to_string(),
+        cached_audio: None,
+        pcm_raw: None,
+        pcm_boost: None,
+        sr: LIVE_SR,
+    });
+    st.set_result_arc(Arc::clone(res));
+    st.proc_ms = 14.8;
     st.analysis_date = "2026-12-23 14:00:00".to_string();
     st.mode = 1;
     st.active_tab = 0;
+    st.live_snap = *snap;
+    st.live_hist.extend(hist.iter().copied());
+    st.display_rms = 0.14;
+    st.display_peak = 0.42;
     ui.set_app_icon(studio_icon_image(64));
 
-    let mut frame_buf = vec![Rgb8Pixel::new(0, 0, 0); 1220 * 880];
-    let mut render_and_maybe_save = |st: &mut DesktopState, name: Option<&str>| -> bool {
+    let mut queued_dumps: Vec<(String, u32, u32, Vec<u8>)> = Vec::new();
+
+    let mut render_frame = |st: &mut DesktopState, w: u32, h: u32, name: Option<&str>| -> bool {
+        sw_win.set_size(PhysicalSize::new(w, h));
         st.sync_to_ui(&ui);
         slint::platform::update_timers_and_animations();
+        let mut frame_buf = vec![Rgb8Pixel::new(0, 0, 0); (w as usize) * (h as usize)];
         sw_win.draw_if_needed(|renderer| {
-            renderer.render(&mut frame_buf, 1220);
+            renderer.render(&mut frame_buf, w as usize);
         });
         let non_black = frame_buf
             .iter()
@@ -245,124 +302,200 @@ fn verify_slint_software_render(res: &vga_core::VgaResult, dump_dir: Option<&str
         if non_black < 10_000 {
             return false;
         }
-        if let (Some(dir), Some(fname)) = (dump_dir, name) {
-            let mut rgb = Vec::with_capacity(1220 * 880 * 3);
-            for p in &frame_buf {
-                rgb.push(p.r);
-                rgb.push(p.g);
-                rgb.push(p.b);
-            }
-            if let Some(png) = vga_core::encode_png_rgb_mem(&rgb, 1220, 880) {
-                let _ = std::fs::write(Path::new(dir).join(fname), png);
+        if dump_dir.is_some() {
+            if let Some(fname) = name {
+                let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
+                for p in &frame_buf {
+                    rgb.push(p.r);
+                    rgb.push(p.g);
+                    rgb.push(p.b);
+                }
+                queued_dumps.push((fname.to_string(), w, h, rgb));
             }
         }
         true
     };
 
-    // Capture Dark Overview, Light Overview, Coaching, Pitch, Resonance, Details, Live Studio, Settings, Help
-    if !render_and_maybe_save(&mut st, Some("gui_overview_dark.png")) {
+    // Desktop Dark Overview (with 2-take delta strip + pinned Verdict + Indigo palette + SVG icons)
+    if !render_frame(&mut st, 1220, 880, Some("gui_overview_dark.png")) {
         return false;
     }
     st.active_tab = 1;
-    if !render_and_maybe_save(&mut st, Some("gui_coaching_dark.png")) {
+    if !render_frame(&mut st, 1220, 880, Some("gui_coaching_dark.png")) {
         return false;
     }
     st.active_tab = 2;
-    if !render_and_maybe_save(&mut st, Some("gui_pitch_dark.png")) {
+    if !render_frame(&mut st, 1220, 880, Some("gui_pitch_dark.png")) {
         return false;
     }
     st.active_tab = 3;
-    if !render_and_maybe_save(&mut st, Some("gui_resonance_dark.png")) {
+    if !render_frame(&mut st, 1220, 880, Some("gui_resonance_dark.png")) {
         return false;
     }
     st.active_tab = 4;
-    if !render_and_maybe_save(&mut st, Some("gui_details_dark.png")) {
+    if !render_frame(&mut st, 1220, 880, Some("gui_details_dark.png")) {
         return false;
     }
     st.mode = 2;
-    if !render_and_maybe_save(&mut st, Some("gui_live_dark.png")) {
+    if !render_frame(&mut st, 1220, 880, Some("gui_live_dark.png")) {
         return false;
     }
     st.mode = 0;
-    if !render_and_maybe_save(&mut st, Some("gui_welcome_dark.png")) {
+    if !render_frame(&mut st, 1220, 880, Some("gui_welcome_dark.png")) {
         return false;
     }
     // Light theme Overview
-    prefs.dark = false;
     st.prefs.dark = false;
     st.mode = 1;
     st.active_tab = 0;
-    if !render_and_maybe_save(&mut st, Some("gui_overview_light.png")) {
+    if !render_frame(&mut st, 1220, 880, Some("gui_overview_light.png")) {
         return false;
     }
-    // Settings & Help modals
+    // Settings, Help & Onboarding modals
     st.prefs.dark = true;
     ui.set_show_settings(true);
-    if !render_and_maybe_save(&mut st, Some("gui_settings_dark.png")) {
+    if !render_frame(&mut st, 1220, 880, Some("gui_settings_dark.png")) {
         return false;
     }
     ui.set_show_settings(false);
     ui.set_show_help(true);
-    if !render_and_maybe_save(&mut st, Some("gui_help_dark.png")) {
+    if !render_frame(&mut st, 1220, 880, Some("gui_help_dark.png")) {
         return false;
     }
     ui.set_show_help(false);
+    ui.set_show_onboarding(true);
+    if !render_frame(&mut st, 1220, 880, Some("gui_onboarding_dark.png")) {
+        return false;
+    }
+    ui.set_show_onboarding(false);
 
-    // Compact viewport + 150% UI scale verification (exercises 2nd-row HeaderBar tabs & compact cards)
-    sw_win.set_size(PhysicalSize::new(900, 700));
+    // Compact 900x700 @ 150% scale
     st.prefs.ui_scale_pct = 150;
     st.mode = 1;
     st.active_tab = 0;
-    st.sync_to_ui(&ui);
-    slint::platform::update_timers_and_animations();
-    let mut compact_buf = vec![Rgb8Pixel::new(0, 0, 0); 900 * 700];
-    sw_win.draw_if_needed(|renderer| {
-        renderer.render(&mut compact_buf, 900);
-    });
-    let compact_non_black = compact_buf
-        .iter()
-        .filter(|p| p.r > 20 || p.g > 20 || p.b > 20)
-        .count();
-    if compact_non_black < 10_000 {
+    if !render_frame(&mut st, 900, 700, Some("gui_overview_compact.png")) {
         return false;
     }
-    if let Some(dir) = dump_dir {
-        let mut rgb = Vec::with_capacity(900 * 700 * 3);
-        for p in &compact_buf {
-            rgb.push(p.r);
-            rgb.push(p.g);
-            rgb.push(p.b);
+    st.prefs.ui_scale_pct = 100;
+
+    // Non-English scripts spot-check (de, ja, ru, zh)
+    for code in ["de", "ja", "ru", "zh"] {
+        st.prefs.lang = code.to_string();
+        if !render_frame(&mut st, 1220, 880, None) {
+            return false;
         }
-        if let Some(png) = vga_core::encode_png_rgb_mem(&rgb, 900, 700) {
-            let _ = std::fs::write(Path::new(dir).join("gui_overview_compact.png"), png);
+    }
+    st.prefs.lang = "en".to_string();
+
+    // Mobile Android Portrait Layout (390x844 with bottom 5-tab bar)
+    ui.set_is_mobile(true);
+    ui.set_safe_top(24.0);
+    ui.set_safe_bottom(16.0);
+    st.mode = 1;
+    st.active_tab = 0;
+    if !render_frame(&mut st, 390, 844, Some("gui_mobile_overview_dark.png")) {
+        return false;
+    }
+    st.active_tab = 2;
+    if !render_frame(&mut st, 390, 844, Some("gui_mobile_pitch_dark.png")) {
+        return false;
+    }
+    st.mode = 2;
+    if !render_frame(&mut st, 390, 844, Some("gui_mobile_live_dark.png")) {
+        return false;
+    }
+    ui.set_is_mobile(false);
+
+    // Encode all queued screenshots in parallel across CPU cores
+    if let Some(dir_str) = dump_dir {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = Path::new(dir_str);
+        let failed = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            let failed_ref = &failed;
+            for (fname, w, h, rgb) in &queued_dumps {
+                s.spawn(move || match encode_png_rgb_mem(rgb, *w, *h) {
+                    Some(png) => {
+                        if let Err(e) = std::fs::write(dir.join(fname), png) {
+                            eprintln!("Failed writing {fname}: {e}");
+                            failed_ref.store(true, Ordering::Relaxed);
+                        }
+                    }
+                    None => {
+                        eprintln!("Failed encoding {fname}");
+                        failed_ref.store(true, Ordering::Relaxed);
+                    }
+                });
+            }
+        });
+        if failed.load(Ordering::Relaxed) {
+            return false;
         }
     }
     true
 }
 
-fn step_scale(cur: i32, dir: i32) -> i32 {
-    const PRESETS: [i32; 5] = [100, 115, 125, 150, 175];
-    if dir == 0 {
-        return 100;
+#[cfg(target_os = "linux")]
+fn select_linux_display_backend(cli_args: &CliArgs) {
+    use slint::winit_030::{
+        winit::{
+            event_loop::EventLoop,
+            platform::{wayland::EventLoopBuilderExtWayland, x11::EventLoopBuilderExtX11},
+        },
+        SlintEvent,
+    };
+
+    let has_x11 = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
+    let has_wl = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
+
+    // Prefer X11/XWayland by default when DISPLAY is available so Drag-and-Drop (DroppedFile/HoveredFile)
+    // and GNOME clipboard work seamlessly; --wayland explicitly tries Wayland with clean X11 fallback!
+    if cli_args.prefer_wl {
+        if has_wl {
+            let mut elb = EventLoop::<SlintEvent>::with_user_event();
+            elb.with_wayland();
+            if slint::BackendSelector::new()
+                .backend_name("winit".into())
+                .with_winit_event_loop_builder(elb)
+                .select()
+                .is_ok()
+            {
+                return;
+            }
+        }
+        eprintln!("Warning: Wayland backend unavailable; falling back to default/X11 backend.");
+    } else if cli_args.prefer_x11 || has_x11 {
+        let mut elb = EventLoop::<SlintEvent>::with_user_event();
+        elb.with_x11();
+        let _ = slint::BackendSelector::new()
+            .backend_name("winit".into())
+            .with_winit_event_loop_builder(elb)
+            .select();
     }
-    let idx = PRESETS.iter().position(|&p| p == cur).unwrap_or(0) as i32;
-    let next = (idx + dir).clamp(0, (PRESETS.len() - 1) as i32) as usize;
-    PRESETS[next]
 }
 
 fn main() {
     let raw_args: Vec<String> = std::env::args().collect();
 
-    #[cfg(target_os = "windows")]
-    attach_parent_console_if_needed(&raw_args);
-
     let cli_args = match parse_cli_args(&raw_args) {
         Ok(a) => a,
         Err(msg) => {
+            #[cfg(target_os = "windows")]
+            platform::attach_parent_console();
             eprintln!("{msg}");
             std::process::exit(1);
         }
     };
+
+    #[cfg(target_os = "windows")]
+    if cli_args.cli_mode
+        || cli_args.json_mode
+        || cli_args.show_help
+        || cli_args.show_version
+        || cli_args.self_test
+    {
+        platform::attach_parent_console();
+    }
 
     if cli_args.show_version {
         println!(
@@ -372,7 +505,12 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         return;
     }
     if cli_args.show_help {
-        print_cli_usage(raw_args.first().map(|s| s.as_str()).unwrap_or("VoiceGenderAnalyzer"));
+        print_cli_usage(
+            raw_args
+                .first()
+                .map(|s| s.as_str())
+                .unwrap_or("VoiceGenderAnalyzer"),
+        );
         return;
     }
 
@@ -402,21 +540,7 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
     }
 
     #[cfg(target_os = "linux")]
-    if cli_args.prefer_wl {
-        use slint::winit_030::{
-            winit::{event_loop::EventLoop, platform::wayland::EventLoopBuilderExtWayland},
-            SlintEvent,
-        };
-        let mut elb = EventLoop::<SlintEvent>::with_user_event();
-        elb.with_wayland();
-        if let Err(e) = slint::BackendSelector::new()
-            .backend_name("winit".into())
-            .with_winit_event_loop_builder(elb)
-            .select()
-        {
-            eprintln!("Warning: could not force Wayland backend ({e}); using default display backend.");
-        }
-    }
+    select_linux_display_backend(&cli_args);
 
     let ui = match AppWindow::new() {
         Ok(w) => w,
@@ -426,63 +550,107 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         }
     };
     ui.set_app_icon(studio_icon_image(64));
+    let titlebar_synced = platform::sync_windows_dark_titlebar(ui.window(), prefs.dark);
 
     let state = Rc::new(RefCell::new(DesktopState::new(prefs)));
     {
         let mut st = state.borrow_mut();
+        st.win_titlebar_synced = titlebar_synced;
         st.sync_to_ui(&ui);
         if !st.prefs.identity_confirmed {
             ui.set_show_onboarding(true);
         }
     }
 
-    // Native drag-and-drop audio/media files onto the window (Linux X11/Wayland, Windows, macOS)
+    // Native Drag-and-Drop audio/media files with visual hover highlight overlay
     {
         use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
         let st_rc = Rc::clone(&state);
         let ui_weak = ui.as_weak();
-        ui.window().on_winit_window_event(move |_win, event| {
-            if let WindowEvent::DroppedFile(path) = event {
+        ui.window().on_winit_window_event(move |_win, event| match event {
+            WindowEvent::HoveredFile(_) => {
                 if let Some(ui) = ui_weak.upgrade() {
+                    let capturing = st_rc
+                        .try_borrow()
+                        .map(|st| st.audio.is_capturing())
+                        .unwrap_or(false);
+                    if !capturing
+                        && !ui.get_is_analyzing()
+                        && !(ui.get_show_onboarding() && !ui.get_identity_confirmed())
+                    {
+                        ui.set_drop_hover(true);
+                    }
+                }
+                EventResult::PreventDefault
+            }
+            WindowEvent::HoveredFileCancelled => {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_drop_hover(false);
+                }
+                EventResult::PreventDefault
+            }
+            WindowEvent::Focused(false) | WindowEvent::MouseInput { .. } => {
+                if let Some(ui) = ui_weak.upgrade() {
+                    if ui.get_drop_hover() {
+                        ui.set_drop_hover(false);
+                    }
+                }
+                EventResult::Propagate
+            }
+            WindowEvent::DroppedFile(path) => {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_drop_hover(false);
                     if ui.get_is_analyzing()
                         || (ui.get_show_onboarding() && !ui.get_identity_confirmed())
                     {
                         return EventResult::PreventDefault;
                     }
-                    let mut st = st_rc.borrow_mut();
-                    if !st.analyzing && path.is_file() {
-                        ui.set_show_onboarding(false);
-                        ui.set_show_onboarding_lang_menu(false);
-                        ui.set_show_export_menu(false);
-                        ui.set_show_lang_menu(false);
-                        ui.set_show_takes_menu(false);
-                        ui.set_show_prompt_menu(false);
-                        ui.set_show_settings(false);
-                        ui.set_show_help(false);
-                        st.spawn_analyze_file(path.clone(), &ui);
+                    if let Ok(mut st) = st_rc.try_borrow_mut() {
+                        if st.audio.is_capturing() {
+                            let li = lang_idx(&st.prefs.lang);
+                            st.set_toast(ui_str(li, U_LISTENING), true, 2600);
+                            return EventResult::PreventDefault;
+                        }
+                        if !st.analyzing && path.is_file() {
+                            ui.set_show_onboarding(false);
+                            ui.set_show_onboarding_lang_menu(false);
+                            ui.set_show_export_menu(false);
+                            ui.set_show_lang_menu(false);
+                            ui.set_show_takes_menu(false);
+                            ui.set_show_prompt_menu(false);
+                            ui.set_show_settings(false);
+                            ui.set_show_help(false);
+                            st.spawn_analyze_file(path.clone(), &ui);
+                        }
                     }
                 }
-                return EventResult::PreventDefault;
+                EventResult::PreventDefault
             }
-            EventResult::Propagate
+            _ => EventResult::Propagate,
         });
     }
 
-    // Open audio file passed directly on command line
     if let Some(ref path_str) = cli_args.input_path {
         let mut st = state.borrow_mut();
         st.spawn_analyze_file(PathBuf::from(path_str), &ui);
     }
 
-    // Wire all UI Callbacks
+    // Wire all UI Callbacks (dropping RefCell borrows around OS dialog calls for macOS re-entrancy safety)
     {
         let st_rc = Rc::clone(&state);
         let ui_weak = ui.as_weak();
         ui.on_on_open_audio(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
             let title = ui.get_s().open_audio.to_string();
-            if let Some(path) = platform::open_audio_file_dialog(&title) {
-                st_rc.borrow_mut().spawn_analyze_file(path, &ui);
+            let allowed = {
+                let Ok(mut st) = st_rc.try_borrow_mut() else { return };
+                st.can_open_audio_dialog(&ui)
+            };
+            if allowed {
+                let rx = platform::spawn_open_audio_dialog(title);
+                if let Ok(mut st) = st_rc.try_borrow_mut() {
+                    st.finish_spawn_open_dialog(rx);
+                }
             }
         });
     }
@@ -511,10 +679,13 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
             if st.result.is_none() || st.analyzing {
                 return;
             }
+            // Prevent data loss: block switching tabs while live microphone capture is active!
+            if st.audio.is_capturing() {
+                let li = lang_idx(&st.prefs.lang);
+                st.set_toast(ui_str(li, U_LISTENING), true, 2600);
+                return;
+            }
             if st.mode == 2 {
-                if st.audio.is_capturing() {
-                    st.audio.stop_capture();
-                }
                 st.clear_live_capture_state();
             }
             st.clear_hovers();
@@ -532,6 +703,7 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
             let mut st = st_rc.borrow_mut();
             st.prefs.dark = dark;
             save_prefs(&st.prefs);
+            st.win_titlebar_synced = platform::sync_windows_dark_titlebar(ui.window(), dark);
             st.sync_to_ui(&ui);
         });
     }
@@ -546,7 +718,8 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
             }
             let mut st = st_rc.borrow_mut();
             st.prefs.lang = VGA_LANG_CODES[i].to_string();
-            st.refresh_devices();
+            // Zero-stall relabel of "System Default" (never re-probes audio hardware on language switch!)
+            st.relabel_sys_default_device();
             st.refresh_active_drill();
             save_prefs(&st.prefs);
             st.sync_to_ui(&ui);
@@ -570,7 +743,7 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         ui.on_on_set_scale(move |sc| {
             let Some(ui) = ui_weak.upgrade() else { return };
             let mut st = st_rc.borrow_mut();
-            st.prefs.ui_scale_pct = cli::normalize_scale_pct(sc);
+            st.prefs.ui_scale_pct = normalize_scale_pct(sc);
             save_prefs(&st.prefs);
             st.sync_to_ui(&ui);
         });
@@ -590,6 +763,14 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
             save_prefs(&st.prefs);
             st.notify_identity_changed(&id_s);
             st.sync_to_ui(&ui);
+        });
+    }
+    {
+        let st_rc = Rc::clone(&state);
+        let ui_weak = ui.as_weak();
+        ui.on_on_cycle_goal(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            st_rc.borrow_mut().cycle_voice_goal(&ui);
         });
     }
     {
@@ -707,7 +888,10 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         let ui_weak = ui.as_weak();
         ui.on_on_reset_defaults(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
-            st_rc.borrow_mut().reset_defaults(&ui);
+            let mut st = st_rc.borrow_mut();
+            st.reset_defaults(&ui);
+            let dark = st.prefs.dark;
+            st.win_titlebar_synced = platform::sync_windows_dark_titlebar(ui.window(), dark);
         });
     }
     {
@@ -731,10 +915,25 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
     {
         let st_rc = Rc::clone(&state);
         let ui_weak = ui.as_weak();
+        ui.on_on_scrubber_hover(move |u, inside| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let mut st = st_rc.borrow_mut();
+            let (sw, _) = st.scrubber_logical_dims(&ui);
+            st.hover.scrubber_x = if inside && (0.0..=1.0).contains(&u) {
+                Some(u * sw as f32)
+            } else {
+                None
+            };
+            st.render_scrubber_to_ui(&ui);
+        });
+    }
+    {
+        let st_rc = Rc::clone(&state);
+        let ui_weak = ui.as_weak();
         ui.on_on_prev_take(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
             let mut st = st_rc.borrow_mut();
-            if let Some(cur) = st.cur_take {
+            if let Some(cur) = st.take_ring.current {
                 if cur > 0 {
                     st.select_take(cur - 1, &ui);
                 }
@@ -747,8 +946,8 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         ui.on_on_next_take(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
             let mut st = st_rc.borrow_mut();
-            if let Some(cur) = st.cur_take {
-                if cur + 1 < st.takes.len() {
+            if let Some(cur) = st.take_ring.current {
+                if cur + 1 < st.take_ring.len() {
                     st.select_take(cur + 1, &ui);
                 }
             }
@@ -767,15 +966,26 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         let ui_weak = ui.as_weak();
         ui.on_on_export_wav(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
-            let pending = st_rc.borrow_mut().prepare_export_wav(&ui);
-            if let Some(exp) = pending {
-                if let Some(path) = platform::save_file_dialog(
-                    &exp.title,
-                    &exp.default_name,
+            let exp_opt = {
+                let Ok(mut st) = st_rc.try_borrow_mut() else { return };
+                if !st.can_save_export_dialog() {
+                    return;
+                }
+                let exp = st.prepare_export_wav(&ui);
+                if exp.is_none() {
+                    st.dialog_spawning = false;
+                }
+                exp
+            };
+            if let Some(exp) = exp_opt {
+                let rx = platform::spawn_save_file_dialog(
+                    exp.title.clone(),
+                    exp.default_name.clone(),
                     exp.filter_name,
                     exp.ext,
-                ) {
-                    st_rc.borrow_mut().finish_export_write(&path, exp, &ui);
+                );
+                if let Ok(mut st) = st_rc.try_borrow_mut() {
+                    st.finish_spawn_save_dialog(rx, exp);
                 }
             }
         });
@@ -785,15 +995,26 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         let ui_weak = ui.as_weak();
         ui.on_on_export_png(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
-            let pending = st_rc.borrow_mut().prepare_export_png(&ui);
-            if let Some(exp) = pending {
-                if let Some(path) = platform::save_file_dialog(
-                    &exp.title,
-                    &exp.default_name,
+            let exp_opt = {
+                let Ok(mut st) = st_rc.try_borrow_mut() else { return };
+                if !st.can_save_export_dialog() {
+                    return;
+                }
+                let exp = st.prepare_export_png(&ui);
+                if exp.is_none() {
+                    st.dialog_spawning = false;
+                }
+                exp
+            };
+            if let Some(exp) = exp_opt {
+                let rx = platform::spawn_save_file_dialog(
+                    exp.title.clone(),
+                    exp.default_name.clone(),
                     exp.filter_name,
                     exp.ext,
-                ) {
-                    st_rc.borrow_mut().finish_export_write(&path, exp, &ui);
+                );
+                if let Ok(mut st) = st_rc.try_borrow_mut() {
+                    st.finish_spawn_save_dialog(rx, exp);
                 }
             }
         });
@@ -802,16 +1023,27 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         let st_rc = Rc::clone(&state);
         let ui_weak = ui.as_weak();
         ui.on_on_export_md(move || {
-            let Some(ui) = ui_weak.upgrade() else { return };
-            let pending = st_rc.borrow().prepare_export_report(false);
-            if let Some(exp) = pending {
-                if let Some(path) = platform::save_file_dialog(
-                    &exp.title,
-                    &exp.default_name,
+            let Some(_ui) = ui_weak.upgrade() else { return };
+            let exp_opt = {
+                let Ok(mut st) = st_rc.try_borrow_mut() else { return };
+                if !st.can_save_export_dialog() {
+                    return;
+                }
+                let exp = st.prepare_export_report(false);
+                if exp.is_none() {
+                    st.dialog_spawning = false;
+                }
+                exp
+            };
+            if let Some(exp) = exp_opt {
+                let rx = platform::spawn_save_file_dialog(
+                    exp.title.clone(),
+                    exp.default_name.clone(),
                     exp.filter_name,
                     exp.ext,
-                ) {
-                    st_rc.borrow_mut().finish_export_write(&path, exp, &ui);
+                );
+                if let Ok(mut st) = st_rc.try_borrow_mut() {
+                    st.finish_spawn_save_dialog(rx, exp);
                 }
             }
         });
@@ -820,16 +1052,27 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         let st_rc = Rc::clone(&state);
         let ui_weak = ui.as_weak();
         ui.on_on_export_json(move || {
-            let Some(ui) = ui_weak.upgrade() else { return };
-            let pending = st_rc.borrow().prepare_export_report(true);
-            if let Some(exp) = pending {
-                if let Some(path) = platform::save_file_dialog(
-                    &exp.title,
-                    &exp.default_name,
+            let Some(_ui) = ui_weak.upgrade() else { return };
+            let exp_opt = {
+                let Ok(mut st) = st_rc.try_borrow_mut() else { return };
+                if !st.can_save_export_dialog() {
+                    return;
+                }
+                let exp = st.prepare_export_report(true);
+                if exp.is_none() {
+                    st.dialog_spawning = false;
+                }
+                exp
+            };
+            if let Some(exp) = exp_opt {
+                let rx = platform::spawn_save_file_dialog(
+                    exp.title.clone(),
+                    exp.default_name.clone(),
                     exp.filter_name,
                     exp.ext,
-                ) {
-                    st_rc.borrow_mut().finish_export_write(&path, exp, &ui);
+                );
+                if let Ok(mut st) = st_rc.try_borrow_mut() {
+                    st.finish_spawn_save_dialog(rx, exp);
                 }
             }
         });
@@ -915,7 +1158,7 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         });
     }
 
-    // Interactive Chart Hover & Click Callbacks
+    // Interactive Chart Hover & Click Callbacks (fast overlay compositing!)
     {
         let st_rc = Rc::clone(&state);
         let ui_weak = ui.as_weak();
@@ -940,9 +1183,9 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
             st.render_radar_to_ui(&ui);
             if let Some(axis) = st.hover.radar_axis {
                 let target_tab = match axis {
-                    0 => 2,      // Pitch -> Pitch & Trend
-                    1 | 2 => 3,  // VTL / Vowels -> Resonance
-                    _ => 4,      // Softness / Sibilants -> Details
+                    0 => 2,
+                    1 | 2 => 3,
+                    _ => 4,
                 };
                 st.clear_hovers();
                 st.active_tab = target_tab;
@@ -957,8 +1200,9 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         ui.on_on_timeline_hover(move |nx, ny, inside| {
             let Some(ui) = ui_weak.upgrade() else { return };
             let mut st = st_rc.borrow_mut();
+            let (tw, th) = st.timeline_logical_dims(&ui);
             if inside && nx >= 0.0 && ny >= 0.0 {
-                st.hover.timeline = Some((nx * 1140.0, ny * 340.0));
+                st.hover.timeline = Some((nx * tw as f32, ny * th as f32));
             } else {
                 st.hover.timeline = None;
                 if nx < 0.0 && ny < 0.0 {
@@ -974,11 +1218,13 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         ui.on_on_timeline_seek(move |nx, ny, is_drag| {
             let Some(ui) = ui_weak.upgrade() else { return };
             let mut st = st_rc.borrow_mut();
-            let px = nx * 1140.0;
-            let py = ny * 340.0;
+            st.ensure_timeline_ready(&ui);
+            let (tw, th) = st.timeline_logical_dims(&ui);
+            let px = nx * tw as f32;
+            let py = ny * th as f32;
             let px0 = st.hover.timeline_plot_x;
             let pw = st.hover.timeline_plot_w.max(1.0);
-            let in_plot = px >= px0 - 6.0 && px <= px0 + pw + 6.0 && (28.0..=316.0).contains(&py);
+            let in_plot = px >= px0 - 6.0 && px <= px0 + pw + 6.0 && (24.0..=(th as f32 - 22.0)).contains(&py);
             if is_drag {
                 if !st.hover.timeline_scrubbing {
                     if !in_plot {
@@ -1005,8 +1251,9 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         ui.on_on_hist_hover(move |nx, ny, inside| {
             let Some(ui) = ui_weak.upgrade() else { return };
             let mut st = st_rc.borrow_mut();
+            let (hw, hh) = st.hist_logical_dims(&ui);
             st.hover.hist = if inside && nx >= 0.0 && ny >= 0.0 {
-                Some((nx * 1140.0, ny * 290.0))
+                Some((nx * hw as f32, ny * hh as f32))
             } else {
                 None
             };
@@ -1058,7 +1305,7 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         });
     }
 
-    // Global Keyboard Shortcuts (1:1 v1.5.4 Parity)
+    // Global Keyboard Shortcuts (All v1.5.4 + v2.1.0 fixes)
     {
         let st_rc = Rc::clone(&state);
         let ui_weak = ui.as_weak();
@@ -1070,6 +1317,9 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
             let k = key.to_ascii_lowercase();
 
             if k == "escape" {
+                if ui.get_drop_hover() {
+                    ui.set_drop_hover(false);
+                }
                 if ui.get_show_onboarding_lang_menu() {
                     ui.set_show_onboarding_lang_menu(false);
                 } else if ui.get_show_onboarding() {
@@ -1096,6 +1346,42 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
                 return;
             }
 
+            // Mandatory first-launch onboarding blocks other shortcuts
+            if ui.get_show_onboarding() && !ui.get_identity_confirmed() {
+                return;
+            }
+
+            // F1 always toggles Help modal (even if another modal/popover is open)
+            if k == "f1" {
+                let next = !ui.get_show_help();
+                ui.set_show_settings(false);
+                ui.set_show_onboarding(false);
+                ui.set_show_onboarding_lang_menu(false);
+                ui.set_show_export_menu(false);
+                ui.set_show_lang_menu(false);
+                ui.set_show_takes_menu(false);
+                ui.set_show_prompt_menu(false);
+                ui.set_show_help(next);
+                return;
+            }
+
+            // Ctrl+E toggles Export popover even when Export popover is already open
+            if ctrl && k == "e" {
+                if ui.get_show_export_menu() {
+                    ui.set_show_export_menu(false);
+                } else if ui.get_can_export()
+                    && !ui.get_show_settings()
+                    && !ui.get_show_help()
+                    && !ui.get_show_onboarding()
+                {
+                    ui.set_show_lang_menu(false);
+                    ui.set_show_takes_menu(false);
+                    ui.set_show_prompt_menu(false);
+                    ui.set_show_export_menu(true);
+                }
+                return;
+            }
+
             let modal_open = ui.get_show_onboarding()
                 || ui.get_show_onboarding_lang_menu()
                 || ui.get_show_settings()
@@ -1112,12 +1398,18 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
             if ctrl {
                 match k.as_str() {
                     "o" => ui.invoke_on_open_audio(),
-                    "r" | "l" => ui.invoke_on_go_live(),
-                    "e" => {
-                        if ui.get_can_export() {
-                            ui.set_show_export_menu(!ui.get_show_export_menu());
+                    "r" => {
+                        if ui.get_mode() == 2 {
+                            if ui.get_live_active() {
+                                ui.invoke_on_stop_live();
+                            } else {
+                                ui.invoke_on_start_live();
+                            }
+                        } else {
+                            ui.invoke_on_go_live();
                         }
                     }
+                    "l" => ui.invoke_on_go_live(),
                     "c" => {
                         if ui.get_has_result() {
                             ui.invoke_on_copy_report();
@@ -1134,6 +1426,9 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
                     "0" => ui.invoke_on_set_scale(100),
                     "left" | "right" if ui.get_mode() == 1 => {
                         let mut st = st_rc.borrow_mut();
+                        if st.pcm_raw.is_none() {
+                            return;
+                        }
                         let delta = if k == "right" { 5.0 } else { -5.0 };
                         let tgt = st.play_pos_s + delta;
                         if st.audio.is_playing() {
@@ -1149,7 +1444,7 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
                 return;
             }
 
-            if k == "f1" || k == "?" {
+            if k == "?" {
                 ui.set_show_help(true);
                 return;
             }
@@ -1168,6 +1463,9 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
                 "left" | "right" => {
                     if ui.get_mode() == 1 {
                         let mut st = st_rc.borrow_mut();
+                        if st.pcm_raw.is_none() {
+                            return;
+                        }
                         let delta = if k == "right" { 2.0 } else { -2.0 };
                         let tgt = st.play_pos_s + delta;
                         if st.audio.is_playing() {
@@ -1191,26 +1489,28 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         });
     }
 
-    // 20ms Animation, Playhead, Toast, Meter & Worker Poll Timer
     let timer_20 = Timer::default();
     {
         let st_rc = Rc::clone(&state);
         let ui_weak = ui.as_weak();
         timer_20.start(TimerMode::Repeated, Duration::from_millis(20), move || {
             if let Some(ui) = ui_weak.upgrade() {
-                st_rc.borrow_mut().tick_20ms(&ui);
+                if let Ok(mut st) = st_rc.try_borrow_mut() {
+                    st.tick_20ms(&ui);
+                }
             }
         });
     }
 
-    // 100ms Live Microphone Evaluation & Auto-Stop Timer
     let timer_100 = Timer::default();
     {
         let st_rc = Rc::clone(&state);
         let ui_weak = ui.as_weak();
         timer_100.start(TimerMode::Repeated, Duration::from_millis(100), move || {
             if let Some(ui) = ui_weak.upgrade() {
-                st_rc.borrow_mut().tick_100ms(&ui);
+                if let Ok(mut st) = st_rc.try_borrow_mut() {
+                    st.tick_100ms(&ui);
+                }
             }
         });
     }

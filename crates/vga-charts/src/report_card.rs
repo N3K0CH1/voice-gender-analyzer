@@ -2,11 +2,11 @@
 
 use tiny_skia::Pixmap;
 use vga_core::{
-    build_beginner_summary, build_pillar_text, encode_png_rgba_mem, ext_str, hz_to_note, lang_idx,
-    tr_conf, tr_verdict, ui_str, VgaResult, U_APP_TITLE, U_AX_PITCH, U_AX_SIB, U_AX_SOFT,
-    U_AX_VOWEL, U_AX_VTL, U_DET_SEC1, U_FEMALE_LIKELIHOOD, U_FEMALE_W, U_GAUGE_L, U_GAUGE_M,
-    U_GAUGE_R, U_MALE_LIKELIHOOD, U_MALE_W, U_NA, U_NEUTRAL_W, U_RPT_DATE, U_RPT_FOOTER,
-    U_SUMMARY_TITLE, U_VOICED_WORD, VGA_APP_VERSION, VGA_MD_LBL, X_AND_METRIC_JITTER_FRY,
+    build_beginner_summary, build_pillar_text, encode_png_opaque_rgba_mem, ext_str, hz_to_note,
+    lang_idx, md_lbl, tr_conf, tr_verdict, ui_str, VgaResult, U_APP_TITLE, U_AX_PITCH, U_AX_SIB,
+    U_AX_SOFT, U_AX_VOWEL, U_AX_VTL, U_DET_SEC1, U_FEMALE_LIKELIHOOD, U_FEMALE_W, U_GAUGE_L,
+    U_GAUGE_M, U_GAUGE_R, U_MALE_LIKELIHOOD, U_MALE_W, U_NA, U_NEUTRAL_W, U_RPT_DATE, U_RPT_FOOTER,
+    U_SUMMARY_TITLE, U_VOICED_WORD, VGA_APP_VERSION, X_AND_METRIC_JITTER_FRY,
 };
 
 use crate::charts::{
@@ -53,7 +53,7 @@ fn blit_straight_rgba_onto_pixmap(pm: &mut Pixmap, src_rgba: &[u8], sw: u32, sh:
     }
 }
 
-/// Render the canonical `1400 x 1540` PNG Studio Report Card in memory.
+/// Render the canonical `1400 x 1540` PNG Studio Report Card in memory (compact 24-bit RGB PNG).
 pub fn render_report_card_png(
     res: &VgaResult,
     identity: &str,
@@ -69,7 +69,6 @@ pub fn render_report_card_png(
     let mut pm = Pixmap::new(W, H)?;
     pm.fill(pal.win_bg.opaque());
 
-    // Ambient aurora washes
     let a_side: u8 = if dark { 24 } else { 34 };
     let a_bot: u8 = if dark { 16 } else { 22 };
     draw_radial_glow(&mut pm, W as f32 * 0.16, 150.0, 380.0, pal.female_glow, a_side);
@@ -84,13 +83,13 @@ pub fn render_report_card_png(
     draw_studio_card(&mut pm, pal, mx, y, mw, 74.0, 8.0, pal.header_bg, pal.card_border);
     let icon = render_studio_icon_rgba(48);
     blit_straight_rgba_onto_pixmap(&mut pm, &icon, 48, 48, (mx + 14.0) as i32, (y + 13.0) as i32);
-    draw_text(&mut pm, ui_str(li, U_APP_TITLE), mx + 74.0, y + 14.0, 680.0, 17.0, true, pal.text, TextAlign::Left);
+    draw_text(&mut pm, ui_str(li, U_APP_TITLE), mx + 74.0, y + 14.0, 612.0, 17.0, true, pal.text, TextAlign::Left);
     draw_text(
         &mut pm,
         &format!("{VGA_APP_VERSION} · {}", res.filename),
         mx + 74.0,
         y + 41.0,
-        680.0,
+        612.0,
         12.0,
         false,
         pal.muted,
@@ -109,15 +108,15 @@ pub fn render_report_card_png(
             TextAlign::Right,
         );
     }
+    let an_dur = if res.analyzed_duration_s.is_finite() { res.analyzed_duration_s } else { 0.0 };
+    let v_dur = if res.voiced_duration_s.is_finite() { res.voiced_duration_s } else { 0.0 };
+    let snr = if res.snr_db.is_finite() { res.snr_db } else { 0.0 };
     draw_text(
         &mut pm,
         &format!(
-            "{:.1}s ({} {:.1}s) | {} Hz | SNR {:.1} dB",
-            res.analyzed_duration_s,
+            "{an_dur:.1}s ({} {v_dur:.1}s) | {} Hz | SNR {snr:.1} dB",
             ui_str(li, U_VOICED_WORD),
-            res.voiced_duration_s,
             res.orig_sr,
-            res.snr_db
         ),
         mx + 700.0,
         y + 42.0,
@@ -135,17 +134,19 @@ pub fn render_report_card_png(
     draw_radial_glow(&mut pm, mx + mw - 120.0, y + 40.0, 220.0, pal.male_glow, 32);
     draw_f2m_gradient_bar(&mut pm, pal, mx + 2.0, y + 1.0, mw - 4.0, 3.0, 1.5);
 
-    draw_text(&mut pm, &format!("{:.1}%", res.female_pct), mx + 24.0, y + 14.0, 260.0, 32.0, true, pal.female, TextAlign::Left);
+    let fp = if res.female_pct.is_finite() { res.female_pct.clamp(0.0, 100.0) } else { 50.0 };
+    let mp = if res.male_pct.is_finite() { res.male_pct.clamp(0.0, 100.0) } else { 50.0 };
+    draw_text(&mut pm, &format!("{fp:.1}%"), mx + 24.0, y + 14.0, 260.0, 32.0, true, pal.female, TextAlign::Left);
     draw_text(&mut pm, ui_str(li, U_FEMALE_LIKELIHOOD), mx + 24.0, y + 54.0, 260.0, 10.5, true, pal.muted, TextAlign::Left);
 
-    draw_text(&mut pm, &format!("{:.1}%", res.male_pct), mx + mw - 284.0, y + 14.0, 260.0, 32.0, true, pal.male, TextAlign::Right);
+    draw_text(&mut pm, &format!("{mp:.1}%"), mx + mw - 284.0, y + 14.0, 260.0, 32.0, true, pal.male, TextAlign::Right);
     draw_text(&mut pm, ui_str(li, U_MALE_LIKELIHOOD), mx + mw - 284.0, y + 54.0, 260.0, 10.5, true, pal.muted, TextAlign::Right);
 
     let verdict = tr_verdict(res.scores.verdict_code, lang);
     let conf = tr_conf(res.scores.conf_code, lang);
-    let (v_fg, v_bg) = if res.female_pct >= 60.0 {
+    let (v_fg, v_bg) = if fp >= 60.0 {
         (pal.female, pal.female_bg)
-    } else if res.male_pct >= 60.0 {
+    } else if mp >= 60.0 {
         (pal.male, pal.male_bg)
     } else {
         (pal.overlap, pal.overlap_bg)
@@ -157,18 +158,22 @@ pub fn render_report_card_png(
     draw_pill_badge(&mut pm, cx0, y + 16.0, verdict, 12.0, v_bg.opaque(), Some(v_fg.opaque()), v_fg, 12.0, 24.0);
     draw_text(&mut pm, &conf_s, cx0 + vw, y + 20.0, cw + 10.0, 11.5, false, pal.muted, TextAlign::Left);
 
-    let f0_note = hz_to_note(res.f0_median);
-    let vtl_s = if res.vtl_cm > 0.0 { format!("{:.2} cm", res.vtl_cm) } else { ui_str(li, U_NA).into() };
-    let sub_meta = format!("F0 {:.1} Hz ({f0_note})  |  VTL {vtl_s}  |  SNR {:.1} dB", res.f0_median, res.snr_db);
+    let f0_med = if res.f0_median.is_finite() { res.f0_median } else { 0.0 };
+    let f0_note = hz_to_note(f0_med);
+    let vtl_s = if res.vtl_cm.is_finite() && res.vtl_cm > 0.0 {
+        format!("{:.2} cm", res.vtl_cm)
+    } else {
+        ui_str(li, U_NA).into()
+    };
+    let sub_meta = format!("F0 {f0_med:.1} Hz ({f0_note})  |  VTL {vtl_s}  |  SNR {snr:.1} dB");
     draw_text(&mut pm, &sub_meta, mx + 240.0, y + 48.0, mw - 480.0, 11.5, false, pal.muted, TextAlign::Center);
 
-    // Spectrum bar (h=16px)
     let gx = mx + 24.0;
     let gy = y + 82.0;
     let gw = mw - 48.0;
     draw_f2m_gradient_bar(&mut pm, pal, gx, gy, gw, 16.0, 8.0);
     draw_line(&mut pm, gx + gw * 0.5, gy - 2.0, gx + gw * 0.5, gy + 18.0, pal.card_bg.opaque(), 2.0);
-    let nx = gx + ((1.0 - (res.female_pct / 100.0).clamp(0.0, 1.0)) as f32) * gw;
+    let nx = gx + ((1.0 - (fp / 100.0).clamp(0.0, 1.0)) as f32) * gw;
     fill_round_rect(&mut pm, nx - 6.0, gy - 5.0, 12.0, 26.0, 5.0, pal.card_bg.opaque());
     stroke_round_rect(&mut pm, nx - 6.0, gy - 5.0, 12.0, 26.0, 5.0, v_fg.opaque(), 2.0);
     fill_round_rect(&mut pm, nx - 2.0, gy - 1.0, 4.0, 18.0, 2.0, pal.needle.opaque());
@@ -178,7 +183,7 @@ pub fn render_report_card_png(
     draw_text(&mut pm, ui_str(li, U_GAUGE_R), gx + gw - 240.0, gy + 24.0, 240.0, 10.5, true, pal.male, TextAlign::Right);
     y += 148.0;
 
-    // 3. Overview Row (h = 310px): Left Summary + 5-Pillar Table (982px), Right Radar (340px)
+    // 3. Overview Row (h = 310px)
     let ov_h = 310.0f32;
     let lw = 982.0f32;
     let rw = 340.0f32;
@@ -188,7 +193,6 @@ pub fn render_report_card_png(
     let bsum = build_beginner_summary(res, lang);
     draw_text_wrapped(&mut pm, &bsum, mx + 16.0, y + 36.0, lw - 32.0, sum_h - 44.0, 11.5, false, pal.text);
 
-    // 5-Pillar Compact Bar Table
     let pt_y = y + sum_h + 10.0;
     let pt_h = ov_h - sum_h - 10.0;
     draw_studio_card(&mut pm, pal, mx, pt_y, lw, pt_h, 7.0, pal.card_bg, pal.card_border);
@@ -202,10 +206,10 @@ pub fn render_report_card_png(
         let bx = mx + 644.0;
         let by = ry + 11.0;
         let bw = 180.0f32;
-        if res.scores.has_prob[i] {
+        if res.scores.has_prob[i] && res.scores.probs[i].is_finite() {
             draw_f2m_gradient_bar(&mut pm, pal, bx, by, bw, 8.0, 4.0);
-            let p = res.scores.probs[i];
-            let pnx = bx + ((1.0 - p).clamp(0.0, 1.0) as f32) * bw;
+            let p = res.scores.probs[i].clamp(0.0, 1.0);
+            let pnx = bx + ((1.0 - p) as f32) * bw;
             fill_round_rect(&mut pm, pnx - 3.0, by - 3.0, 6.0, 14.0, 2.0, pal.needle.opaque());
             let (disp_v, disp_lbl, col) = match mode {
                 0 => (p * 100.0, ui_str(li, U_FEMALE_W), pal.female),
@@ -230,21 +234,20 @@ pub fn render_report_card_png(
         }
     }
 
-    // Right Radar Card
     let rx = mx + lw + 14.0;
     draw_studio_card(&mut pm, pal, rx, y, rw, ov_h, 7.0, pal.card_bg, pal.card_border);
     draw_radar_into(&mut pm, rx, y, rw, ov_h, res, identity, lang, pal, None, true);
     y += ov_h + 12.0;
 
-    // 4. Pitch Graphics Row (h = 328px): Left Timeline 720px, Right Histogram 602px
+    // 4. Pitch Graphics Row (h = 328px)
     let pg_h = 328.0f32;
     draw_studio_card(&mut pm, pal, mx, y, 720.0, pg_h, 6.0, pal.card_bg, pal.card_border);
-    draw_pitch_timeline_into(&mut pm, mx, y, 720.0, pg_h, res, lang, pal, 0.0, res.analyzed_duration_s, false, None, true);
+    draw_pitch_timeline_into(&mut pm, mx, y, 720.0, pg_h, res, lang, pal, 0.0, an_dur, false, None, true);
     draw_studio_card(&mut pm, pal, mx + 734.0, y, 602.0, pg_h, 6.0, pal.card_bg, pal.card_border);
     draw_pitch_histogram_into(&mut pm, mx + 734.0, y, 602.0, pg_h, res, lang, pal, None, true);
     y += pg_h + 12.0;
 
-    // 5. Resonance Row (h = 402px): Left Vowel Space 661px, Right VTL Ladder 661px
+    // 5. Resonance Row (h = 402px)
     let res_h = 402.0f32;
     draw_studio_card(&mut pm, pal, mx, y, 661.0, res_h, 6.0, pal.card_bg, pal.card_border);
     draw_vowel_space_into(&mut pm, mx, y, 661.0, res_h, res, lang, pal, None, true);
@@ -256,24 +259,40 @@ pub fn render_report_card_png(
     let bot_h = 148.0f32;
     let cw4 = (mw - 48.0) / 4.0;
     let na = ui_str(li, U_NA);
-    let f1s = if res.f1_median > 0.0 { format!("{:.0} Hz", res.f1_median) } else { na.into() };
-    let f2s = if res.f2_median > 0.0 { format!("{:.0} Hz", res.f2_median) } else { na.into() };
-    let f3s = if res.f3_median > 0.0 { format!("{:.0} Hz", res.f3_median) } else { na.into() };
-    let f4s = if res.f4_median > 0.0 { format!("{:.0} Hz", res.f4_median) } else { na.into() };
-    let df_s = if res.delta_f_hz > 0.0 { format!("{:.0} Hz", res.delta_f_hz) } else { na.into() };
-    let hhs = if res.has_h1_h2 { format!("{:+.2} dB", res.h1_h2_median_db) } else { na.into() };
-    let hnrs = if res.hnr_median_db > -90.0 { format!("{:.1} dB", res.hnr_median_db) } else { na.into() };
-    let sibs = if res.sibilant_cog_hz > 0.0 { format!("{:.0} Hz ({})", res.sibilant_cog_hz, res.sibilant_frames) } else { na.into() };
+    let fmt_pos = |v: f64| -> String {
+        if v.is_finite() && v > 0.0 { format!("{v:.0} Hz") } else { na.into() }
+    };
+    let f1s = fmt_pos(res.f1_median);
+    let f2s = fmt_pos(res.f2_median);
+    let f3s = fmt_pos(res.f3_median);
+    let f4s = fmt_pos(res.f4_median);
+    let df_s = fmt_pos(res.delta_f_hz);
+    let hhs = if res.has_h1_h2 && res.h1_h2_median_db.is_finite() {
+        format!("{:+.2} dB", res.h1_h2_median_db)
+    } else {
+        na.into()
+    };
+    let hnrs = if res.hnr_median_db.is_finite() && res.hnr_median_db > -90.0 {
+        format!("{:.1} dB", res.hnr_median_db)
+    } else {
+        na.into()
+    };
+    let sibs = if res.sibilant_cog_hz.is_finite() && res.sibilant_cog_hz > 0.0 {
+        format!("{:.0} Hz ({})", res.sibilant_cog_hz, res.sibilant_frames)
+    } else {
+        na.into()
+    };
+    let fz = |v: f64| if v.is_finite() { v } else { 0.0 };
 
     let cards: [(&str, Rgb, [String; 4]); 4] = [
         (
             ui_str(li, U_AX_PITCH),
             pal.female,
             [
-                format!("{}: {:.1} Hz ({f0_note})", VGA_MD_LBL[5][li], res.f0_median),
-                format!("Ø / SD: {:.1} / ±{:.1} Hz", res.f0_mean, res.f0_std_hz),
-                format!("P10–P90: {:.0}–{:.0} Hz", res.f0_p10, res.f0_p90),
-                format!("P25–P75: {:.1}–{:.1} Hz", res.f0_p25, res.f0_p75),
+                format!("{}: {f0_med:.1} Hz ({f0_note})", md_lbl(5, li)),
+                format!("Ø / SD: {:.1} / ±{:.1} Hz", fz(res.f0_mean), fz(res.f0_std_hz)),
+                format!("P10–P90: {:.0}–{:.0} Hz", fz(res.f0_p10), fz(res.f0_p90)),
+                format!("P25–P75: {:.1}–{:.1} Hz", fz(res.f0_p25), fz(res.f0_p75)),
             ],
         ),
         (
@@ -296,8 +315,8 @@ pub fn render_report_card_png(
                 format!(
                     "{}: {:.2}% / {:.1}%",
                     ext_str(li, X_AND_METRIC_JITTER_FRY),
-                    res.jitter_local_pct,
-                    res.vocal_fry_pct
+                    fz(res.jitter_local_pct),
+                    fz(res.vocal_fry_pct)
                 ),
             ],
         ),
@@ -308,9 +327,9 @@ pub fn render_report_card_png(
             pal.male,
             [
                 format!("{} / {} · {} Hz", res.format_name, res.codec, res.orig_sr),
-                format!("{:.2}s ({} {:.2}s)", res.analyzed_duration_s, ui_str(li, U_VOICED_WORD), res.voiced_duration_s),
-                format!("SNR / BW: {:.1} dB | ~{} Hz", res.snr_db, res.effective_bandwidth_hz),
-                format!("Peak / RMS: {:.1} / {:.1} dBFS", res.orig_peak_dbfs, res.orig_rms_dbfs),
+                format!("{an_dur:.2}s ({} {v_dur:.2}s)", ui_str(li, U_VOICED_WORD)),
+                format!("SNR / BW: {snr:.1} dB | ~{} Hz", res.effective_bandwidth_hz),
+                format!("Peak / RMS: {:.1} / {:.1} dBFS", fz(res.orig_peak_dbfs), fz(res.orig_rms_dbfs)),
             ],
         ),
     ];
@@ -342,5 +361,5 @@ pub fn render_report_card_png(
         );
     }
 
-    encode_png_rgba_mem(pm.data(), W, H)
+    encode_png_opaque_rgba_mem(pm.data(), W, H)
 }

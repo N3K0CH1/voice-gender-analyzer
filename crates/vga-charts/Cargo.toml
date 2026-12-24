@@ -2,11 +2,17 @@
 name = "vga-charts"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
-description = "High-DPI tiny-skia + cosmic-text acoustic charts and 1400x1540 PNG report card renderer"
+description = "High-DPI tiny-skia + parley/swash acoustic charts and 1400x1540 PNG report card renderer"
+
+[features]
+default = ["png-export"]
+png-export = ["vga-core/png-export"]
 
 [dependencies]
-vga-core = { path = "../vga-core" }
-tiny-skia = "0.12"
-cosmic-text = "0.19"
+vga-core = { path = "../vga-core", default-features = false }
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+parley = "0.12"
+swash = "0.2"

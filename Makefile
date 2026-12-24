@@ -37,4 +37,6 @@ clean:
 	rm -rf android/build build tests/build target
 
 distclean: clean
-	rm -f VoiceGenderAnalyzer-linux-x86_64 VoiceGenderAnalyzer-windows-x86_64.exe VoiceGenderAnalyzer-android-universal.apk
+	rm -f VoiceGenderAnalyzer-linux-x86_64 VoiceGenderAnalyzer-windows-x86_64.exe \
+	      VoiceGenderAnalyzer-android-arm64-v8a.apk VoiceGenderAnalyzer-android-x86_64.apk \
+	      VoiceGenderAnalyzer-android-universal.apk

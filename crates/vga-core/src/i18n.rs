@@ -1,46 +1,205 @@
-//! 16-language localization helpers and safe printf-template formatting.
+//! 16-language localization helpers, typed domain enums, and safe printf-template formatting.
 
-pub use crate::i18n_data::*;
+pub use crate::i18n_data::{
+    DS_COUNT, U_KEY_COUNT, VGA_APP_VERSION, VGA_LANG_CODES, VGA_LANG_NAMES, VGA_NUM_LANGS,
+    X_EXT_COUNT, *,
+};
 
-/// Resolve a language code or locale string (e.g. "de_DE.UTF-8", "zh-CN", "in_ID", "ua") to `[0..15]`.
+use crate::i18n_data::{
+    blob_str, VGA_COACH_DIR2_TR_IDX, VGA_COACH_EXTRA_TR_IDX, VGA_COACH_TR_IDX,
+    VGA_CONF_TBL_IDX, VGA_DIAG_MALE_BASIC_IDX, VGA_DIAG_NOISE_REDUCED_IDX, VGA_DIAG_TBL_IDX,
+    VGA_EXT_STRS_IDX, VGA_JOIN_AND_IDX, VGA_MD_LBL_IDX, VGA_MEAS_FMT_PITCH_BEG_IDX,
+    VGA_NB_DIR_TR_IDX, VGA_PASSAGE_BODIES_IDX, VGA_PASSAGE_TITLES_IDX, VGA_PILLAR_MSG_IDX,
+    VGA_PILLAR_NAME_IDX, VGA_PILLAR_NORMS_IDX, VGA_PILLAR_SIB_LOW_BW_IDX, VGA_RPT_FOOTER,
+    VGA_SUM_CLUES_PFX_IDX, VGA_SUM_LINE1_IDX, VGA_SUM_PITCH_FMT_IDX, VGA_SUM_VTL_FMT_IDX,
+    VGA_UI_STRS_IDX, VGA_VERDICT_TBL_IDX, VGA_WARN_TBL_IDX,
+};
+
+/// Typed supported UI language (0..15).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[repr(u8)]
+pub enum Lang {
+    #[default]
+    En = 0,
+    De = 1,
+    Es = 2,
+    Fr = 3,
+    It = 4,
+    Pt = 5,
+    Nl = 6,
+    Pl = 7,
+    Ru = 8,
+    Ja = 9,
+    Zh = 10,
+    Ko = 11,
+    Tr = 12,
+    Uk = 13,
+    Sv = 14,
+    Id = 15,
+}
+
+impl Lang {
+    pub const ALL: [Self; VGA_NUM_LANGS] = [
+        Self::En,
+        Self::De,
+        Self::Es,
+        Self::Fr,
+        Self::It,
+        Self::Pt,
+        Self::Nl,
+        Self::Pl,
+        Self::Ru,
+        Self::Ja,
+        Self::Zh,
+        Self::Ko,
+        Self::Tr,
+        Self::Uk,
+        Self::Sv,
+        Self::Id,
+    ];
+
+    #[inline]
+    pub fn from_index(idx: usize) -> Self {
+        Self::ALL.get(idx).copied().unwrap_or(Self::En)
+    }
+
+    #[inline]
+    pub fn from_str_lossy(lang: &str) -> Self {
+        Self::from_index(lang_idx(lang))
+    }
+
+    #[inline]
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    #[inline]
+    pub fn code(self) -> &'static str {
+        VGA_LANG_CODES[self as usize]
+    }
+
+    #[inline]
+    pub fn name(self) -> &'static str {
+        VGA_LANG_NAMES[self as usize]
+    }
+}
+
+/// Strictly opt-in voice coaching goal (empty / unset = privacy-locked).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum CoachingGoal {
+    #[default]
+    None,
+    Female,
+    Male,
+    Nonbinary,
+}
+
+impl CoachingGoal {
+    #[inline]
+    pub fn from_str_lossy(s: &str) -> Self {
+        match s.trim() {
+            "female" => Self::Female,
+            "male" => Self::Male,
+            "nonbinary" => Self::Nonbinary,
+            _ => Self::None,
+        }
+    }
+
+    #[inline]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::Female => "female",
+            Self::Male => "male",
+            Self::Nonbinary => "nonbinary",
+        }
+    }
+
+    #[inline]
+    pub fn is_active(self) -> bool {
+        !matches!(self, Self::None)
+    }
+}
+
+/// Explanation detail mode for Overview & Reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum ExplanationMode {
+    #[default]
+    Combined,
+    Beginner,
+    Expert,
+}
+
+impl ExplanationMode {
+    #[inline]
+    pub fn from_str_lossy(s: &str) -> Self {
+        match s.trim() {
+            "beginner" => Self::Beginner,
+            "expert" => Self::Expert,
+            _ => Self::Combined,
+        }
+    }
+
+    #[inline]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Combined => "combined",
+            Self::Beginner => "beginner",
+            Self::Expert => "expert",
+        }
+    }
+}
+
+/// Zero-allocation locale/code resolver (e.g. `"de_DE.UTF-8"`, `"zh-CN"`, `"in_ID"`, `"ua"`) -> `[0..15]`.
 pub fn lang_idx(lang: &str) -> usize {
     if lang.is_empty() {
         return 0;
     }
-    let prefix = lang
-        .split(['_', '-', '.', '@'])
-        .next()
-        .unwrap_or("")
-        .chars()
-        .take(7)
-        .collect::<String>()
-        .to_ascii_lowercase();
-    if prefix == "in" {
+    let prefix = lang.split(['_', '-', '.', '@']).next().unwrap_or("");
+    // Match up to 7 ASCII chars without allocating
+    let mut end = 0usize;
+    for (chars, (byte_i, ch)) in prefix.char_indices().enumerate() {
+        if chars >= 7 {
+            break;
+        }
+        end = byte_i + ch.len_utf8();
+    }
+    let p = &prefix[..end];
+    if p.eq_ignore_ascii_case("in") {
         return 15; // Legacy ISO/Java Indonesian code "in" -> "id"
     }
-    if prefix == "ua" {
+    if p.eq_ignore_ascii_case("ua") {
         return 13; // Common alias "ua" -> "uk"
     }
     for (i, &code) in VGA_LANG_CODES.iter().enumerate() {
-        if prefix == code {
+        if p.eq_ignore_ascii_case(code) {
             return i;
         }
     }
     0
 }
 
+#[inline]
 pub fn normalize_lang(lang: &str) -> &'static str {
     VGA_LANG_CODES[lang_idx(lang)]
+}
+
+#[inline]
+fn clamp_li(li: usize) -> usize {
+    if li < VGA_NUM_LANGS { li } else { 0 }
 }
 
 pub fn ui_str(li: usize, key: usize) -> &'static str {
     if key >= U_KEY_COUNT {
         return "";
     }
-    let idx = if li < VGA_NUM_LANGS { li } else { 0 };
-    let s = VGA_UI_STRS[key][idx];
+    let idx = clamp_li(li);
+    if key == U_RPT_FOOTER {
+        return VGA_RPT_FOOTER[idx];
+    }
+    let s = blob_str(VGA_UI_STRS_IDX[key][idx]);
     if s.is_empty() {
-        VGA_UI_STRS[key][0]
+        blob_str(VGA_UI_STRS_IDX[key][0])
     } else {
         s
     }
@@ -50,15 +209,16 @@ pub fn ext_str(li: usize, key: usize) -> &'static str {
     if key >= X_EXT_COUNT {
         return "";
     }
-    let idx = if li < VGA_NUM_LANGS { li } else { 0 };
-    let s = VGA_EXT_STRS[key][idx];
+    let idx = clamp_li(li);
+    let s = blob_str(VGA_EXT_STRS_IDX[key][idx]);
     if s.is_empty() {
-        VGA_EXT_STRS[key][0]
+        blob_str(VGA_EXT_STRS_IDX[key][0])
     } else {
         s
     }
 }
 
+#[inline]
 pub fn desk_str(li: usize, key: usize) -> &'static str {
     if key >= DS_COUNT {
         return "";
@@ -66,6 +226,7 @@ pub fn desk_str(li: usize, key: usize) -> &'static str {
     ext_str(li, key)
 }
 
+#[inline]
 pub fn det_key_str(li: usize, row: usize) -> &'static str {
     if row >= 14 {
         return "";
@@ -73,32 +234,36 @@ pub fn det_key_str(li: usize, row: usize) -> &'static str {
     ext_str(li, X_DET_KEY_0 + row)
 }
 
+#[inline]
 pub fn coach_str(slot: usize, li: usize, field: usize) -> &'static str {
     if slot >= 12 || !(2..VGA_NUM_LANGS).contains(&li) || field >= 3 {
         return "";
     }
-    VGA_COACH_TR[slot][li - 2][field]
+    blob_str(VGA_COACH_TR_IDX[slot][li - 2][field])
 }
 
+#[inline]
 pub fn coach_extra_str(slot: usize, li: usize, field: usize) -> &'static str {
     if slot >= 13 || !(2..VGA_NUM_LANGS).contains(&li) || field >= 3 {
         return "";
     }
-    VGA_COACH_EXTRA_TR[slot][li - 2][field]
+    blob_str(VGA_COACH_EXTRA_TR_IDX[slot][li - 2][field])
 }
 
+#[inline]
 pub fn nb_dir_str(slot: usize, li: usize, field: usize) -> &'static str {
     if slot >= 5 || !(2..VGA_NUM_LANGS).contains(&li) || field >= 3 {
         return "";
     }
-    VGA_NB_DIR_TR[slot][li - 2][field]
+    blob_str(VGA_NB_DIR_TR_IDX[slot][li - 2][field])
 }
 
+#[inline]
 pub fn coach_dir2_str(slot: usize, li: usize, field: usize) -> &'static str {
     if slot >= 6 || !(2..VGA_NUM_LANGS).contains(&li) || field >= 3 {
         return "";
     }
-    VGA_COACH_DIR2_TR[slot][li - 2][field]
+    blob_str(VGA_COACH_DIR2_TR_IDX[slot][li - 2][field])
 }
 
 pub fn tr_verdict(code: &str, lang: &str) -> &'static str {
@@ -110,7 +275,7 @@ pub fn tr_verdict(code: &str, lang: &str) -> &'static str {
         "v_leaning_m" => 3,
         _ => 4,
     };
-    VGA_VERDICT_TBL[row][li]
+    blob_str(VGA_VERDICT_TBL_IDX[row][li])
 }
 
 pub fn tr_conf(code: &str, lang: &str) -> &'static str {
@@ -120,19 +285,112 @@ pub fn tr_conf(code: &str, lang: &str) -> &'static str {
         "c_mod" => 1,
         _ => 2,
     };
-    VGA_CONF_TBL[row][li]
+    blob_str(VGA_CONF_TBL_IDX[row][li])
 }
 
 pub fn get_passage_title(lang: &str, idx: usize) -> &'static str {
     let li = lang_idx(lang);
     let p = if idx < 4 { idx } else { 3 };
-    VGA_PASSAGE_TITLES[p][li]
+    blob_str(VGA_PASSAGE_TITLES_IDX[p][li])
 }
 
 pub fn get_passage_body(lang: &str, idx: usize) -> &'static str {
     let li = lang_idx(lang);
     let p = if idx < 4 { idx } else { 3 };
-    VGA_PASSAGE_BODIES[p][li]
+    blob_str(VGA_PASSAGE_BODIES_IDX[p][li])
+}
+
+#[inline]
+pub fn meas_fmt_pitch_beg(li: usize) -> &'static str {
+    blob_str(VGA_MEAS_FMT_PITCH_BEG_IDX[clamp_li(li)])
+}
+
+#[inline]
+pub fn pillar_name(idx: usize, li: usize) -> &'static str {
+    if idx >= 5 {
+        return "";
+    }
+    blob_str(VGA_PILLAR_NAME_IDX[idx][clamp_li(li)])
+}
+
+#[inline]
+pub fn pillar_norms(idx: usize, li: usize) -> &'static str {
+    if idx >= 5 {
+        return "";
+    }
+    blob_str(VGA_PILLAR_NORMS_IDX[idx][clamp_li(li)])
+}
+
+#[inline]
+pub fn pillar_msg(pillar: usize, slot: usize, li: usize) -> &'static str {
+    if pillar >= 5 || slot >= 5 {
+        return "";
+    }
+    blob_str(VGA_PILLAR_MSG_IDX[pillar][slot][clamp_li(li)])
+}
+
+#[inline]
+pub fn pillar_sib_low_bw(li: usize) -> &'static str {
+    blob_str(VGA_PILLAR_SIB_LOW_BW_IDX[clamp_li(li)])
+}
+
+#[inline]
+pub fn sum_line1(li: usize) -> &'static str {
+    blob_str(VGA_SUM_LINE1_IDX[clamp_li(li)])
+}
+
+#[inline]
+pub fn sum_pitch_fmt(li: usize) -> &'static str {
+    blob_str(VGA_SUM_PITCH_FMT_IDX[clamp_li(li)])
+}
+
+#[inline]
+pub fn sum_vtl_fmt(li: usize) -> &'static str {
+    blob_str(VGA_SUM_VTL_FMT_IDX[clamp_li(li)])
+}
+
+#[inline]
+pub fn sum_clues_pfx(li: usize) -> &'static str {
+    blob_str(VGA_SUM_CLUES_PFX_IDX[clamp_li(li)])
+}
+
+#[inline]
+pub fn join_and(li: usize) -> &'static str {
+    blob_str(VGA_JOIN_AND_IDX[clamp_li(li)])
+}
+
+#[inline]
+pub fn warn_str(slot: usize, li: usize) -> &'static str {
+    if slot >= 3 {
+        return "";
+    }
+    blob_str(VGA_WARN_TBL_IDX[slot][clamp_li(li)])
+}
+
+#[inline]
+pub fn diag_str(slot: usize, li: usize) -> &'static str {
+    if slot >= 9 {
+        return "";
+    }
+    blob_str(VGA_DIAG_TBL_IDX[slot][clamp_li(li)])
+}
+
+#[inline]
+pub fn diag_male_basic(li: usize) -> &'static str {
+    blob_str(VGA_DIAG_MALE_BASIC_IDX[clamp_li(li)])
+}
+
+#[inline]
+pub fn diag_noise_reduced(li: usize) -> &'static str {
+    blob_str(VGA_DIAG_NOISE_REDUCED_IDX[clamp_li(li)])
+}
+
+#[inline]
+pub fn md_lbl(slot: usize, li: usize) -> &'static str {
+    if slot >= 6 {
+        return "";
+    }
+    blob_str(VGA_MD_LBL_IDX[slot][clamp_li(li)])
 }
 
 /// Argument enum for safe C-style `printf` template formatting across localized strings.
@@ -154,7 +412,6 @@ pub fn fmt_c_template(tmpl: &str, args: &[FmtArg<'_>]) -> String {
 
     while i < n {
         if bytes[i] != b'%' {
-            // Advance by full UTF-8 char
             if let Some(ch) = tmpl[i..].chars().next() {
                 out.push(ch);
                 i += ch.len_utf8();
@@ -246,7 +503,6 @@ pub fn fmt_c_template(tmpl: &str, args: &[FmtArg<'_>]) -> String {
                     } else {
                         format!("{fv:.p$}")
                     };
-                    // Avoid "-0", "-0.0", "-0.000..." jitter while preserving '+' when plus_sign is set
                     if s.starts_with('-') && s[1..].bytes().all(|b| b == b'0' || b == b'.') {
                         if plus_sign {
                             s = format!("+{}", &s[1..]);
@@ -269,7 +525,6 @@ pub fn fmt_c_template(tmpl: &str, args: &[FmtArg<'_>]) -> String {
             }
             i = j + 1;
         } else {
-            // Standalone literal '%' (e.g. "100% Female")
             out.push('%');
             i += 1;
         }

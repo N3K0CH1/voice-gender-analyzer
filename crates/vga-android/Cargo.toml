@@ -1,0 +1,35 @@
+[package]
+name = "vga-android"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Voice Gender & Acoustic Analyzer — Rust + Slint Android Studio (arm64-v8a & x86_64)"
+
+[lib]
+name = "vga_native"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vga-core = { path = "../vga-core", default-features = false, features = ["png-export"] }
+vga-charts = { path = "../vga-charts" }
+vga-app = { path = "../vga-app", default-features = false }
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "1.19", default-features = false, features = [
+    "compat-1-2",
+    "std",
+    "backend-android-activity-06",
+    "renderer-skia-opengl",
+] }
+jni = "0.22"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+slint = { version = "1.19", default-features = false, features = [
+    "compat-1-2",
+    "std",
+    "renderer-software",
+] }
+
+[build-dependencies]
+slint-build = "1.19"

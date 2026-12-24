@@ -1,4 +1,4 @@
-//! Exact Dark & Light studio palettes and tiny-skia drawing primitives matching v1.5.4.
+//! Exact Dark & Light studio palettes and HiDPI-aware `tiny-skia` drawing primitives.
 
 use tiny_skia::{
     Color, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, Point,
@@ -171,6 +171,319 @@ impl ThemePalette {
     }
 }
 
+/// HiDPI-aware logical-coordinate drawing target backed by a physical-pixel `tiny_skia::Pixmap`.
+pub struct Canvas<'a> {
+    pub pm: &'a mut Pixmap,
+    pub scale: f32,
+}
+
+impl<'a> Canvas<'a> {
+    #[inline]
+    pub fn new(pm: &'a mut Pixmap, scale: f32) -> Self {
+        let s = if scale.is_finite() {
+            scale.clamp(0.5, 4.0)
+        } else {
+            1.0
+        };
+        Self { pm, scale: s }
+    }
+
+    #[inline]
+    pub fn xform(&self) -> Transform {
+        if (self.scale - 1.0).abs() < 1e-4 {
+            Transform::identity()
+        } else {
+            Transform::from_scale(self.scale, self.scale)
+        }
+    }
+
+    #[inline]
+    pub fn fill_round_rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, col: Color) {
+        if let Some(path) = rounded_rect_path(x, y, w, h, r) {
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Paint::default()
+            };
+            paint.set_color(col);
+            self.pm
+                .fill_path(&path, &paint, FillRule::Winding, self.xform(), None);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    pub fn stroke_round_rect(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        r: f32,
+        col: Color,
+        width: f32,
+    ) {
+        if let Some(path) =
+            rounded_rect_path(x + 0.5, y + 0.5, (w - 1.0).max(0.5), (h - 1.0).max(0.5), r)
+        {
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Paint::default()
+            };
+            paint.set_color(col);
+            let stroke = Stroke {
+                width,
+                ..Stroke::default()
+            };
+            self.pm.stroke_path(&path, &paint, &stroke, self.xform(), None);
+        }
+    }
+
+    #[inline]
+    pub fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, col: Color) {
+        if let Some(rect) = Rect::from_xywh(x, y, w, h) {
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Paint::default()
+            };
+            paint.set_color(col);
+            self.pm.fill_rect(rect, &paint, self.xform(), None);
+        }
+    }
+
+    #[inline]
+    pub fn draw_line(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        col: Color,
+        width: f32,
+    ) {
+        if !x0.is_finite() || !y0.is_finite() || !x1.is_finite() || !y1.is_finite() {
+            return;
+        }
+        let mut pb = PathBuilder::new();
+        pb.move_to(x0, y0);
+        pb.line_to(x1, y1);
+        if let Some(path) = pb.finish() {
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Paint::default()
+            };
+            paint.set_color(col);
+            let stroke = Stroke {
+                width,
+                line_cap: tiny_skia::LineCap::Round,
+                line_join: tiny_skia::LineJoin::Round,
+                ..Stroke::default()
+            };
+            self.pm.stroke_path(&path, &paint, &stroke, self.xform(), None);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    pub fn draw_dashed_line(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        col: Color,
+        width: f32,
+        dash_on: f32,
+        dash_off: f32,
+    ) {
+        if !x0.is_finite() || !y0.is_finite() || !x1.is_finite() || !y1.is_finite() {
+            return;
+        }
+        let mut pb = PathBuilder::new();
+        pb.move_to(x0, y0);
+        pb.line_to(x1, y1);
+        if let Some(path) = pb.finish() {
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Paint::default()
+            };
+            paint.set_color(col);
+            let stroke = Stroke {
+                width,
+                dash: StrokeDash::new(vec![dash_on, dash_off], 0.0),
+                ..Stroke::default()
+            };
+            self.pm.stroke_path(&path, &paint, &stroke, self.xform(), None);
+        }
+    }
+
+    #[inline]
+    pub fn fill_circle(&mut self, cx: f32, cy: f32, r: f32, col: Color) {
+        if !cx.is_finite() || !cy.is_finite() || !r.is_finite() || r <= 0.0 {
+            return;
+        }
+        if let Some(path) = PathBuilder::from_circle(cx, cy, r) {
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Paint::default()
+            };
+            paint.set_color(col);
+            self.pm
+                .fill_path(&path, &paint, FillRule::Winding, self.xform(), None);
+        }
+    }
+
+    #[inline]
+    pub fn stroke_circle(&mut self, cx: f32, cy: f32, r: f32, col: Color, width: f32) {
+        if !cx.is_finite() || !cy.is_finite() || !r.is_finite() || r <= 0.0 {
+            return;
+        }
+        if let Some(path) = PathBuilder::from_circle(cx, cy, r) {
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Paint::default()
+            };
+            paint.set_color(col);
+            let stroke = Stroke {
+                width,
+                ..Stroke::default()
+            };
+            self.pm.stroke_path(&path, &paint, &stroke, self.xform(), None);
+        }
+    }
+
+    #[inline]
+    pub fn draw_radial_glow(&mut self, cx: f32, cy: f32, radius: f32, col: Rgb, alpha: u8) {
+        if !cx.is_finite() || !cy.is_finite() || !radius.is_finite() || radius <= 1.0 || alpha == 0
+        {
+            return;
+        }
+        let Some(path) = PathBuilder::from_circle(cx, cy, radius) else {
+            return;
+        };
+        let Some(shader) = RadialGradient::new(
+            Point::from_xy(cx, cy),
+            0.0,
+            Point::from_xy(cx, cy),
+            radius,
+            vec![
+                GradientStop::new(0.0, col.color(alpha)),
+                GradientStop::new(0.5, col.color((alpha as f32 * 0.28) as u8)),
+                GradientStop::new(1.0, col.color(0)),
+            ],
+            SpreadMode::Pad,
+            Transform::identity(),
+        ) else {
+            return;
+        };
+        let paint = Paint {
+            shader,
+            anti_alias: true,
+            ..Paint::default()
+        };
+        self.pm
+            .fill_path(&path, &paint, FillRule::Winding, self.xform(), None);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_studio_card(
+        &mut self,
+        pal: ThemePalette,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        r: f32,
+        base: Rgb,
+        border: Rgb,
+    ) {
+        let top = if pal.dark {
+            base.blend(Rgb::new(255, 255, 255), 0.05)
+        } else {
+            base
+        };
+        let bot = if pal.dark {
+            base.blend(Rgb::new(6, 8, 15), 0.20)
+        } else {
+            base.blend(Rgb::new(232, 237, 250), 0.26)
+        };
+        if let Some(path) = rounded_rect_path(x, y, w, h, r) {
+            if let Some(shader) = LinearGradient::new(
+                Point::from_xy(x, y),
+                Point::from_xy(x, y + h),
+                vec![
+                    GradientStop::new(0.0, top.opaque()),
+                    GradientStop::new(1.0, bot.opaque()),
+                ],
+                SpreadMode::Pad,
+                Transform::identity(),
+            ) {
+                let paint = Paint {
+                    shader,
+                    anti_alias: true,
+                    ..Paint::default()
+                };
+                self.pm
+                    .fill_path(&path, &paint, FillRule::Winding, self.xform(), None);
+            }
+        }
+        self.stroke_round_rect(x, y, w, h, r, border.opaque(), 1.0);
+        let spec_a: u8 = if pal.dark { 24 } else { 180 };
+        self.draw_line(
+            x + r.max(6.0),
+            y + 1.0,
+            x + w - r.max(6.0),
+            y + 1.0,
+            Color::from_rgba8(255, 255, 255, spec_a),
+            1.0,
+        );
+    }
+
+    pub fn draw_f2m_gradient_bar(
+        &mut self,
+        pal: ThemePalette,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        r: f32,
+    ) {
+        if let Some(path) = rounded_rect_path(x, y, w, h, r) {
+            let mid_l = pal.female.blend(pal.overlap, 0.45);
+            let mid_r = pal.male.blend(pal.overlap, 0.45);
+            if let Some(shader) = LinearGradient::new(
+                Point::from_xy(x, y),
+                Point::from_xy(x + w, y),
+                vec![
+                    GradientStop::new(0.0, pal.female.opaque()),
+                    GradientStop::new(0.49, mid_l.opaque()),
+                    GradientStop::new(0.51, mid_r.opaque()),
+                    GradientStop::new(1.0, pal.male.opaque()),
+                ],
+                SpreadMode::Pad,
+                Transform::identity(),
+            ) {
+                let paint = Paint {
+                    shader,
+                    anti_alias: true,
+                    ..Paint::default()
+                };
+                self.pm
+                    .fill_path(&path, &paint, FillRule::Winding, self.xform(), None);
+            }
+            if h >= 8.0 {
+                self.draw_line(
+                    x + r,
+                    y + 1.0,
+                    x + w - r,
+                    y + 1.0,
+                    Color::from_rgba8(255, 255, 255, 60),
+                    1.0,
+                );
+            }
+        }
+    }
+}
+
 pub fn rounded_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
     if !x.is_finite() || !y.is_finite() || !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0
     {
@@ -203,14 +516,7 @@ pub fn rounded_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_
 }
 
 pub fn fill_round_rect(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, col: Color) {
-    if let Some(path) = rounded_rect_path(x, y, w, h, r) {
-        let mut paint = Paint {
-            anti_alias: true,
-            ..Paint::default()
-        };
-        paint.set_color(col);
-        pm.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
-    }
+    Canvas::new(pm, 1.0).fill_round_rect(x, y, w, h, r, col);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -224,49 +530,15 @@ pub fn stroke_round_rect(
     col: Color,
     width: f32,
 ) {
-    if let Some(path) = rounded_rect_path(x + 0.5, y + 0.5, (w - 1.0).max(0.5), (h - 1.0).max(0.5), r) {
-        let mut paint = Paint {
-            anti_alias: true,
-            ..Paint::default()
-        };
-        paint.set_color(col);
-        let stroke = Stroke {
-            width,
-            ..Stroke::default()
-        };
-        pm.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
-    }
+    Canvas::new(pm, 1.0).stroke_round_rect(x, y, w, h, r, col, width);
 }
 
 pub fn fill_rect(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, col: Color) {
-    if let Some(rect) = Rect::from_xywh(x, y, w, h) {
-        let mut paint = Paint {
-            anti_alias: true,
-            ..Paint::default()
-        };
-        paint.set_color(col);
-        pm.fill_rect(rect, &paint, Transform::identity(), None);
-    }
+    Canvas::new(pm, 1.0).fill_rect(x, y, w, h, col);
 }
 
 pub fn draw_line(pm: &mut Pixmap, x0: f32, y0: f32, x1: f32, y1: f32, col: Color, width: f32) {
-    let mut pb = PathBuilder::new();
-    pb.move_to(x0, y0);
-    pb.line_to(x1, y1);
-    if let Some(path) = pb.finish() {
-        let mut paint = Paint {
-            anti_alias: true,
-            ..Paint::default()
-        };
-        paint.set_color(col);
-        let stroke = Stroke {
-            width,
-            line_cap: tiny_skia::LineCap::Round,
-            line_join: tiny_skia::LineJoin::Round,
-            ..Stroke::default()
-        };
-        pm.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
-    }
+    Canvas::new(pm, 1.0).draw_line(x0, y0, x1, y1, col, width);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -281,78 +553,19 @@ pub fn draw_dashed_line(
     dash_on: f32,
     dash_off: f32,
 ) {
-    let mut pb = PathBuilder::new();
-    pb.move_to(x0, y0);
-    pb.line_to(x1, y1);
-    if let Some(path) = pb.finish() {
-        let mut paint = Paint {
-            anti_alias: true,
-            ..Paint::default()
-        };
-        paint.set_color(col);
-        let stroke = Stroke {
-            width,
-            dash: StrokeDash::new(vec![dash_on, dash_off], 0.0),
-            ..Stroke::default()
-        };
-        pm.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
-    }
+    Canvas::new(pm, 1.0).draw_dashed_line(x0, y0, x1, y1, col, width, dash_on, dash_off);
 }
 
 pub fn fill_circle(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, col: Color) {
-    if let Some(path) = PathBuilder::from_circle(cx, cy, r) {
-        let mut paint = Paint {
-            anti_alias: true,
-            ..Paint::default()
-        };
-        paint.set_color(col);
-        pm.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
-    }
+    Canvas::new(pm, 1.0).fill_circle(cx, cy, r, col);
 }
 
 pub fn stroke_circle(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, col: Color, width: f32) {
-    if let Some(path) = PathBuilder::from_circle(cx, cy, r) {
-        let mut paint = Paint {
-            anti_alias: true,
-            ..Paint::default()
-        };
-        paint.set_color(col);
-        let stroke = Stroke {
-            width,
-            ..Stroke::default()
-        };
-        pm.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
-    }
+    Canvas::new(pm, 1.0).stroke_circle(cx, cy, r, col, width);
 }
 
 pub fn draw_radial_glow(pm: &mut Pixmap, cx: f32, cy: f32, radius: f32, col: Rgb, alpha: u8) {
-    if radius <= 1.0 || alpha == 0 {
-        return;
-    }
-    let Some(path) = PathBuilder::from_circle(cx, cy, radius) else {
-        return;
-    };
-    let Some(shader) = RadialGradient::new(
-        Point::from_xy(cx, cy),
-        0.0,
-        Point::from_xy(cx, cy),
-        radius,
-        vec![
-            GradientStop::new(0.0, col.color(alpha)),
-            GradientStop::new(0.5, col.color((alpha as f32 * 0.28) as u8)),
-            GradientStop::new(1.0, col.color(0)),
-        ],
-        SpreadMode::Pad,
-        Transform::identity(),
-    ) else {
-        return;
-    };
-    let paint = Paint {
-        shader,
-        anti_alias: true,
-        ..Paint::default()
-    };
-    pm.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+    Canvas::new(pm, 1.0).draw_radial_glow(cx, cy, radius, col, alpha);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -367,47 +580,7 @@ pub fn draw_studio_card(
     base: Rgb,
     border: Rgb,
 ) {
-    let top = if pal.dark {
-        base.blend(Rgb::new(255, 255, 255), 0.05)
-    } else {
-        base
-    };
-    let bot = if pal.dark {
-        base.blend(Rgb::new(6, 8, 15), 0.20)
-    } else {
-        base.blend(Rgb::new(232, 237, 250), 0.26)
-    };
-    if let Some(path) = rounded_rect_path(x, y, w, h, r) {
-        if let Some(shader) = LinearGradient::new(
-            Point::from_xy(x, y),
-            Point::from_xy(x, y + h),
-            vec![
-                GradientStop::new(0.0, top.opaque()),
-                GradientStop::new(1.0, bot.opaque()),
-            ],
-            SpreadMode::Pad,
-            Transform::identity(),
-        ) {
-            let paint = Paint {
-                shader,
-                anti_alias: true,
-                ..Paint::default()
-            };
-            pm.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
-        }
-    }
-    stroke_round_rect(pm, x, y, w, h, r, border.opaque(), 1.0);
-    // Subtle 1px inner top specular highlight
-    let spec_a: u8 = if pal.dark { 24 } else { 180 };
-    draw_line(
-        pm,
-        x + r.max(6.0),
-        y + 1.0,
-        x + w - r.max(6.0),
-        y + 1.0,
-        Color::from_rgba8(255, 255, 255, spec_a),
-        1.0,
-    );
+    Canvas::new(pm, 1.0).draw_studio_card(pal, x, y, w, h, r, base, border);
 }
 
 pub fn draw_f2m_gradient_bar(
@@ -419,38 +592,5 @@ pub fn draw_f2m_gradient_bar(
     h: f32,
     r: f32,
 ) {
-    if let Some(path) = rounded_rect_path(x, y, w, h, r) {
-        let mid_l = pal.female.blend(pal.overlap, 0.45);
-        let mid_r = pal.male.blend(pal.overlap, 0.45);
-        if let Some(shader) = LinearGradient::new(
-            Point::from_xy(x, y),
-            Point::from_xy(x + w, y),
-            vec![
-                GradientStop::new(0.0, pal.female.opaque()),
-                GradientStop::new(0.49, mid_l.opaque()),
-                GradientStop::new(0.51, mid_r.opaque()),
-                GradientStop::new(1.0, pal.male.opaque()),
-            ],
-            SpreadMode::Pad,
-            Transform::identity(),
-        ) {
-            let paint = Paint {
-                shader,
-                anti_alias: true,
-                ..Paint::default()
-            };
-            pm.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
-        }
-        if h >= 8.0 {
-            draw_line(
-                pm,
-                x + r,
-                y + 1.0,
-                x + w - r,
-                y + 1.0,
-                Color::from_rgba8(255, 255, 255, 60),
-                1.0,
-            );
-        }
-    }
+    Canvas::new(pm, 1.0).draw_f2m_gradient_bar(pal, x, y, w, h, r);
 }

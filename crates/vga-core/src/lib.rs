@@ -4,6 +4,7 @@
 pub mod coaching;
 pub mod decoders;
 pub mod dsp;
+pub mod error;
 pub mod export;
 pub mod i18n;
 mod i18n_data;
@@ -17,13 +18,13 @@ pub use coaching::{
     format_markdown_ex, hz_to_note, sanitize_md_inline, CoachItem, PillarText,
 };
 pub use decoders::{
-    butterworth_hp70_f32, butterworth_hp70_f64, decode_memory_file, prepare_audio_from_pcm,
-    resample_sinc_f32, resample_sinc_f64, soft_limit_095, try_decode_wav, AudioData,
-    VGA_MAX_ANALYSIS_SECONDS,
+    butterworth_hp70_f32, butterworth_hp70_f64, decode_memory_file, decode_owned_bytes,
+    prepare_audio_from_pcm, resample_sinc_f32, resample_sinc_f64, soft_limit_095, try_decode_wav,
+    AudioData, VGA_MAX_ANALYSIS_SECONDS,
 };
 pub use dsp::{
     analyze_audio, clamp_f64, compute_calibrated_scores, count_voiced_sec_i16, denoise_live_pcm_f32,
-    estimate_bandwidth, eval_live_buffer, median_copy, percentile_sorted, sigmoid,
+    estimate_bandwidth, eval_live_buffer, median_copy, median_in_place, percentile_sorted, sigmoid,
     spectral_denoise_f64, yin_pitch_track, CalibratedScores, LiveSnapshot, PitchPt, TimelineSeg,
     VgaResult, VowelPt, VGA_GATE_NOISY, VGA_GATE_NORMAL, VGA_GATE_QUIET,
     VGA_LIVE_TARGET_FEMALE_HI, VGA_LIVE_TARGET_FEMALE_LO, VGA_LIVE_TARGET_MALE_HI,
@@ -31,7 +32,13 @@ pub use dsp::{
     VGA_PITCH_BAND_FEMALE_HI, VGA_PITCH_BAND_FEMALE_LO, VGA_PITCH_BAND_MALE_HI,
     VGA_PITCH_BAND_MALE_LO, VGA_PITCH_BAND_NEUTRAL_HI, VGA_PITCH_BAND_NEUTRAL_LO,
 };
-pub use export::{encode_png_bgra_mem, encode_png_rgb_mem, encode_png_rgba_mem, encode_wav_pcm16_mem};
+pub use error::VgaError;
+pub use export::encode_wav_pcm16_mem;
+#[cfg(feature = "png-export")]
+pub use export::{
+    encode_png_bgra_mem, encode_png_opaque_rgba_mem, encode_png_premul_rgba_mem,
+    encode_png_rgb_mem, encode_png_rgba_mem,
+};
 pub use i18n::*;
 pub use session::{
     build_playable_pcm16_pair, fmt_mm2_ss_tenths, fmt_mm_ss_tenths, VGA_MAX_SESSION_TAKES,

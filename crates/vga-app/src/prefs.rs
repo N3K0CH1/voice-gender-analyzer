@@ -1,0 +1,318 @@
+//! Secure cross-platform INI preferences (symlink/FIFO-safe & atomic) and local timestamps.
+
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use chrono::Local;
+use vga_core::{VGA_GATE_NOISY, VGA_GATE_NORMAL, VGA_GATE_QUIET, VGA_LANG_CODES};
+
+pub const SCALE_PRESETS: [i32; 5] = [100, 115, 125, 150, 175];
+
+pub fn normalize_scale_pct(v: i32) -> i32 {
+    let mut best = 100;
+    let mut best_d = u32::MAX;
+    for p in SCALE_PRESETS {
+        let d = v.abs_diff(p);
+        if d < best_d {
+            best_d = d;
+            best = p;
+        }
+    }
+    best
+}
+
+pub fn step_scale(cur: i32, dir: i32) -> i32 {
+    if dir == 0 {
+        return 100;
+    }
+    let norm = normalize_scale_pct(cur);
+    let idx = SCALE_PRESETS.iter().position(|&p| p == norm).unwrap_or(0) as i32;
+    let next = (idx + dir).clamp(0, (SCALE_PRESETS.len() - 1) as i32) as usize;
+    SCALE_PRESETS[next]
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DesktopPrefs {
+    pub lang: String,
+    pub dark: bool,
+    pub expl: String,
+    pub identity: String,
+    pub identity_confirmed: bool,
+    pub gate_idx: usize,
+    pub auto_stop_s: i32,
+    pub auto_boost: bool,
+    pub ui_scale_pct: i32,
+    pub prompt_idx: usize,
+}
+
+impl Default for DesktopPrefs {
+    fn default() -> Self {
+        Self {
+            lang: "en".to_string(),
+            dark: true,
+            expl: "beginner".to_string(),
+            identity: String::new(),
+            identity_confirmed: false,
+            gate_idx: 1,
+            auto_stop_s: 0,
+            auto_boost: true,
+            ui_scale_pct: 100,
+            prompt_idx: 0,
+        }
+    }
+}
+
+impl DesktopPrefs {
+    pub fn gate_multiplier(&self) -> f64 {
+        match self.gate_idx {
+            0 => VGA_GATE_QUIET,
+            2 => VGA_GATE_NOISY,
+            _ => VGA_GATE_NORMAL,
+        }
+    }
+
+    /// Reset visual/recording settings back to studio defaults while preserving
+    /// the user's chosen Language and Voice Coaching Goal (1:1 v1.5.4 parity).
+    pub fn reset_defaults_preserving_lang_and_goal(&self) -> Self {
+        Self {
+            lang: self.lang.clone(),
+            identity: self.identity.clone(),
+            identity_confirmed: self.identity_confirmed,
+            ..Self::default()
+        }
+    }
+
+    pub fn serialize_ini(&self) -> String {
+        format!(
+            "lang={}\ntheme={}\nexpl={}\nidentity={}\nidentity_confirmed={}\ngate_idx={}\nauto_stop={}\nauto_boost={}\nscale={}\n",
+            self.lang,
+            if self.dark { "dark" } else { "light" },
+            self.expl,
+            self.identity,
+            if self.identity_confirmed { 1 } else { 0 },
+            self.gate_idx,
+            self.auto_stop_s,
+            if self.auto_boost { 1 } else { 0 },
+            self.ui_scale_pct,
+        )
+    }
+
+    pub fn parse_ini(txt: &str) -> Self {
+        let mut p = Self::default();
+        let mut saw_idc = false;
+        for raw_line in txt.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with(';') || line.len() >= 120
+            {
+                continue;
+            }
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            let k = k.trim();
+            let v = v.trim();
+            match k {
+                "lang" => {
+                    if VGA_LANG_CODES.contains(&v) {
+                        p.lang = v.to_string();
+                    }
+                }
+                "theme" => match v {
+                    "light" => p.dark = false,
+                    "dark" => p.dark = true,
+                    _ => {}
+                },
+                "expl" => {
+                    if matches!(v, "beginner" | "combined" | "expert") {
+                        p.expl = v.to_string();
+                    }
+                }
+                "identity" => {
+                    if matches!(v, "female" | "male" | "nonbinary") {
+                        p.identity = v.to_string();
+                    }
+                }
+                "identity_confirmed" => {
+                    saw_idc = true;
+                    p.identity_confirmed = v.parse::<i32>().unwrap_or(0) != 0;
+                }
+                "gate_idx" | "gate" => {
+                    if let Ok(gi) = v.parse::<usize>() {
+                        if gi <= 2 {
+                            p.gate_idx = gi;
+                        }
+                    }
+                }
+                "auto_stop" | "stop" => {
+                    if let Ok(as_v) = v.parse::<i32>() {
+                        if matches!(as_v, 0 | 10 | 15 | 30 | 60) {
+                            p.auto_stop_s = as_v;
+                        }
+                    }
+                }
+                "auto_boost" | "boost" => {
+                    p.auto_boost = v.parse::<i32>().unwrap_or(1) != 0;
+                }
+                "scale" => {
+                    if let Ok(sc) = v.parse::<i32>() {
+                        p.ui_scale_pct = normalize_scale_pct(sc);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !saw_idc && matches!(p.identity.as_str(), "female" | "male" | "nonbinary") {
+            p.identity_confirmed = true;
+        }
+        p
+    }
+}
+
+pub fn settings_path() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            let p = PathBuf::from(&appdata);
+            if !appdata.is_empty() && p.is_absolute() {
+                return Some(p.join("VoiceGenderAnalyzer").join("settings.ini"));
+            }
+        }
+        None
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+            if xdg.starts_with('/') {
+                return Some(
+                    PathBuf::from(xdg)
+                        .join("voice-gender-analyzer")
+                        .join("settings.ini"),
+                );
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            if home.starts_with('/') {
+                return Some(
+                    PathBuf::from(home)
+                        .join(".config")
+                        .join("voice-gender-analyzer")
+                        .join("settings.ini"),
+                );
+            }
+        }
+        None
+    }
+}
+
+pub fn load_prefs_from_path(path: &Path) -> DesktopPrefs {
+    // Refuse symlinks or non-regular files (FIFO / device DoS)
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return DesktopPrefs::default();
+    };
+    if !meta.file_type().is_file() {
+        return DesktopPrefs::default();
+    }
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // O_NONBLOCK prevents blocking indefinitely if path is swapped to a FIFO between lstat and open
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let Ok(f) = opts.open(path) else {
+        return DesktopPrefs::default();
+    };
+    if !f.metadata().ok().is_some_and(|m| m.file_type().is_file()) {
+        return DesktopPrefs::default();
+    }
+    let mut s = String::new();
+    if f.take(64 * 1024).read_to_string(&mut s).is_err() {
+        return DesktopPrefs::default();
+    }
+    DesktopPrefs::parse_ini(&s)
+}
+
+pub fn load_prefs() -> DesktopPrefs {
+    match settings_path() {
+        Some(path) => load_prefs_from_path(&path),
+        None => DesktopPrefs::default(),
+    }
+}
+
+pub fn save_prefs_to_path(path: &Path, prefs: &DesktopPrefs) -> bool {
+    let Some(dir) = path.parent() else {
+        return false;
+    };
+    if let Ok(dmeta) = fs::symlink_metadata(dir) {
+        if dmeta.file_type().is_symlink() || !dmeta.file_type().is_dir() {
+            return false;
+        }
+    } else if fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(dmeta) = fs::symlink_metadata(dir) {
+            if dmeta.file_type().is_dir() && !dmeta.file_type().is_symlink() {
+                let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+            }
+        }
+    }
+    // Reject overwriting through a pre-existing symlink at target path
+    if let Ok(tmeta) = fs::symlink_metadata(path) {
+        if tmeta.file_type().is_symlink() || !tmeta.file_type().is_file() {
+            return false;
+        }
+    }
+
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    let body = prefs.serialize_ini();
+    for _ in 0..8 {
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = dir.join(format!("settings.ini.tmp.{}.{seq}", std::process::id()));
+        let mut opts = fs::OpenOptions::new();
+        opts.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+        }
+        match opts.open(&tmp_path) {
+            Ok(mut f) => {
+                if f.write_all(body.as_bytes()).is_ok() && f.sync_all().is_ok() {
+                    drop(f);
+                    if fs::rename(&tmp_path, path).is_ok() {
+                        return true;
+                    }
+                    let _ = fs::remove_file(&tmp_path);
+                } else {
+                    drop(f);
+                    let _ = fs::remove_file(&tmp_path);
+                }
+                return false;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+pub fn save_prefs(prefs: &DesktopPrefs) {
+    if let Some(path) = settings_path() {
+        let _ = save_prefs_to_path(&path, prefs);
+    }
+}
+
+pub fn capture_local_datetime() -> (String, String) {
+    let now = Local::now();
+    (
+        now.format("%Y-%m-%d %H:%M:%S").to_string(),
+        now.format("%Y%m%d_%H%M%S").to_string(),
+    )
+}

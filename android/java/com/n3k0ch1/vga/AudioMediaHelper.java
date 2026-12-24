@@ -158,16 +158,16 @@ public final class AudioMediaHelper {
         return (t instanceof FileNotFoundException) && !isPermissionDeniedError(t);
     }
 
-    public static String formatUriErrorForUser(Throwable t, String lang) {
+    public static String formatUriErrorForUser(Throwable t) {
         if (isPermissionDeniedError(t)) {
-            return UiStrings.unreadableUriError(lang);
+            return "Android blocked direct access to this file path. Please use Open Audio to pick it.";
         }
         if (isFileMissingError(t)) {
-            return UiStrings.missingUriError(lang);
+            return "Audio file could not be found or opened.";
         }
         String msg = (t != null) ? t.getMessage() : null;
         if (msg == null || msg.trim().isEmpty() || "null".equalsIgnoreCase(msg.trim())) {
-            return UiStrings.missingUriError(lang);
+            return "Audio file could not be read.";
         }
         return msg.trim();
     }
@@ -359,7 +359,7 @@ public final class AudioMediaHelper {
         if (parent != null && !parent.exists()) {
             parent.mkdirs();
         }
-        File tmp = new File(parent, outFile.getName() + ".tmp");
+        File tmp = File.createTempFile("vga_exp_", ".tmp", parent);
         boolean renamed = false;
         try {
             try (FileOutputStream fos = new FileOutputStream(tmp);
@@ -564,15 +564,32 @@ public final class AudioMediaHelper {
             }
             extractor.selectTrack(trackIdx);
 
-            int sampleRate = format.containsKey(MediaFormat.KEY_SAMPLE_RATE)
-                ? format.getInteger(MediaFormat.KEY_SAMPLE_RATE) : 44100;
+            int sampleRate = 44100;
+            try {
+                if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                    sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                }
+            } catch (Throwable ignored) {}
             sampleRate = Math.max(4000, Math.min(384000, sampleRate));
-            int channels = format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
-                ? Math.max(1, format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)) : 1;
-            int bitRate = format.containsKey(MediaFormat.KEY_BIT_RATE)
-                ? format.getInteger(MediaFormat.KEY_BIT_RATE) : 0;
-            double totalDurS = format.containsKey(MediaFormat.KEY_DURATION)
-                ? (format.getLong(MediaFormat.KEY_DURATION) / 1_000_000.0) : 0.0;
+            int channels = 1;
+            try {
+                if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                    channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                }
+            } catch (Throwable ignored) {}
+            channels = Math.max(1, Math.min(32, channels));
+            int bitRate = 0;
+            try {
+                if (format.containsKey(MediaFormat.KEY_BIT_RATE)) {
+                    bitRate = Math.max(0, format.getInteger(MediaFormat.KEY_BIT_RATE));
+                }
+            } catch (Throwable ignored) {}
+            double totalDurS = 0.0;
+            try {
+                if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                    totalDurS = Math.max(0.0, format.getLong(MediaFormat.KEY_DURATION) / 1_000_000.0);
+                }
+            } catch (Throwable ignored) {}
             String codecName = codecNameFromMime(mime);
 
             codec = MediaCodec.createDecoderByType(mime);
@@ -630,10 +647,14 @@ public final class AudioMediaHelper {
                         decimCount = 0;
                     }
                     if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                        channels = Math.max(1, of.getInteger(MediaFormat.KEY_CHANNEL_COUNT));
+                        try {
+                            channels = Math.max(1, Math.min(32, of.getInteger(MediaFormat.KEY_CHANNEL_COUNT)));
+                        } catch (Throwable ignored) {}
                     }
                     if (Build.VERSION.SDK_INT >= 24 && of.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
-                        pcmEncoding = of.getInteger(MediaFormat.KEY_PCM_ENCODING);
+                        try {
+                            pcmEncoding = of.getInteger(MediaFormat.KEY_PCM_ENCODING);
+                        } catch (Throwable ignored) {}
                     }
                 } else if (outIdx < 0) {
                     idleIters++;
@@ -711,7 +732,7 @@ public final class AudioMediaHelper {
             }
 
             if (outLen < effSr / 4) {
-                throw new IOException(UiStrings.errDecodeShort(langCode != null ? langCode : "en"));
+                throw new IOException("Audio clip is too short or silent to decode.");
             }
             String fmtName = (extHint != null && !extHint.isEmpty()) ? extHint : codecName;
             double durOut = (totalDurS > 0.0) ? totalDurS : ((double) outLen / (double) effSr);

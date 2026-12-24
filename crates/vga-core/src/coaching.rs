@@ -1,8 +1,78 @@
 //! Privacy-gated 16-language personalized voice coaching, pillar text builders,
 //! beginner summary builder, and locale-independent RFC 8259 JSON & sanitized Markdown formatters.
 
-use crate::dsp::VgaResult;
+use crate::dsp::{CalibratedScores, VgaResult};
 use crate::i18n::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NbGlottalDir {
+    None,
+    TooAiry,
+    AiryAndFry,
+    HeavyOrFry,
+}
+
+/// Zero-allocation stack-resident copy of scrubbed scalar fields from `VgaResult`
+/// (eliminates 8x deep `Vec`/`String` clones per JSON/Markdown export).
+struct ScrubbedScalars {
+    total_duration_s: f64,
+    analyzed_duration_s: f64,
+    orig_sr: u32,
+    orig_ch: u32,
+    bit_rate: u32,
+    orig_peak_dbfs: f64,
+    orig_rms_dbfs: f64,
+    clipped_pct: f64,
+    snr_db: f64,
+    effective_bandwidth_hz: i32,
+    gain_applied_db: f64,
+    noise_reduced: bool,
+    scores: CalibratedScores,
+    female_pct: f64,
+    male_pct: f64,
+    voiced_frames_total: usize,
+    modal_voiced_frames: usize,
+    clean_vowel_frames: usize,
+    voiced_duration_s: f64,
+    vocal_fry_pct: f64,
+    octave_corrections_count: usize,
+    has_bimodal: bool,
+    bimodal_d: f64,
+    bimodal_pct1: f64,
+    bimodal_hz1: f64,
+    bimodal_pct2: f64,
+    bimodal_hz2: f64,
+    f0_median: f64,
+    f0_mean: f64,
+    f0_std_hz: f64,
+    f0_std_st: f64,
+    f0_p10: f64,
+    f0_p25: f64,
+    f0_p75: f64,
+    f0_p90: f64,
+    f0_min: f64,
+    f0_max: f64,
+    jitter_local_pct: f64,
+    shimmer_local_pct: f64,
+    f1_median: f64,
+    f2_median: f64,
+    f3_median: f64,
+    f4_median: f64,
+    delta_f_hz: f64,
+    vtl_cm: f64,
+    f1_open_median: f64,
+    f2_front_median: f64,
+    f2_p75: f64,
+    has_h1_h2: bool,
+    has_h1_a3: bool,
+    h1_h2_median_db: f64,
+    h1_h2_mean_db: f64,
+    h1_a3_median_db: f64,
+    hnr_median_db: f64,
+    sibilant_frames: usize,
+    sibilant_cog_hz: f64,
+    sibilant_peak_hz: f64,
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct CoachItem {
@@ -86,8 +156,19 @@ pub fn build_coaching(r_in: &VgaResult, identity: &str, lang: &str, max_items: u
     if max_items == 0 {
         return Vec::new();
     }
-    let r_scrubbed = scrub_result_scalars(r_in);
-    let r = &r_scrubbed;
+    let s = scrub_scalars(r_in);
+    build_coaching_inner(&s, identity, lang, max_items)
+}
+
+fn build_coaching_inner(
+    r: &ScrubbedScalars,
+    identity: &str,
+    lang: &str,
+    max_items: usize,
+) -> Vec<CoachItem> {
+    if max_items == 0 {
+        return Vec::new();
+    }
     let is_f = identity == "female";
     let is_m = identity == "male";
     let is_nb = identity == "nonbinary";
@@ -108,7 +189,7 @@ pub fn build_coaching(r_in: &VgaResult, identity: &str, lang: &str, max_items: u
     let mut nb_pitch_dir = 0i32;
     let mut nb_vtl_dir = 0i32;
     let mut nb_vw_dir = 0i32;
-    let mut nb_gl_dir = 0i32;
+    let mut nb_gl_dir = NbGlottalDir::None;
     let mut nb_sib_dir = 0i32;
     let mut nb_pros_dir = 0i32;
 
@@ -979,7 +1060,7 @@ pub fn build_coaching(r_in: &VgaResult, identity: &str, lang: &str, max_items: u
             let high_fry = r.vocal_fry_pct > 5.0;
             if too_airy || too_heavy || high_fry {
                 let (title, what) = if too_airy && !high_fry {
-                    nb_gl_dir = -1;
+                    nb_gl_dir = NbGlottalDir::TooAiry;
                     (
                         if de { "Etwas mehr klaren Stimmkern statt starker Luftigkeit" } else { "Engage Slightly Cleaner Cord Closure (Less Breathiness)" },
                         if de {
@@ -989,7 +1070,7 @@ pub fn build_coaching(r_in: &VgaResult, identity: &str, lang: &str, max_items: u
                         },
                     )
                 } else if too_airy && high_fry {
-                    nb_gl_dir = 2;
+                    nb_gl_dir = NbGlottalDir::AiryAndFry;
                     (
                         if de { "Ruhigen Atemfluss ohne Knarren & übermäßigen Hauch finden" } else { "Balance Steady Airflow Without Breathiness or Fry" },
                         if de {
@@ -999,7 +1080,7 @@ pub fn build_coaching(r_in: &VgaResult, identity: &str, lang: &str, max_items: u
                         },
                     )
                 } else {
-                    nb_gl_dir = 1;
+                    nb_gl_dir = NbGlottalDir::HeavyOrFry;
                     (
                         if de { "Stimmansatz minimal weicher machen & Knarren reduzieren" } else { "Lighten Heavy Glottal Weight & Reduce Vocal Fry" },
                         if de {
@@ -1271,8 +1352,10 @@ pub fn build_coaching(r_in: &VgaResult, identity: &str, lang: &str, max_items: u
                             (coach_dir2_str(0, li, 0), coach_dir2_str(0, li, 1), coach_dir2_str(0, li, 2))
                         } else if is_f && f_fry_only {
                             (coach_dir2_str(1, li, 0), coach_dir2_str(1, li, 1), coach_dir2_str(1, li, 2))
-                        } else if is_nb && nb_gl_dir < 0 {
+                        } else if is_nb && nb_gl_dir == NbGlottalDir::TooAiry {
                             (nb_dir_str(3, li, 0), nb_dir_str(3, li, 1), nb_dir_str(3, li, 2))
+                        } else if is_nb && matches!(nb_gl_dir, NbGlottalDir::AiryAndFry | NbGlottalDir::HeavyOrFry) {
+                            (coach_extra_str(6, li, 0), coach_extra_str(6, li, 1), coach_extra_str(6, li, 2))
                         } else {
                             let esl = if is_f { 0 } else if is_m { 3 } else { 6 };
                             (coach_extra_str(esl, li, 0), coach_extra_str(esl, li, 1), coach_extra_str(esl, li, 2))
@@ -1346,8 +1429,19 @@ pub fn build_pillar_text(r_in: &VgaResult, idx: usize, lang: &str, expl_mode: &s
     if idx >= 5 {
         return PillarText::default();
     }
-    let r = scrub_result_scalars(r_in);
-    let r = &r;
+    let s = scrub_scalars(r_in);
+    build_pillar_text_inner(&s, idx, lang, expl_mode)
+}
+
+fn build_pillar_text_inner(
+    r: &ScrubbedScalars,
+    idx: usize,
+    lang: &str,
+    expl_mode: &str,
+) -> PillarText {
+    if idx >= 5 {
+        return PillarText::default();
+    }
     let li = lang_idx(lang);
     let beg = expl_mode == "beginner";
     let exp_only = expl_mode == "expert";
@@ -1364,22 +1458,22 @@ pub fn build_pillar_text(r_in: &VgaResult, idx: usize, lang: &str, expl_mode: &s
     };
     let na_s = ui_str(li, U_NA);
 
-    let name = VGA_PILLAR_NAME[idx][li].to_string();
+    let name = pillar_name(idx, li).to_string();
     let short_name = ui_str(li, U_AX_PITCH + idx).to_string();
-    let reference_norms = VGA_PILLAR_NORMS[idx][li].to_string();
+    let reference_norms = pillar_norms(idx, li).to_string();
 
     let (status, measured_summary) = match idx {
         0 => {
             let st = ui_str(li, U_ACTIVE).to_string();
             let meas = if beg {
                 fmt_c_template(
-                    VGA_MEAS_FMT_PITCH_BEG[li],
+                    meas_fmt_pitch_beg(li),
                     &[FmtArg::Float(r.f0_median), FmtArg::Float(r.f0_p10), FmtArg::Float(r.f0_p90)],
                 )
             } else {
                 format!(
                     "{} {:.1} Hz (P10-P90: {:.0}-{:.0} Hz, sigma={:.1} st)",
-                    VGA_MD_LBL[5][li],
+                    md_lbl(5, li),
                     fin(r.f0_median),
                     fin(r.f0_p10),
                     fin(r.f0_p90),
@@ -1403,7 +1497,7 @@ pub fn build_pillar_text(r_in: &VgaResult, idx: usize, lang: &str, expl_mode: &s
             let cf4 = if r.f4_median.is_finite() && r.f4_median > 0.0 { format!("{:.0} Hz", fin_round(r.f4_median, 0)) } else { na_s.into() };
             let cvtl = if r.vtl_cm.is_finite() && r.vtl_cm > 0.0 { format!("{:.2} cm", fin_round(r.vtl_cm, 2)) } else { na_s.into() };
             let meas = if !has {
-                VGA_PILLAR_MSG[1][4][li].to_string()
+                pillar_msg(1, 4, li).to_string()
             } else if beg {
                 if r.vtl_cm.is_finite() && r.vtl_cm > 0.0 {
                     format!("VTL: {cvtl}")
@@ -1420,7 +1514,7 @@ pub fn build_pillar_text(r_in: &VgaResult, idx: usize, lang: &str, expl_mode: &s
             let cf1 = if r.f1_open_median.is_finite() && r.f1_open_median > 0.0 { format!("{:.0}", fin_round(r.f1_open_median, 0)) } else { "--".into() };
             let cf2 = if r.f2_p75.is_finite() && r.f2_p75 > 0.0 { format!("{:.0}", fin_round(r.f2_p75, 0)) } else { "--".into() };
             let meas = if !has {
-                VGA_PILLAR_MSG[2][4][li].to_string()
+                pillar_msg(2, 4, li).to_string()
             } else {
                 format!("F1={cf1} Hz, F2 (P75)={cf2} Hz")
             };
@@ -1458,11 +1552,11 @@ pub fn build_pillar_text(r_in: &VgaResult, idx: usize, lang: &str, expl_mode: &s
         }
     };
 
-    let expl = VGA_PILLAR_MSG[idx][0][li];
+    let expl = pillar_msg(idx, 0, li);
     let interp = if idx == 4 && !has && r.effective_bandwidth_hz < 9200 {
-        VGA_PILLAR_SIB_LOW_BW[li]
+        pillar_sib_low_bw(li)
     } else {
-        VGA_PILLAR_MSG[idx][bi][li]
+        pillar_msg(idx, bi, li)
     };
     let interpretation = if exp_only {
         interp.to_string()
@@ -1489,23 +1583,26 @@ fn strip_end_punct(src: &str) -> String {
 }
 
 pub fn build_beginner_summary(r_in: &VgaResult, lang: &str) -> String {
-    let r = scrub_result_scalars(r_in);
-    let r = &r;
+    let s = scrub_scalars(r_in);
+    build_beginner_summary_inner(&s, lang)
+}
+
+fn build_beginner_summary_inner(r: &ScrubbedScalars, lang: &str) -> String {
     let li = lang_idx(lang);
     let verdict = tr_verdict(r.scores.verdict_code, lang);
     let conf = tr_conf(r.scores.conf_code, lang);
     let p0 = r.scores.probs[0];
     let p_band_raw = if p0 >= 0.62 {
-        VGA_PILLAR_MSG[0][1][li]
+        pillar_msg(0, 1, li)
     } else if p0 <= 0.38 {
-        VGA_PILLAR_MSG[0][3][li]
+        pillar_msg(0, 3, li)
     } else {
-        VGA_PILLAR_MSG[0][2][li]
+        pillar_msg(0, 2, li)
     };
     let p_band = strip_end_punct(p_band_raw);
 
     let mut out = fmt_c_template(
-        VGA_SUM_LINE1[li],
+        sum_line1(li),
         &[
             FmtArg::Float(fin(r.female_pct)),
             FmtArg::Float(fin(r.male_pct)),
@@ -1514,22 +1611,22 @@ pub fn build_beginner_summary(r_in: &VgaResult, lang: &str) -> String {
         ],
     );
     out.push_str(&fmt_c_template(
-        VGA_SUM_PITCH_FMT[li],
+        sum_pitch_fmt(li),
         &[FmtArg::Float(fin(r.f0_median)), FmtArg::Str(&p_band)],
     ));
 
     if r.scores.has_prob[1] && r.vtl_cm.is_finite() && r.vtl_cm > 0.0 {
         let p1 = r.scores.probs[1];
         let v_band_raw = if p1 >= 0.62 {
-            VGA_PILLAR_MSG[1][1][li]
+            pillar_msg(1, 1, li)
         } else if p1 <= 0.38 {
-            VGA_PILLAR_MSG[1][3][li]
+            pillar_msg(1, 3, li)
         } else {
-            VGA_PILLAR_MSG[1][2][li]
+            pillar_msg(1, 2, li)
         };
         let v_band = strip_end_punct(v_band_raw);
         out.push_str(&fmt_c_template(
-            VGA_SUM_VTL_FMT[li],
+            sum_vtl_fmt(li),
             &[FmtArg::Float(fin(r.vtl_cm)), FmtArg::Str(&v_band)],
         ));
     }
@@ -1544,7 +1641,7 @@ pub fn build_beginner_summary(r_in: &VgaResult, lang: &str) -> String {
     }
     if r.sibilant_cog_hz.is_finite() && r.sibilant_cog_hz > 0.0 {
         if !extra.is_empty() {
-            extra.push_str(VGA_JOIN_AND[li]);
+            extra.push_str(join_and(li));
         }
         extra.push_str(&format!(
             "{} {:.0} Hz",
@@ -1553,7 +1650,7 @@ pub fn build_beginner_summary(r_in: &VgaResult, lang: &str) -> String {
         ));
     }
     if !extra.is_empty() {
-        out.push_str(VGA_SUM_CLUES_PFX[li]);
+        out.push_str(sum_clues_pfx(li));
         out.push_str(&extra);
         out.push_str(if li == 9 || li == 10 { "。" } else { "." });
     }
@@ -1584,7 +1681,7 @@ pub fn format_json(
     proc_ms: f64,
     include_arrays: bool,
 ) -> String {
-    let r = &scrub_result_scalars(r_in);
+    let r = &scrub_scalars(r_in);
     let mut sb = String::with_capacity(16384);
     let li = lang_idx(lang);
     let verdict = tr_verdict(r.scores.verdict_code, lang);
@@ -1592,11 +1689,11 @@ pub fn format_json(
     let f0_note = hz_to_note(r.f0_median);
 
     sb.push_str("{\n  \"metadata\": {\n    \"filename\": ");
-    push_json_str(&mut sb, &r.filename);
+    push_json_str(&mut sb, &r_in.filename);
     sb.push_str(",\n    \"format_name\": ");
-    push_json_str(&mut sb, &r.format_name);
+    push_json_str(&mut sb, &r_in.format_name);
     sb.push_str(",\n    \"codec\": ");
-    push_json_str(&mut sb, &r.codec);
+    push_json_str(&mut sb, &r_in.codec);
     sb.push_str(&format!(
         ",\n    \"total_duration_s\": {:.2},\n    \"analyzed_duration_s\": {:.2},\n    \"orig_sample_rate\": {},\n    \"orig_channels\": {},\n    \"bit_rate\": {},\n    \"orig_peak_dbfs\": {:.1},\n    \"orig_rms_dbfs\": {:.1},\n    \"clipped_pct\": {:.3},\n    \"snr_db\": {:.1},\n    \"effective_bandwidth_hz\": {},\n    \"gain_applied_db\": {:.1},\n    \"noise_reduced\": {}\n  }},\n",
         fin_round(r.total_duration_s, 2),
@@ -1695,10 +1792,10 @@ pub fn format_json(
     }
     sb.push_str(&format!(
         "  \"processing_time_ms\": {:.1},\n  \"dsp_backend_mode\": \"Native Compiled Rust (vga-core)\",\n",
-        fin_round(proc_ms, 1)
+        fin_round(proc_ms, 1).max(0.0)
     ));
 
-    let bsum = build_beginner_summary(r, lang);
+    let bsum = build_beginner_summary_inner(r, lang);
     sb.push_str("  \"beginner_summary\": ");
     push_json_str(&mut sb, &bsum);
     sb.push_str(",\n");
@@ -1706,7 +1803,7 @@ pub fn format_json(
     const PIDS: [&str; 5] = ["pitch", "vtl", "vowel", "glottal", "sibilant"];
     sb.push_str("  \"pillars\": [\n");
     for (i, pid) in PIDS.iter().enumerate() {
-        let pt = build_pillar_text(r, i, lang, expl_mode);
+        let pt = build_pillar_text_inner(r, i, lang, expl_mode);
         sb.push_str("    {\n      \"pillar_id\": ");
         push_json_str(&mut sb, pid);
         sb.push_str(",\n      \"name\": ");
@@ -1737,7 +1834,7 @@ pub fn format_json(
     }
     sb.push_str("  ],\n");
 
-    let coach = build_coaching(r, identity, lang, 8);
+    let coach = build_coaching_inner(r, identity, lang, 8);
     sb.push_str("  \"coaching\": [\n");
     for (i, c) in coach.iter().enumerate() {
         sb.push_str("    {\"key\": ");
@@ -1766,19 +1863,19 @@ pub fn format_json(
     sb.push_str("  \"warnings\": [");
     let mut first_w = true;
     if r.clipped_pct > 0.5 {
-        push_json_str(&mut sb, VGA_WARN_TBL[0][li]);
+        push_json_str(&mut sb, warn_str(0, li));
         first_w = false;
     }
     if r.snr_db < 10.0 {
         if !first_w {
             sb.push_str(", ");
         }
-        push_json_str(&mut sb, VGA_WARN_TBL[1][li]);
+        push_json_str(&mut sb, warn_str(1, li));
         first_w = false;
     }
     if r.has_bimodal {
         let msg = fmt_c_template(
-            VGA_WARN_TBL[2][li],
+            warn_str(2, li),
             &[
                 FmtArg::Float(fin(r.bimodal_d)),
                 FmtArg::Float(fin(r.bimodal_pct1)),
@@ -1806,7 +1903,7 @@ pub fn format_json(
     };
     if r.scores.has_prob[1] && (r.scores.probs[0] - r.scores.probs[1]).abs() >= 0.45 {
         let msg = fmt_c_template(
-            VGA_DIAG_TBL[0][li],
+            diag_str(0, li),
             &[
                 FmtArg::Float(fin(r.scores.probs[0] * 100.0)),
                 FmtArg::Float(fin(r.scores.probs[1] * 100.0)),
@@ -1828,36 +1925,36 @@ pub fn format_json(
         } else {
             4
         };
-        push_diag(&mut sb, VGA_DIAG_TBL[d_slot][li]);
+        push_diag(&mut sb, diag_str(d_slot, li));
     } else if r.scores.has_prob[1] && r.scores.probs[0] >= 0.75 && r.scores.probs[1] >= 0.75 {
         let has_soft = r.scores.has_prob[3] && r.scores.probs[3] >= 0.60;
-        push_diag(&mut sb, VGA_DIAG_TBL[if has_soft { 5 } else { 6 }][li]);
+        push_diag(&mut sb, diag_str(if has_soft { 5 } else { 6 }, li));
     } else if r.scores.has_prob[1] && r.scores.probs[0] <= 0.25 && r.scores.probs[1] <= 0.25 {
         let has_soft = r.scores.has_prob[3] && r.scores.probs[3] <= 0.40;
         push_diag(
             &mut sb,
             if has_soft {
-                VGA_DIAG_TBL[7][li]
+                diag_str(7, li)
             } else {
-                VGA_DIAG_MALE_BASIC[li]
+                diag_male_basic(li)
             },
         );
     }
     if r.octave_corrections_count > 0 {
         let msg = fmt_c_template(
-            VGA_DIAG_TBL[8][li],
+            diag_str(8, li),
             &[FmtArg::Int(r.octave_corrections_count as i64)],
         );
         push_diag(&mut sb, &msg);
     }
     if r.noise_reduced {
-        push_diag(&mut sb, VGA_DIAG_NOISE_REDUCED[li]);
+        push_diag(&mut sb, diag_noise_reduced(li));
     }
     sb.push_str("],\n");
 
     // Timeline segments
     sb.push_str("  \"timeline_segments\": [\n");
-    for (i, s) in r.segments.iter().enumerate() {
+    for (i, s) in r_in.segments.iter().enumerate() {
         sb.push_str(&format!(
             "    {{\"t_start\": {:.2}, \"t_end\": {:.2}, \"rms\": {:.4}, ",
             fin_round(s.t_start, 2),
@@ -1881,7 +1978,7 @@ pub fn format_json(
                 sb.push_str(&format!("\"{k}\": null, "));
             }
         }
-        let comma = if i + 1 < r.segments.len() { "," } else { "" };
+        let comma = if i + 1 < r_in.segments.len() { "," } else { "" };
         if s.local_female_pct.is_finite() && s.local_female_pct >= 0.0 {
             sb.push_str(&format!(
                 "\"local_female_pct\": {:.1}}}{comma}\n",
@@ -1895,19 +1992,19 @@ pub fn format_json(
 
     if include_arrays {
         sb.push_str(",\n  \"pitch_curve\": [");
-        let step = if r.pitch_curve.len() > 1200 {
-            (r.pitch_curve.len() / 1200).max(1)
+        let step = if r_in.pitch_curve.len() > 1200 {
+            (r_in.pitch_curve.len() / 1200).max(1)
         } else {
             1
         };
         let mut first_p = true;
         let mut i = 0;
-        while i < r.pitch_curve.len() {
+        while i < r_in.pitch_curve.len() {
             if !first_p {
                 sb.push(',');
             }
             first_p = false;
-            let pt = r.pitch_curve[i];
+            let pt = r_in.pitch_curve[i];
             if pt.f0.is_finite() && pt.f0 > 0.0 {
                 sb.push_str(&format!(
                     "[{:.2}, {:.1}, {:.3}]",
@@ -1925,36 +2022,36 @@ pub fn format_json(
             i += step;
         }
         sb.push_str("],\n  \"vowel_points\": [");
-        let vstep = if r.vowel_points.len() > 400 {
-            (r.vowel_points.len() / 400).max(1)
+        let vstep = if r_in.vowel_points.len() > 400 {
+            (r_in.vowel_points.len() / 400).max(1)
         } else {
             1
         };
         let mut first_vp = true;
         let mut i = 0;
-        while i < r.vowel_points.len() {
+        while i < r_in.vowel_points.len() {
             if !first_vp {
                 sb.push(',');
             }
             first_vp = false;
-            let vp = r.vowel_points[i];
+            let vp = r_in.vowel_points[i];
             sb.push_str(&format!("[{:.0}, {:.0}]", fin_round(vp.f1, 0), fin_round(vp.f2, 0)));
             i += vstep;
         }
         sb.push_str("],\n  \"modal_f0_values\": [");
-        let mstep = if r.modal_f0_values.len() > 600 {
-            (r.modal_f0_values.len() / 600).max(1)
+        let mstep = if r_in.modal_f0_values.len() > 600 {
+            (r_in.modal_f0_values.len() / 600).max(1)
         } else {
             1
         };
         let mut first_m = true;
         let mut i = 0;
-        while i < r.modal_f0_values.len() {
+        while i < r_in.modal_f0_values.len() {
             if !first_m {
                 sb.push(',');
             }
             first_m = false;
-            sb.push_str(&format!("{:.1}", fin_round(r.modal_f0_values[i], 1)));
+            sb.push_str(&format!("{:.1}", fin_round(r_in.modal_f0_values[i], 1)));
             i += mstep;
         }
         sb.push(']');
@@ -1978,31 +2075,7 @@ pub fn sanitize_md_inline(src: &str) -> String {
     out
 }
 
-fn scrub_result_scalars(src: &VgaResult) -> VgaResult {
-    let mut dst = src.clone();
-    dst.total_duration_s = fin_round(dst.total_duration_s, 2).max(0.0);
-    dst.analyzed_duration_s = fin_round(dst.analyzed_duration_s, 2).max(0.0);
-    dst.orig_peak_dbfs = fin_round(dst.orig_peak_dbfs, 1);
-    dst.orig_rms_dbfs = fin_round(dst.orig_rms_dbfs, 1);
-    dst.clipped_pct = fin_round(dst.clipped_pct, 3).max(0.0);
-    dst.snr_db = fin_round(dst.snr_db, 1);
-    dst.gain_applied_db = fin_round(dst.gain_applied_db, 1);
-    dst.female_pct = fin_round(dst.female_pct, 1).clamp(0.0, 100.0);
-    dst.male_pct = fin_round(dst.male_pct, 1).clamp(0.0, 100.0);
-    dst.voiced_duration_s = fin_round(dst.voiced_duration_s, 2).max(0.0);
-    dst.vocal_fry_pct = fin_round(dst.vocal_fry_pct, 1).clamp(0.0, 100.0);
-    dst.f0_median = fin_round(dst.f0_median, 1).max(0.0);
-    dst.f0_mean = fin_round(dst.f0_mean, 1).max(0.0);
-    dst.f0_std_hz = fin_round(dst.f0_std_hz, 1).max(0.0);
-    dst.f0_std_st = fin_round(dst.f0_std_st, 2).max(0.0);
-    dst.f0_p10 = fin_round(dst.f0_p10, 1).max(0.0);
-    dst.f0_p25 = fin_round(dst.f0_p25, 1).max(0.0);
-    dst.f0_p75 = fin_round(dst.f0_p75, 1).max(0.0);
-    dst.f0_p90 = fin_round(dst.f0_p90, 1).max(0.0);
-    dst.f0_min = fin_round(dst.f0_min, 1).max(0.0);
-    dst.f0_max = fin_round(dst.f0_max, 1).max(0.0);
-    dst.jitter_local_pct = fin_round(dst.jitter_local_pct, 2).max(0.0);
-    dst.shimmer_local_pct = fin_round(dst.shimmer_local_pct, 2).max(0.0);
+fn scrub_scalars(src: &VgaResult) -> ScrubbedScalars {
     let scrub_pos = |v: f64, dec: u32| -> f64 {
         if v.is_finite() && v > 0.0 && v <= 1e12 {
             fin_round(v, dec)
@@ -2010,60 +2083,112 @@ fn scrub_result_scalars(src: &VgaResult) -> VgaResult {
             -1.0
         }
     };
-    dst.f1_median = scrub_pos(dst.f1_median, 1);
-    dst.f2_median = scrub_pos(dst.f2_median, 1);
-    dst.f3_median = scrub_pos(dst.f3_median, 1);
-    dst.f4_median = scrub_pos(dst.f4_median, 1);
-    dst.delta_f_hz = scrub_pos(dst.delta_f_hz, 1);
-    dst.vtl_cm = scrub_pos(dst.vtl_cm, 2);
-    dst.f1_open_median = scrub_pos(dst.f1_open_median, 1);
-    dst.f2_front_median = scrub_pos(dst.f2_front_median, 1);
-    dst.f2_p75 = scrub_pos(dst.f2_p75, 1);
-    if !dst.h1_h2_median_db.is_finite()
-        || !dst.h1_h2_mean_db.is_finite()
-        || dst.h1_h2_median_db.abs() > 1e12
-        || dst.h1_h2_mean_db.abs() > 1e12
+    let (has_h1_h2, h1_h2_median_db, h1_h2_mean_db) = if !src.h1_h2_median_db.is_finite()
+        || !src.h1_h2_mean_db.is_finite()
+        || src.h1_h2_median_db.abs() > 1e12
+        || src.h1_h2_mean_db.abs() > 1e12
     {
-        dst.has_h1_h2 = false;
-        dst.h1_h2_median_db = 0.0;
-        dst.h1_h2_mean_db = 0.0;
+        (false, 0.0, 0.0)
     } else {
-        dst.h1_h2_median_db = fin_round(dst.h1_h2_median_db, 2);
-        dst.h1_h2_mean_db = fin_round(dst.h1_h2_mean_db, 2);
-    }
-    if !dst.h1_a3_median_db.is_finite() || dst.h1_a3_median_db.abs() > 1e12 {
-        dst.has_h1_a3 = false;
-        dst.h1_a3_median_db = 0.0;
-    } else {
-        dst.h1_a3_median_db = fin_round(dst.h1_a3_median_db, 2);
-    }
-    if !dst.hnr_median_db.is_finite() || dst.hnr_median_db.abs() > 1e12 {
-        dst.hnr_median_db = -100.0;
-    } else {
-        dst.hnr_median_db = fin_round(dst.hnr_median_db, 1);
-    }
-    if !dst.sibilant_cog_hz.is_finite()
-        || !dst.sibilant_peak_hz.is_finite()
-        || dst.sibilant_cog_hz <= 0.0
-        || dst.sibilant_cog_hz > 1e12
-        || dst.sibilant_peak_hz > 1e12
-    {
-        dst.sibilant_cog_hz = -1.0;
-        dst.sibilant_peak_hz = -1.0;
-    } else {
-        dst.sibilant_cog_hz = fin_round(dst.sibilant_cog_hz, 0);
-        dst.sibilant_peak_hz = fin_round(dst.sibilant_peak_hz, 0).max(0.0);
-    }
-    for i in 0..5 {
-        if !dst.scores.probs[i].is_finite() {
-            dst.scores.has_prob[i] = false;
-            dst.scores.probs[i] = 0.5;
+        (
+            src.has_h1_h2,
+            fin_round(src.h1_h2_median_db, 2),
+            fin_round(src.h1_h2_mean_db, 2),
+        )
+    };
+    let (has_h1_a3, h1_a3_median_db) =
+        if !src.h1_a3_median_db.is_finite() || src.h1_a3_median_db.abs() > 1e12 {
+            (false, 0.0)
         } else {
-            dst.scores.probs[i] = dst.scores.probs[i].clamp(0.0, 1.0);
+            (src.has_h1_a3, fin_round(src.h1_a3_median_db, 2))
+        };
+    let hnr_median_db = if !src.hnr_median_db.is_finite() || src.hnr_median_db.abs() > 1e12 {
+        -100.0
+    } else {
+        fin_round(src.hnr_median_db, 1)
+    };
+    let (sibilant_cog_hz, sibilant_peak_hz) = if !src.sibilant_cog_hz.is_finite()
+        || !src.sibilant_peak_hz.is_finite()
+        || src.sibilant_cog_hz <= 0.0
+        || src.sibilant_cog_hz > 1e12
+        || src.sibilant_peak_hz > 1e12
+    {
+        (-1.0, -1.0)
+    } else {
+        (
+            fin_round(src.sibilant_cog_hz, 0),
+            fin_round(src.sibilant_peak_hz, 0).max(0.0),
+        )
+    };
+    let mut scores = src.scores.clone();
+    for i in 0..5 {
+        if !scores.probs[i].is_finite() {
+            scores.has_prob[i] = false;
+            scores.probs[i] = 0.5;
+        } else {
+            scores.probs[i] = scores.probs[i].clamp(0.0, 1.0);
         }
-        dst.scores.norm_weights[i] = fin(dst.scores.norm_weights[i]).clamp(0.0, 1.0);
+        scores.norm_weights[i] = fin(scores.norm_weights[i]).clamp(0.0, 1.0);
     }
-    dst
+    ScrubbedScalars {
+        total_duration_s: fin_round(src.total_duration_s, 2).max(0.0),
+        analyzed_duration_s: fin_round(src.analyzed_duration_s, 2).max(0.0),
+        orig_sr: src.orig_sr,
+        orig_ch: src.orig_ch,
+        bit_rate: src.bit_rate,
+        orig_peak_dbfs: fin_round(src.orig_peak_dbfs, 1),
+        orig_rms_dbfs: fin_round(src.orig_rms_dbfs, 1),
+        clipped_pct: fin_round(src.clipped_pct, 3).max(0.0),
+        snr_db: fin_round(src.snr_db, 1),
+        effective_bandwidth_hz: src.effective_bandwidth_hz,
+        gain_applied_db: fin_round(src.gain_applied_db, 1),
+        noise_reduced: src.noise_reduced,
+        scores,
+        female_pct: fin_round(src.female_pct, 1).clamp(0.0, 100.0),
+        male_pct: fin_round(src.male_pct, 1).clamp(0.0, 100.0),
+        voiced_frames_total: src.voiced_frames_total,
+        modal_voiced_frames: src.modal_voiced_frames,
+        clean_vowel_frames: src.clean_vowel_frames,
+        voiced_duration_s: fin_round(src.voiced_duration_s, 2).max(0.0),
+        vocal_fry_pct: fin_round(src.vocal_fry_pct, 1).clamp(0.0, 100.0),
+        octave_corrections_count: src.octave_corrections_count,
+        has_bimodal: src.has_bimodal,
+        bimodal_d: fin_round(src.bimodal_d, 2).max(0.0),
+        bimodal_pct1: fin_round(src.bimodal_pct1, 0).clamp(0.0, 100.0),
+        bimodal_hz1: fin_round(src.bimodal_hz1, 0).max(0.0),
+        bimodal_pct2: fin_round(src.bimodal_pct2, 0).clamp(0.0, 100.0),
+        bimodal_hz2: fin_round(src.bimodal_hz2, 0).max(0.0),
+        f0_median: fin_round(src.f0_median, 1).max(0.0),
+        f0_mean: fin_round(src.f0_mean, 1).max(0.0),
+        f0_std_hz: fin_round(src.f0_std_hz, 1).max(0.0),
+        f0_std_st: fin_round(src.f0_std_st, 2).max(0.0),
+        f0_p10: fin_round(src.f0_p10, 1).max(0.0),
+        f0_p25: fin_round(src.f0_p25, 1).max(0.0),
+        f0_p75: fin_round(src.f0_p75, 1).max(0.0),
+        f0_p90: fin_round(src.f0_p90, 1).max(0.0),
+        f0_min: fin_round(src.f0_min, 1).max(0.0),
+        f0_max: fin_round(src.f0_max, 1).max(0.0),
+        jitter_local_pct: fin_round(src.jitter_local_pct, 2).max(0.0),
+        shimmer_local_pct: fin_round(src.shimmer_local_pct, 2).max(0.0),
+        f1_median: scrub_pos(src.f1_median, 1),
+        f2_median: scrub_pos(src.f2_median, 1),
+        f3_median: scrub_pos(src.f3_median, 1),
+        f4_median: scrub_pos(src.f4_median, 1),
+        delta_f_hz: scrub_pos(src.delta_f_hz, 1),
+        vtl_cm: scrub_pos(src.vtl_cm, 2),
+        f1_open_median: scrub_pos(src.f1_open_median, 1),
+        f2_front_median: scrub_pos(src.f2_front_median, 1),
+        f2_p75: scrub_pos(src.f2_p75, 1),
+        has_h1_h2,
+        has_h1_a3,
+        h1_h2_median_db,
+        h1_h2_mean_db,
+        h1_a3_median_db,
+        hnr_median_db,
+        sibilant_frames: src.sibilant_frames,
+        sibilant_cog_hz,
+        sibilant_peak_hz,
+    }
 }
 
 pub fn format_markdown_dated(
@@ -2073,16 +2198,27 @@ pub fn format_markdown_dated(
     proc_ms: f64,
     date_str: &str,
 ) -> String {
-    let r = scrub_result_scalars(r_in);
+    let s = scrub_scalars(r_in);
+    format_markdown_dated_inner(&s, r_in, lang, expl_mode, proc_ms, date_str)
+}
+
+fn format_markdown_dated_inner(
+    r: &ScrubbedScalars,
+    meta: &VgaResult,
+    lang: &str,
+    expl_mode: &str,
+    proc_ms: f64,
+    date_str: &str,
+) -> String {
     let proc_ms = fin_round(proc_ms, 1).max(0.0);
     let li = lang_idx(lang);
     let na_s = ui_str(li, U_NA);
     let verdict = tr_verdict(r.scores.verdict_code, lang);
     let conf = tr_conf(r.scores.conf_code, lang);
     let f0_note = hz_to_note(r.f0_median);
-    let safe_fn = sanitize_md_inline(&r.filename);
-    let safe_fmt = sanitize_md_inline(&r.format_name);
-    let safe_codec = sanitize_md_inline(&r.codec);
+    let safe_fn = sanitize_md_inline(&meta.filename);
+    let safe_fmt = sanitize_md_inline(&meta.format_name);
+    let safe_codec = sanitize_md_inline(&meta.codec);
     let safe_date = sanitize_md_inline(date_str);
 
     let mut sb = String::with_capacity(8192);
@@ -2090,7 +2226,7 @@ pub fn format_markdown_dated(
         "# {} ({})\n**{}:** `{}`\n",
         ui_str(li, U_APP_TITLE),
         VGA_APP_VERSION,
-        VGA_MD_LBL[0][li],
+        md_lbl(0, li),
         safe_fn
     ));
     if !safe_date.is_empty() {
@@ -2098,7 +2234,7 @@ pub fn format_markdown_dated(
     }
     sb.push_str(&format!(
         "**{}:** **{}** ({})\n**{} / {}:** **{:.1}% {}** / **{:.1}% {}**\n\n",
-        VGA_MD_LBL[1][li],
+        md_lbl(1, li),
         verdict,
         conf,
         ui_str(li, U_FEMALE_W),
@@ -2123,25 +2259,25 @@ pub fn format_markdown_dated(
         r.voiced_frames_total,
         r.effective_bandwidth_hz,
         r.snr_db,
-        VGA_MD_LBL[4][li],
+        md_lbl(4, li),
         proc_ms
     ));
     if r.noise_reduced {
-        sb.push_str(&format!("- {}\n", VGA_DIAG_NOISE_REDUCED[li]));
+        sb.push_str(&format!("- {}\n", diag_noise_reduced(li)));
     }
     sb.push('\n');
     sb.push_str(&format!(
         "## {}\n| {} | {} | {} | % {} | {} |\n| :--- | :--- | :---: | :---: | :--- |\n",
         ui_str(li, U_TAB_OVERVIEW),
-        VGA_MD_LBL[2][li],
-        VGA_MD_LBL[3][li],
+        md_lbl(2, li),
+        md_lbl(3, li),
         ui_str(li, U_WEIGHT),
         ui_str(li, U_FEMALE_W),
         ui_str(li, U_MEASURED)
     ));
 
     for i in 0..5 {
-        let pt = build_pillar_text(&r, i, lang, expl_mode);
+        let pt = build_pillar_text_inner(r, i, lang, expl_mode);
         let pct = if r.scores.has_prob[i] {
             format!("{:.1}%", fin_round(r.scores.probs[i].clamp(0.0, 1.0) * 100.0, 1))
         } else {
@@ -2171,7 +2307,7 @@ pub fn format_markdown_dated(
         "\n## {}\n- **{}:** {} {:.1} Hz ({}), Mean {:.1} Hz, SD {:.1} Hz ({:.2} st) | {:.1}-{:.1} Hz | Jitter {:.2}% | Shimmer {:.2}% | Vocal Fry {:.1}%\n",
         ui_str(li, U_DET_SEC2),
         ui_str(li, U_COL_F0),
-        VGA_MD_LBL[5][li],
+        md_lbl(5, li),
         r.f0_median,
         f0_note,
         r.f0_mean,
@@ -2209,12 +2345,12 @@ pub fn format_markdown_ex(
     proc_ms: f64,
     date_str: &str,
 ) -> String {
-    let r = scrub_result_scalars(r_in);
-    let mut sb = format_markdown_dated(&r, lang, expl_mode, proc_ms, date_str);
+    let r = scrub_scalars(r_in);
+    let mut sb = format_markdown_dated_inner(&r, r_in, lang, expl_mode, proc_ms, date_str);
     let li = lang_idx(lang);
 
     if !identity.is_empty() {
-        let items = build_coaching(&r, identity, lang, 6);
+        let items = build_coaching_inner(&r, identity, lang, 6);
         if !items.is_empty() {
             let goal_hdr = match identity {
                 "female" => ui_str(li, U_GOAL_F),

@@ -1,300 +1,293 @@
-//! Cross-platform Desktop helpers: secure INI preferences (symlink-safe & atomic),
-//! native file dialogs (rfd), persistent clipboard ownership (arboard), local timestamps,
-//! and strictly offline, bounded, timeout-guarded optional ffmpeg fallback decoder.
+//! Desktop OS Integration:
+//! - Non-blocking asynchronous file open/save dialogs (lightweight `zenity`/`kdialog`/`yad`/`qarma` on Linux
+//!   avoiding tokio/zbus/ashpd bloat & UI freezes; native `rfd` on Windows/macOS)
+//! - Persistent clipboard ownership (`arboard` + `wl-copy`/`xclip`/`xsel` Linux fallback)
+//! - Windows selective `AttachConsole` + `CONOUT$` fallback (only for CLI/help/version/self-test flags)
+//! - Windows DWM Immersive Dark Titlebar synchronization (`DwmSetWindowAttribute`)
 
-use std::ffi::OsString;
-use std::fs;
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
+use std::sync::{mpsc, Mutex, OnceLock};
 
-use chrono::Local;
-use vga_core::{
-    prepare_audio_from_pcm, AudioData, VGA_GATE_NOISY, VGA_GATE_NORMAL, VGA_GATE_QUIET,
-    VGA_LANG_CODES,
-};
-
-use crate::cli::normalize_scale_pct;
-
-#[derive(Clone, Debug)]
-pub struct DesktopPrefs {
-    pub lang: String,
-    pub dark: bool,
-    pub expl: String,
-    pub identity: String,
-    pub identity_confirmed: bool,
-    pub gate_idx: usize,
-    pub auto_stop_s: i32,
-    pub auto_boost: bool,
-    pub ui_scale_pct: i32,
-    pub prompt_idx: usize,
+pub enum DialogOutcome {
+    Picked(PathBuf),
+    Cancelled,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Unavailable,
 }
 
-impl Default for DesktopPrefs {
-    fn default() -> Self {
-        Self {
-            lang: "en".to_string(),
-            dark: true,
-            expl: "beginner".to_string(),
-            identity: String::new(),
-            identity_confirmed: false,
-            gate_idx: 1,
-            auto_stop_s: 0,
-            auto_boost: true,
-            ui_scale_pct: 100,
-            prompt_idx: 0,
-        }
+#[cfg(target_os = "linux")]
+fn parse_dialog_stdout_path(stdout: &[u8]) -> Option<PathBuf> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let mut end = stdout.len();
+    while end > 0 && matches!(stdout[end - 1], b'\n' | b'\r') {
+        end -= 1;
+    }
+    if end == 0 {
+        return None;
+    }
+    Some(PathBuf::from(OsStr::from_bytes(&stdout[..end])))
+}
+
+#[cfg(target_os = "linux")]
+fn safe_linux_default_name(default_name: &str) -> String {
+    if default_name.starts_with('-') {
+        format!("./{default_name}")
+    } else {
+        default_name.to_string()
     }
 }
 
-impl DesktopPrefs {
-    pub fn gate_multiplier(&self) -> f64 {
-        match self.gate_idx {
-            0 => VGA_GATE_QUIET,
-            2 => VGA_GATE_NOISY,
-            _ => VGA_GATE_NORMAL,
-        }
-    }
+#[cfg(target_os = "linux")]
+fn linux_pick_open_file(title: &str) -> DialogOutcome {
+    use std::process::{Command, Stdio};
 
-    pub fn serialize_ini(&self) -> String {
-        format!(
-            "lang={}\ntheme={}\nexpl={}\nidentity={}\nidentity_confirmed={}\ngate_idx={}\nauto_stop={}\nauto_boost={}\nscale={}\n",
-            self.lang,
-            if self.dark { "dark" } else { "light" },
-            self.expl,
-            self.identity,
-            if self.identity_confirmed { 1 } else { 0 },
-            self.gate_idx,
-            self.auto_stop_s,
-            if self.auto_boost { 1 } else { 0 },
-            self.ui_scale_pct,
-        )
-    }
+    let filter = "Audio & Media Files | *.wav *.mp3 *.flac *.ogg *.m4a *.aac *.opus *.webm *.mp4 *.mkv *.aiff *.aif *.wma";
+    let kfilter = "Audio & Media Files (*.wav *.mp3 *.flac *.ogg *.m4a *.aac *.opus *.webm *.mp4 *.mkv *.aiff *.aif *.wma);;All Files (*)";
+    let title_arg = format!("--title={title}");
+    let filter_arg = format!("--file-filter={filter}");
 
-    pub fn parse_ini(txt: &str) -> Self {
-        let mut p = Self::default();
-        let mut saw_idc = false;
-        for raw_line in txt.lines() {
-            let line = raw_line.trim();
-            if line.is_empty() || line.starts_with('#') || line.starts_with(';') || line.len() >= 120
-            {
-                continue;
-            }
-            let Some((k, v)) = line.split_once('=') else {
-                continue;
-            };
-            let k = k.trim();
-            let v = v.trim();
-            match k {
-                "lang" => {
-                    if VGA_LANG_CODES.contains(&v) {
-                        p.lang = v.to_string();
-                    }
-                }
-                "theme" => match v {
-                    "light" => p.dark = false,
-                    "dark" => p.dark = true,
-                    _ => {}
-                },
-                "expl" => {
-                    if matches!(v, "beginner" | "combined" | "expert") {
-                        p.expl = v.to_string();
-                    }
-                }
-                "identity" => {
-                    if matches!(v, "female" | "male" | "nonbinary") {
-                        p.identity = v.to_string();
-                    }
-                }
-                "identity_confirmed" => {
-                    saw_idc = true;
-                    p.identity_confirmed = v.parse::<i32>().unwrap_or(0) != 0;
-                }
-                "gate_idx" | "gate" => {
-                    if let Ok(gi) = v.parse::<usize>() {
-                        if gi <= 2 {
-                            p.gate_idx = gi;
-                        }
-                    }
-                }
-                "auto_stop" | "stop" => {
-                    if let Ok(as_v) = v.parse::<i32>() {
-                        if matches!(as_v, 0 | 10 | 15 | 30 | 60) {
-                            p.auto_stop_s = as_v;
-                        }
-                    }
-                }
-                "auto_boost" | "boost" => {
-                    p.auto_boost = v.parse::<i32>().unwrap_or(1) != 0;
-                }
-                "scale" => {
-                    if let Ok(sc) = v.parse::<i32>() {
-                        p.ui_scale_pct = normalize_scale_pct(sc);
-                    }
-                }
-                _ => {}
-            }
-        }
-        if !saw_idc && matches!(p.identity.as_str(), "female" | "male" | "nonbinary") {
-            p.identity_confirmed = true;
-        }
-        p
-    }
-}
-
-pub fn settings_path() -> Option<PathBuf> {
-    #[cfg(target_os = "windows")]
+    // 1. zenity (GNOME / GTK / XFCE / Cinnamon)
+    if let Ok(out) = Command::new("zenity")
+        .args([
+            "--file-selection",
+            &title_arg,
+            &filter_arg,
+            "--file-filter=All Files | *",
+        ])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
     {
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            let p = PathBuf::from(&appdata);
-            if !appdata.is_empty() && p.is_absolute() {
-                return Some(p.join("VoiceGenderAnalyzer").join("settings.ini"));
+        if out.status.success() {
+            if let Some(p) = parse_dialog_stdout_path(&out.stdout) {
+                return DialogOutcome::Picked(p);
             }
+            return DialogOutcome::Cancelled;
         }
-        None
+        if out.status.code() == Some(1) {
+            return DialogOutcome::Cancelled;
+        }
     }
-    #[cfg(not(target_os = "windows"))]
+
+    // 2. kdialog (KDE Plasma)
+    if let Ok(out) = Command::new("kdialog")
+        .args([&title_arg, "--getopenfilename", "--", ".", kfilter])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
     {
-        if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
-            if xdg.starts_with('/') {
-                return Some(
-                    PathBuf::from(xdg)
-                        .join("voice-gender-analyzer")
-                        .join("settings.ini"),
-                );
+        if out.status.success() {
+            if let Some(p) = parse_dialog_stdout_path(&out.stdout) {
+                return DialogOutcome::Picked(p);
             }
+            return DialogOutcome::Cancelled;
         }
-        if let Ok(home) = std::env::var("HOME") {
-            if home.starts_with('/') {
-                return Some(
-                    PathBuf::from(home)
-                        .join(".config")
-                        .join("voice-gender-analyzer")
-                        .join("settings.ini"),
-                );
-            }
+        if out.status.code() == Some(1) {
+            return DialogOutcome::Cancelled;
         }
-        None
     }
+
+    // 3. yad / qarma fallbacks (`yad` uses `--file`, whereas `qarma` uses `--file-selection`)
+    for tool in ["yad", "qarma"] {
+        let sel_flag = if tool == "yad" { "--file" } else { "--file-selection" };
+        if let Ok(out) = Command::new(tool)
+            .args([sel_flag, &title_arg])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+        {
+            if out.status.success() {
+                if let Some(p) = parse_dialog_stdout_path(&out.stdout) {
+                    return DialogOutcome::Picked(p);
+                }
+                return DialogOutcome::Cancelled;
+            }
+            if out.status.code() == Some(1) || (tool == "yad" && out.status.code() == Some(252)) {
+                return DialogOutcome::Cancelled;
+            }
+        }
+    }
+
+    DialogOutcome::Unavailable
 }
 
-pub fn load_prefs() -> DesktopPrefs {
-    let Some(path) = settings_path() else {
-        return DesktopPrefs::default();
-    };
-    // Refuse symlinks or non-regular files (FIFO / device DoS)
-    let Ok(meta) = fs::symlink_metadata(&path) else {
-        return DesktopPrefs::default();
-    };
-    if !meta.file_type().is_file() {
-        return DesktopPrefs::default();
-    }
-    let mut opts = fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
+#[cfg(target_os = "linux")]
+fn linux_pick_save_file(title: &str, default_name: &str, filter_name: &str, ext: &str) -> DialogOutcome {
+    use std::process::{Command, Stdio};
+
+    let safe_name = safe_linux_default_name(default_name);
+    let title_arg = format!("--title={title}");
+    let fname_arg = format!("--filename={safe_name}");
+    let zfilter_arg = format!("--file-filter={filter_name} | *.{ext}");
+    let kfilter = format!("{filter_name} (*.{ext})");
+
+    if let Ok(out) = Command::new("zenity")
+        .args([
+            "--file-selection",
+            "--save",
+            "--confirm-overwrite",
+            &title_arg,
+            &fname_arg,
+            &zfilter_arg,
+        ])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW);
-    }
-    let Ok(f) = opts.open(&path) else {
-        return DesktopPrefs::default();
-    };
-    let mut s = String::new();
-    if f.take(64 * 1024).read_to_string(&mut s).is_err() {
-        return DesktopPrefs::default();
-    }
-    DesktopPrefs::parse_ini(&s)
-}
-
-pub fn save_prefs(prefs: &DesktopPrefs) {
-    let Some(path) = settings_path() else {
-        return;
-    };
-    let Some(dir) = path.parent() else {
-        return;
-    };
-    if let Ok(dmeta) = fs::symlink_metadata(dir) {
-        if dmeta.file_type().is_symlink() || !dmeta.file_type().is_dir() {
-            return;
+        if out.status.success() {
+            if let Some(p) = parse_dialog_stdout_path(&out.stdout) {
+                return DialogOutcome::Picked(ensure_ext(p, ext));
+            }
+            return DialogOutcome::Cancelled;
         }
-    } else if fs::create_dir_all(dir).is_err() {
-        return;
+        if out.status.code() == Some(1) {
+            return DialogOutcome::Cancelled;
+        }
     }
-    #[cfg(unix)]
+
+    if let Ok(out) = Command::new("kdialog")
+        .args([&title_arg, "--getsavefilename", "--", &safe_name, &kfilter])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
     {
-        use std::os::unix::fs::PermissionsExt;
-        if let Ok(dmeta) = fs::symlink_metadata(dir) {
-            if dmeta.file_type().is_dir() && !dmeta.file_type().is_symlink() {
-                let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+        if out.status.success() {
+            if let Some(p) = parse_dialog_stdout_path(&out.stdout) {
+                return DialogOutcome::Picked(ensure_ext(p, ext));
+            }
+            return DialogOutcome::Cancelled;
+        }
+        if out.status.code() == Some(1) {
+            return DialogOutcome::Cancelled;
+        }
+    }
+
+    for tool in ["yad", "qarma"] {
+        let sel_flag = if tool == "yad" { "--file" } else { "--file-selection" };
+        if let Ok(out) = Command::new(tool)
+            .args([
+                sel_flag,
+                "--save",
+                "--confirm-overwrite",
+                &title_arg,
+                &fname_arg,
+            ])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+        {
+            if out.status.success() {
+                if let Some(p) = parse_dialog_stdout_path(&out.stdout) {
+                    return DialogOutcome::Picked(ensure_ext(p, ext));
+                }
+                return DialogOutcome::Cancelled;
+            }
+            if out.status.code() == Some(1) || (tool == "yad" && out.status.code() == Some(252)) {
+                return DialogOutcome::Cancelled;
             }
         }
     }
-    // Reject overwriting through a pre-existing symlink at target path
-    if let Ok(tmeta) = fs::symlink_metadata(&path) {
-        if tmeta.file_type().is_symlink() || !tmeta.file_type().is_file() {
-            return;
-        }
+
+    DialogOutcome::Unavailable
+}
+
+fn ensure_ext(mut p: PathBuf, ext: &str) -> PathBuf {
+    if !ext.is_empty() && p.extension().is_none() {
+        p.set_extension(ext);
     }
+    p
+}
 
-    let body = prefs.serialize_ini();
-    let tmp_path = dir.join(format!("settings.ini.tmp.{}", std::process::id()));
-    let _ = fs::remove_file(&tmp_path);
-
-    let mut opts = fs::OpenOptions::new();
-    opts.create_new(true).write(true);
-    #[cfg(unix)]
+pub fn spawn_open_audio_dialog(title: String) -> mpsc::Receiver<DialogOutcome> {
+    let (tx, rx) = mpsc::channel();
+    #[cfg(target_os = "linux")]
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+        std::thread::spawn(move || {
+            let _ = tx.send(linux_pick_open_file(&title));
+        });
     }
-    if let Ok(mut f) = opts.open(&tmp_path) {
-        if f.write_all(body.as_bytes()).is_ok() && f.sync_all().is_ok() {
-            drop(f);
-            if fs::rename(&tmp_path, &path).is_err() {
-                let _ = fs::remove_file(&tmp_path);
-            }
-        } else {
-            drop(f);
-            let _ = fs::remove_file(&tmp_path);
-        }
+    #[cfg(target_os = "macos")]
+    {
+        let res = rfd::FileDialog::new()
+            .set_title(&title)
+            .add_filter(
+                "Audio & Media Files",
+                &[
+                    "wav", "mp3", "flac", "ogg", "m4a", "aac", "opus", "webm", "mp4", "mkv",
+                    "aiff", "aif", "wma",
+                ],
+            )
+            .add_filter("All Files", &["*"])
+            .pick_file();
+        let _ = tx.send(match res {
+            Some(p) => DialogOutcome::Picked(p),
+            None => DialogOutcome::Cancelled,
+        });
     }
+    #[cfg(all(not(target_os = "linux"), not(target_os = "macos")))]
+    {
+        std::thread::spawn(move || {
+            let res = rfd::FileDialog::new()
+                .set_title(&title)
+                .add_filter(
+                    "Audio & Media Files",
+                    &[
+                        "wav", "mp3", "flac", "ogg", "m4a", "aac", "opus", "webm", "mp4", "mkv",
+                        "aiff", "aif", "wma",
+                    ],
+                )
+                .add_filter("All Files", &["*"])
+                .pick_file();
+            let _ = tx.send(match res {
+                Some(p) => DialogOutcome::Picked(p),
+                None => DialogOutcome::Cancelled,
+            });
+        });
+    }
+    rx
 }
 
-pub fn capture_local_datetime() -> (String, String) {
-    let now = Local::now();
-    (
-        now.format("%Y-%m-%d %H:%M:%S").to_string(),
-        now.format("%Y%m%d_%H%M%S").to_string(),
-    )
-}
-
-pub fn open_audio_file_dialog(title: &str) -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .set_title(title)
-        .add_filter(
-            "Audio & Media Files",
-            &[
-                "wav", "mp3", "flac", "ogg", "m4a", "aac", "opus", "webm", "mp4", "mkv", "aiff",
-                "aif", "wma",
-            ],
-        )
-        .add_filter("All Files", &["*"])
-        .pick_file()
-}
-
-pub fn save_file_dialog(
-    title: &str,
-    default_name: &str,
-    filter_name: &str,
-    ext: &str,
-) -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .set_title(title)
-        .set_file_name(default_name)
-        .add_filter(filter_name, &[ext])
-        .save_file()
+pub fn spawn_save_file_dialog(
+    title: String,
+    default_name: String,
+    filter_name: &'static str,
+    ext: &'static str,
+) -> mpsc::Receiver<DialogOutcome> {
+    let (tx, rx) = mpsc::channel();
+    #[cfg(target_os = "linux")]
+    {
+        std::thread::spawn(move || {
+            let _ = tx.send(linux_pick_save_file(&title, &default_name, filter_name, ext));
+        });
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let res = rfd::FileDialog::new()
+            .set_title(&title)
+            .set_file_name(&default_name)
+            .add_filter(filter_name, &[ext])
+            .save_file();
+        let _ = tx.send(match res {
+            Some(p) => DialogOutcome::Picked(ensure_ext(p, ext)),
+            None => DialogOutcome::Cancelled,
+        });
+    }
+    #[cfg(all(not(target_os = "linux"), not(target_os = "macos")))]
+    {
+        std::thread::spawn(move || {
+            let res = rfd::FileDialog::new()
+                .set_title(&title)
+                .set_file_name(&default_name)
+                .add_filter(filter_name, &[ext])
+                .save_file();
+            let _ = tx.send(match res {
+                Some(p) => DialogOutcome::Picked(ensure_ext(p, ext)),
+                None => DialogOutcome::Cancelled,
+            });
+        });
+    }
+    rx
 }
 
 /// Persistent process-lifetime clipboard handle so X11/Wayland selection ownership
@@ -311,108 +304,183 @@ pub fn copy_to_clipboard(text: &str) -> bool {
         if cb.set_text(text.to_string()).is_ok() {
             return true;
         }
-        // Retry once with fresh Clipboard instance in case display connection reset
         *guard = arboard::Clipboard::new().ok();
         if let Some(ref mut cb2) = *guard {
-            return cb2.set_text(text.to_string()).is_ok();
+            if cb2.set_text(text.to_string()).is_ok() {
+                return true;
+            }
+        }
+    }
+    drop(guard);
+
+    // Linux fallback for GNOME Wayland / minimal sessions where arboard cannot grab selection
+    #[cfg(target_os = "linux")]
+    {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+
+        let has_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
+        let has_x11 = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
+        let mut candidates: Vec<(&str, &[&str])> = Vec::with_capacity(3);
+        if has_wayland {
+            candidates.push(("wl-copy", &[]));
+        }
+        if has_x11 {
+            candidates.push(("xclip", &["-selection", "clipboard"]));
+            candidates.push(("xsel", &["--clipboard", "--input"]));
+        }
+        for (bin, args) in candidates {
+            if let Ok(mut child) = Command::new(bin)
+                .args(args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(text.as_bytes());
+                }
+                let deadline = Instant::now() + Duration::from_millis(1500);
+                let mut ok = false;
+                loop {
+                    match child.try_wait() {
+                        Ok(Some(st)) => {
+                            ok = st.success();
+                            break;
+                        }
+                        Ok(None) => {
+                            if Instant::now() >= deadline {
+                                let _ = child.kill();
+                                let _ = child.wait();
+                                break;
+                            }
+                            std::thread::sleep(Duration::from_millis(15));
+                        }
+                        Err(_) => {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            break;
+                        }
+                    }
+                }
+                if ok {
+                    return true;
+                }
+            }
         }
     }
     false
 }
 
-/// Optional strictly-offline, bounded, timeout-guarded `ffmpeg` fallback decoder for containers
-/// Symphonia doesn't handle (e.g., Opus/WebM/WMA or >128 MB videos).
-/// Enforces `-protocol_whitelist file,pipe` so crafted playlists/containers can NEVER trigger network access.
-pub fn decode_via_ffmpeg_fallback(path: &Path) -> Result<AudioData, String> {
-    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let mut safe_input = OsString::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        let raw_bytes = resolved.as_os_str().as_bytes();
-        if resolved.is_relative()
-            && (raw_bytes.starts_with(b"-") || raw_bytes.contains(&b':'))
-        {
-            safe_input.push("./");
-        }
-        safe_input.push(resolved.as_os_str());
+/// Windows-only selective console attachment: attaches ONLY when CLI/help/version/self-test
+/// flags or CLI parse errors occur (never hijacks parent console on normal GUI launch) with `CONOUT$` fallback.
+#[cfg(target_os = "windows")]
+pub fn attach_parent_console() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn AttachConsole(dw_process_id: u32) -> i32;
+        fn GetStdHandle(n_std_handle: u32) -> isize;
+        fn SetStdHandle(n_std_handle: u32, h_handle: isize) -> i32;
+        fn CloseHandle(h_object: isize) -> i32;
+        fn CreateFileA(
+            lp_file_name: *const u8,
+            dw_desired_access: u32,
+            dw_share_mode: u32,
+            lp_security_attributes: *mut core::ffi::c_void,
+            dw_creation_disposition: u32,
+            dw_flags_and_attributes: u32,
+            h_template_file: isize,
+        ) -> isize;
     }
-    #[cfg(not(unix))]
-    {
-        safe_input.push(resolved.as_os_str());
-    }
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    const STD_OUTPUT_HANDLE: u32 = (-11i32) as u32;
+    const STD_ERROR_HANDLE: u32 = (-12i32) as u32;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    const FILE_SHARE_READ: u32 = 0x0000_0001;
+    const FILE_SHARE_WRITE: u32 = 0x0000_0002;
+    const OPEN_EXISTING: u32 = 3;
+    const INVALID_HANDLE_VALUE: isize = -1;
 
-    let mut cmd = Command::new("ffmpeg");
-    cmd.args(["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-i"])
-        .arg(&safe_input)
-        .args([
-            "-vn", "-sn", "-dn", "-ac", "1", "-ar", "44100", "-f", "f32le", "-t", "95", "pipe:1",
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-
-    let mut child = cmd
-        .spawn()
-        .map_err(|_| "ffmpeg fallback unavailable".to_string())?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "ffmpeg stdout unavailable".to_string())?;
-
-    // Hard cap stdout at 95s * 44100 * 4 bytes (~16.76 MiB)
-    const MAX_STDOUT_BYTES: u64 = 44100 * 95 * 4;
-    let reader = std::thread::spawn(move || {
-        let mut buf = Vec::with_capacity(44100 * 4 * 4);
-        let _ = stdout.take(MAX_STDOUT_BYTES).read_to_end(&mut buf);
-        buf
-    });
-
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let mut timed_out = false;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    timed_out = true;
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break;
+    unsafe {
+        if AttachConsole(ATTACH_PARENT_PROCESS) != 0 {
+            for std_id in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+                let h = GetStdHandle(std_id);
+                if h == 0 || h == INVALID_HANDLE_VALUE {
+                    let con = CreateFileA(
+                        b"CONOUT$\0".as_ptr(),
+                        GENERIC_WRITE,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE,
+                        core::ptr::null_mut(),
+                        OPEN_EXISTING,
+                        0,
+                        0,
+                    );
+                    if con != 0 && con != INVALID_HANDLE_VALUE {
+                        if SetStdHandle(std_id, con) == 0 {
+                            let _ = CloseHandle(con);
+                        }
+                    }
                 }
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break;
             }
         }
     }
+}
 
-    let raw_bytes = reader.join().unwrap_or_default();
-    if timed_out || raw_bytes.len() < 4096 {
-        return Err("ffmpeg could not decode audio stream".to_string());
+/// Synchronize Windows 10/11 DWM Immersive Dark Mode titlebar with Studio Dark/Light theme.
+/// Returns `true` when the native Win32 HWND existed and was updated, or `false` if called before `ui.run()`.
+#[cfg(target_os = "windows")]
+pub fn sync_windows_dark_titlebar(window: &slint::Window, dark: bool) -> bool {
+    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use slint::winit_030::winit::window::Theme as WinitTheme;
+    use slint::winit_030::WinitWindowAccessor;
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: isize,
+            dw_attribute: u32,
+            pv_attribute: *const core::ffi::c_void,
+            cb_attribute: u32,
+        ) -> i32;
     }
 
-    let n = raw_bytes.len() / 4;
-    let mut pcm = Vec::with_capacity(n);
-    for chunk in raw_bytes.as_chunks::<4>().0 {
-        let v = f32::from_le_bytes(*chunk);
-        pcm.push(if v.is_finite() { v } else { 0.0 });
-    }
-    let dur_s = pcm.len() as f64 / 44100.0;
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("media")
-        .to_ascii_lowercase();
-    prepare_audio_from_pcm(&pcm, 44100, 1, 0, dur_s, &ext, "ffmpeg_pcm")
+    let mut applied = false;
+    let _ = window.with_winit_window(|winit_win| {
+        winit_win.set_theme(Some(if dark {
+            WinitTheme::Dark
+        } else {
+            WinitTheme::Light
+        }));
+        if let Ok(wh) = winit_win.window_handle() {
+            if let RawWindowHandle::Win32(h) = wh.as_raw() {
+                let hwnd = h.hwnd.get();
+                let val: i32 = if dark { 1 } else { 0 };
+                unsafe {
+                    // DWMWA_USE_IMMERSIVE_DARK_MODE = 20 (Win11 / Win10 20H1+), fallback 19 (Win10 1903)
+                    let hr = DwmSetWindowAttribute(
+                        hwnd,
+                        20,
+                        (&val as *const i32).cast(),
+                        std::mem::size_of::<i32>() as u32,
+                    );
+                    if hr != 0 {
+                        let _ = DwmSetWindowAttribute(
+                            hwnd,
+                            19,
+                            (&val as *const i32).cast(),
+                            std::mem::size_of::<i32>() as u32,
+                        );
+                    }
+                }
+                applied = true;
+            }
+        }
+    });
+    applied
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn sync_windows_dark_titlebar(_window: &slint::Window, _dark: bool) -> bool {
+    true
 }

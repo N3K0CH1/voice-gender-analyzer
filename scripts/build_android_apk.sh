@@ -13,6 +13,8 @@ if [ ! -x "$JDK_DIR/bin/javac" ] || [ ! -d "$SDK_DIR/build-tools/35.0.0" ]; then
 fi
 
 export JAVA_HOME="$JDK_DIR"
+export ANDROID_HOME="$SDK_DIR"
+export ANDROID_SDK_ROOT="$SDK_DIR"
 export PATH="$HOME/.cargo/bin:$JAVA_HOME/bin:$PATH"
 
 BT_DIR="$SDK_DIR/build-tools/35.0.0"
@@ -38,9 +40,10 @@ if [ -z "$NDK_DIR" ] || [ ! -x "$LLVM_BIN/aarch64-linux-android24-clang" ]; then
     echo "Android NDK not found under $SDK_DIR/ndk. Run bash scripts/setup_android_toolchain.sh first." >&2
     exit 1
 fi
+export ANDROID_NDK_ROOT="$NDK_DIR"
 STRIP_BIN="$LLVM_BIN/llvm-strip"
 
-echo "=== Using Toolchain ==="
+echo "=== Using Android Slint Toolchain ==="
 echo "Rust: $(rustc --version)"
 echo "JDK:  $JDK_DIR"
 echo "SDK:  $SDK_DIR (android-35 / build-tools 35.0.0)"
@@ -54,44 +57,44 @@ fi
 BUILD_DIR="$AND_DIR/build"
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR/gen" "$BUILD_DIR/classes" "$BUILD_DIR/dex" \
-         "$BUILD_DIR/apk_stage/lib/arm64-v8a" \
-         "$BUILD_DIR/apk_stage/lib/armeabi-v7a" \
-         "$BUILD_DIR/apk_stage/lib/x86_64"
+         "$BUILD_DIR/so/arm64-v8a" "$BUILD_DIR/so/x86_64"
 
-# 2. Cross-compile Rust JNI libvga_native.so (vga-core + vga-android-jni) for 3 ABIs with 16KB ELF alignment
-echo "=== Building Rust libvga_native.so (arm64-v8a, armeabi-v7a, x86_64) ==="
+# 2. Cross-compile Rust + Slint libvga_native.so (arm64-v8a & x86_64) with 16KB ELF alignment + APS2 reloc packing
+echo "=== Building Rust + Slint libvga_native.so (arm64-v8a, x86_64) ==="
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$LLVM_BIN/aarch64-linux-android24-clang"
-export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$LLVM_BIN/armv7a-linux-androideabi24-clang"
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$LLVM_BIN/x86_64-linux-android24-clang"
 
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--build-id=none"
-export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--build-id=none"
-export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--build-id=none"
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=android -C link-arg=-Wl,--build-id=none"
+export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=android -C link-arg=-Wl,--build-id=none"
 
 export CC_aarch64_linux_android="$LLVM_BIN/aarch64-linux-android24-clang"
-export CC_armv7_linux_androideabi="$LLVM_BIN/armv7a-linux-androideabi24-clang"
 export CC_x86_64_linux_android="$LLVM_BIN/x86_64-linux-android24-clang"
+export CXX_aarch64_linux_android="$LLVM_BIN/aarch64-linux-android24-clang++"
+export CXX_x86_64_linux_android="$LLVM_BIN/x86_64-linux-android24-clang++"
 export AR_aarch64_linux_android="$LLVM_BIN/llvm-ar"
-export AR_armv7_linux_androideabi="$LLVM_BIN/llvm-ar"
 export AR_x86_64_linux_android="$LLVM_BIN/llvm-ar"
 
 (
     cd "$ROOT_DIR"
-    cargo build --profile release-android -p vga-android-jni --target aarch64-linux-android
-    cargo build --profile release-android -p vga-android-jni --target armv7-linux-androideabi
-    cargo build --profile release-android -p vga-android-jni --target x86_64-linux-android
+    cargo build --profile release-android -p vga-android --target aarch64-linux-android
+    cargo build --profile release-android -p vga-android --target x86_64-linux-android
 )
 
-cp "$ROOT_DIR/target/aarch64-linux-android/release-android/libvga_native.so" \
-   "$BUILD_DIR/apk_stage/lib/arm64-v8a/libvga_native.so"
-cp "$ROOT_DIR/target/armv7-linux-androideabi/release-android/libvga_native.so" \
-   "$BUILD_DIR/apk_stage/lib/armeabi-v7a/libvga_native.so"
-cp "$ROOT_DIR/target/x86_64-linux-android/release-android/libvga_native.so" \
-   "$BUILD_DIR/apk_stage/lib/x86_64/libvga_native.so"
+cp "$ROOT_DIR/target/aarch64-linux-android/release-android/libvga_native.so" "$BUILD_DIR/so/arm64-v8a/libvga_native.so"
+cp "$ROOT_DIR/target/x86_64-linux-android/release-android/libvga_native.so" "$BUILD_DIR/so/x86_64/libvga_native.so"
 
-"$STRIP_BIN" --strip-unneeded "$BUILD_DIR/apk_stage/lib/arm64-v8a/libvga_native.so"
-"$STRIP_BIN" --strip-unneeded "$BUILD_DIR/apk_stage/lib/armeabi-v7a/libvga_native.so"
-"$STRIP_BIN" --strip-unneeded "$BUILD_DIR/apk_stage/lib/x86_64/libvga_native.so"
+# Copy libc++_shared.so if dynamically linked by skia-safe
+for ABI_PAIR in "arm64-v8a:aarch64-linux-android" "x86_64:x86_64-linux-android"; do
+    ABI="${ABI_PAIR%%:*}"
+    TRIPLE="${ABI_PAIR##*:}"
+    "$STRIP_BIN" --strip-unneeded "$BUILD_DIR/so/$ABI/libvga_native.so"
+    if LC_ALL=C "$LLVM_BIN/llvm-readelf" -d "$BUILD_DIR/so/$ABI/libvga_native.so" | grep -q 'libc++_shared\.so'; then
+        CPP_SO="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$TRIPLE/libc++_shared.so"
+        if [ -f "$CPP_SO" ]; then
+            cp "$CPP_SO" "$BUILD_DIR/so/$ABI/libc++_shared.so"
+        fi
+    fi
+done
 
 # 3. Compile & Link Android Resources via aapt2
 echo "=== Linking Resources (aapt2) ==="
@@ -105,8 +108,8 @@ echo "=== Linking Resources (aapt2) ==="
     --auto-add-overlay \
     -0 arsc
 
-# 4. Compile Java sources -> classes -> classes.dex
-echo "=== Compiling Java & D8 Dexing ==="
+# 4. Compile thin Java NativeActivity shim -> classes -> classes.dex
+echo "=== Compiling Thin Java Shim & D8 Dexing ==="
 mapfile -d '' JAVA_SRCS < <(find "$AND_DIR/java" "$BUILD_DIR/gen" -name "*.java" -print0 | sort -z)
 javac -encoding UTF-8 -source 1.8 -target 1.8 -Xlint:all,-serial,-options \
     -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
@@ -115,23 +118,7 @@ javac -encoding UTF-8 -source 1.8 -target 1.8 -Xlint:all,-serial,-options \
 mapfile -d '' CLASS_FILES < <(find "$BUILD_DIR/classes" -name "*.class" -print0 | sort -z)
 "$D8" --release --min-api 24 --lib "$ANDROID_JAR" --output "$BUILD_DIR/dex" "${CLASS_FILES[@]}"
 
-# 5. Assemble APK (uncompressed .so for extractNativeLibs=false + compressed dex)
-echo "=== Assembling & Aligning APK ==="
-cp "$BUILD_DIR/base_res.apk" "$BUILD_DIR/unaligned.apk"
-cp "$BUILD_DIR/dex/classes.dex" "$BUILD_DIR/apk_stage/classes.dex"
-(
-    cd "$BUILD_DIR/apk_stage"
-    zip -q -u -r "$BUILD_DIR/unaligned.apk" classes.dex
-    zip -q -u -0 -r "$BUILD_DIR/unaligned.apk" lib/
-)
-
-if ("$ZIPALIGN" 2>&1 || true) | grep -q -- "-P <pagesize_kb>"; then
-    "$ZIPALIGN" -f -P 16 4 "$BUILD_DIR/unaligned.apk" "$BUILD_DIR/aligned.apk"
-else
-    "$ZIPALIGN" -f -p 4 "$BUILD_DIR/unaligned.apk" "$BUILD_DIR/aligned.apk"
-fi
-
-# 6. Sign APK with persistent keystore (password from env or chmod-600 file; never committed)
+# 5. Prepare release keystore
 KEYSTORE="${VGA_ANDROID_KEYSTORE:-$AND_DIR/vga_release.keystore}"
 KEY_ALIAS="${VGA_ANDROID_KEY_ALIAS:-vga_release}"
 KEY_PASS="${VGA_ANDROID_KEY_PASS:-}"
@@ -158,22 +145,50 @@ if [ ! -f "$KEYSTORE" ]; then
 fi
 chmod 600 "$KEYSTORE" 2>/dev/null || true
 
-OUT_APK="${VGA_ANDROID_OUT:-$ROOT_DIR/VoiceGenderAnalyzer-android-universal.apk}"
-mkdir -p "$(dirname "$OUT_APK")"
-VGA_SIGN_PASS="$KEY_PASS" "$APKSIGNER" sign \
-    --ks "$KEYSTORE" \
-    --ks-key-alias "$KEY_ALIAS" \
-    --ks-pass env:VGA_SIGN_PASS \
-    --key-pass env:VGA_SIGN_PASS \
-    --v1-signing-enabled true \
-    --v2-signing-enabled true \
-    --v3-signing-enabled true \
-    --out "$OUT_APK" \
-    "$BUILD_DIR/aligned.apk"
+# 6. Package, 16KB zipalign, sign & verify per-ABI + 64-bit universal APKs
+package_apk() {
+    local VARIANT="$1"
+    local OUT_APK="$2"
+    shift 2
+    local STAGE="$BUILD_DIR/stage_${VARIANT}"
+    rm -rf "$STAGE"
+    mkdir -p "$STAGE/lib"
+    cp "$BUILD_DIR/dex/classes.dex" "$STAGE/classes.dex"
+    for ABI in "$@"; do
+        cp -a "$BUILD_DIR/so/$ABI" "$STAGE/lib/$ABI"
+    done
 
-"$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
-rm -f "${OUT_APK}.idsig"
+    local UNALIGNED="$BUILD_DIR/unaligned_${VARIANT}.apk"
+    local ALIGNED="$BUILD_DIR/aligned_${VARIANT}.apk"
+    cp "$BUILD_DIR/base_res.apk" "$UNALIGNED"
+    (
+        cd "$STAGE"
+        zip -q -u -r "$UNALIGNED" classes.dex
+        zip -q -u -0 -r "$UNALIGNED" lib/
+    )
+    "$ZIPALIGN" -f -P 16 4 "$UNALIGNED" "$ALIGNED"
+    mkdir -p "$(dirname "$OUT_APK")"
+    VGA_SIGN_PASS="$KEY_PASS" "$APKSIGNER" sign \
+        --ks "$KEYSTORE" \
+        --ks-key-alias "$KEY_ALIAS" \
+        --ks-pass env:VGA_SIGN_PASS \
+        --key-pass env:VGA_SIGN_PASS \
+        --v1-signing-enabled true \
+        --v2-signing-enabled true \
+        --v3-signing-enabled true \
+        --out "$OUT_APK" \
+        "$ALIGNED"
+    "$ZIPALIGN" -c -P 16 4 "$OUT_APK"
+    "$APKSIGNER" verify --print-certs "$OUT_APK" >/dev/null
+    rm -f "${OUT_APK}.idsig"
+    echo "SUCCESS: Built $(du -h "$OUT_APK" | cut -f1) $OUT_APK"
+}
+
+echo "=== Packaging, 16KB Aligning & Signing 3 Android APKs ==="
+package_apk "arm64"     "${VGA_ANDROID_ARM64_OUT:-$ROOT_DIR/VoiceGenderAnalyzer-android-arm64-v8a.apk}"   "arm64-v8a"
+package_apk "x86_64"    "${VGA_ANDROID_X86_64_OUT:-$ROOT_DIR/VoiceGenderAnalyzer-android-x86_64.apk}"     "x86_64"
+package_apk "universal" "${VGA_ANDROID_OUT:-$ROOT_DIR/VoiceGenderAnalyzer-android-universal.apk}"         "arm64-v8a" "x86_64"
+
 if [ "${KEEP_ANDROID_BUILD:-0}" != "1" ]; then
     rm -rf "$BUILD_DIR"
 fi
-echo "SUCCESS: Built $(du -h "$OUT_APK" | cut -f1) $OUT_APK"

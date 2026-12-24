@@ -1,5 +1,8 @@
-//! Central Desktop Application State, 5-Take Session Ring, Async Analysis Worker,
-//! Chart Hover/Render Synchronization, and Slint Property Updater.
+//! Central Desktop Application State:
+//! - `Arc<VgaResult>` + 5-Take Session Ring (`vga_app::TakeRing`)
+//! - HiDPI static chart base caching + lazy active-tab rendering + smooth Radar & Pillar animations
+//! - Non-blocking asynchronous file open/save dialogs + background DSP analysis worker
+//! - Audit #11 gate guard, goal/language-preserving reset, persistent paused segment highlight, scrubber hover
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -8,34 +11,43 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use vga_app::audio_desktop::{default_device_list, enumerate_devices, AudioEngine};
+use vga_app::cli::decode_path_with_fallback;
+use vga_app::prefs::{capture_local_datetime, save_prefs, DesktopPrefs};
+use vga_app::session::{
+    build_export_wav_bytes, build_observations, build_quality_warning, can_reanalyze_with_gate,
+    compact_filename, compute_take_deltas, cycle_goal, snap_zero, SessionTake, TakeRing,
+};
+use vga_app::{AudioDeviceList, LIVE_SR};
 use vga_charts::{
-    render_live_charts, render_pitch_histogram, render_pitch_timeline, render_radar,
-    render_report_card_png, render_vowel_space, render_vtl_ladder, render_waveform_scrubber,
-    render_welcome_wave, LiveHistoryPoint,
+    composite_pitch_histogram_overlay, composite_pitch_timeline_overlay, composite_radar_overlay,
+    composite_vowel_space_overlay, composite_vtl_ladder_overlay,
+    composite_waveform_scrubber_overlay, render_live_charts_scaled, render_pitch_histogram_base,
+    render_pitch_timeline_base, render_radar_base, render_report_card_png, render_vowel_space_base,
+    render_vtl_ladder_base, render_waveform_scrubber_base, render_welcome_wave_scaled,
+    LiveHistoryPoint, PitchHistogramBase, PitchTimelineBase, RadarBase, VowelSpaceBase,
+    VtlLadderBase, WaveformScrubberBase,
 };
 use vga_core::{
     analyze_audio, build_beginner_summary, build_coaching, build_playable_pcm16_pair, clamp_f64,
-    denoise_live_pcm_f32, desk_str, encode_wav_pcm16_mem, eval_live_buffer, fmt_c_template,
-    fmt_mm_ss_tenths, format_json, format_markdown_ex, get_passage_body, get_passage_title,
-    hz_to_note, lang_idx, prepare_audio_from_pcm, tr_conf, tr_verdict, ui_str, AudioData,
-    CoachItem, FmtArg, LiveSnapshot, VgaResult, DS_GOAL_LBL, DS_GOAL_TOAST_FMT, DS_LIVE_PITCH,
-    DS_LIVE_RES, DS_MODE_TOAST, DS_ONB_FEMALE, DS_ONB_MALE, DS_ONB_NB, DS_RESET_TOAST,
-    DS_SIG_GOOD, DS_SIG_HOT, DS_SIG_LOW, DS_SIG_READY, DS_SIG_SILENT, DS_TAKE_BASELINE,
-    DS_TAKE_CHIP_FMT, DS_TAKE_TOAST_FMT, DS_VS_TAKE_FMT, U_AUTOSTOP_FMT, U_ELAPSED_WORD,
-    U_EXP_AUDIO_T, U_EXP_IMG_T, U_EXP_JSON_T, U_EXP_TXT_T, U_GOAL_F, U_GOAL_M, U_GOAL_NB,
-    U_INPUT_WORD, U_LISTENING, U_LIVE_RECORD, U_LIVE_WAIT, U_NO_MIC, U_OPEN_COACHING, U_SHORT_REC,
-    U_SYS_DEF, U_TOAST_NEED_AUDIO, U_TOAST_REANALYZING, U_TOAST_SAVED_AUD, U_TOAST_SAVED_IMG,
-    U_TOAST_SAVED_JSON, U_TOAST_SAVED_TXT, U_TOAST_SAVE_ERR, U_VOICED_WORD, VGA_LANG_CODES,
-    VGA_LANG_NAMES, VGA_MAX_SESSION_TAKES,
+    denoise_live_pcm_f32, desk_str, eval_live_buffer, fmt_c_template, fmt_mm_ss_tenths,
+    format_json, format_markdown_ex, get_passage_body, get_passage_title, hz_to_note, lang_idx,
+    prepare_audio_from_pcm, tr_conf, tr_verdict, ui_str, AudioData, CoachItem, FmtArg,
+    LiveSnapshot, VgaResult, DS_GOAL_LBL, DS_GOAL_TOAST_FMT, DS_LIVE_PITCH, DS_LIVE_RES,
+    DS_MODE_TOAST, DS_ONB_FEMALE, DS_ONB_MALE, DS_ONB_NB, DS_RESET_TOAST, DS_SIG_GOOD, DS_SIG_HOT,
+    DS_SIG_LOW, DS_SIG_READY, DS_SIG_SILENT, DS_TAKE_CHIP_FMT, DS_TAKE_TOAST_FMT, U_AUTOSTOP_FMT,
+    U_ELAPSED_WORD, U_EXP_AUDIO_T, U_EXP_IMG_T, U_EXP_JSON_T, U_EXP_TXT_T, U_GOAL_F, U_GOAL_M,
+    U_GOAL_NB, U_INPUT_WORD, U_LISTENING, U_LIVE_RECORD, U_LIVE_WAIT, U_NO_MIC, U_OPEN_COACHING,
+    U_SHORT_REC, U_SYS_DEF, U_TOAST_NEED_AUDIO, U_TOAST_REANALYZING, U_TOAST_SAVED_AUD,
+    U_TOAST_SAVED_IMG, U_TOAST_SAVED_JSON, U_TOAST_SAVED_TXT, U_TOAST_SAVE_ERR, U_VOICED_WORD,
+    VGA_LANG_CODES, VGA_LANG_NAMES,
 };
 
-use crate::audio::{default_device_list, enumerate_devices, AudioDeviceList, AudioEngine, LIVE_SR};
-use crate::cli::decode_path_with_fallback;
-use crate::platform::{self, DesktopPrefs};
+use crate::platform::{self, DialogOutcome};
 use crate::ui_model::{
-    build_coaching_model, build_details_models, build_lang_model, build_observations,
-    build_pillars_model, build_pitch_kpis, build_prompt_model, build_quality_warning,
-    build_res_kpis, build_ui_strings, compact_filename, rendered_to_slint_image,
+    build_coaching_model, build_details_models, build_lang_model, build_pillars_model,
+    build_pitch_kpis, build_prompt_model, build_res_kpis, build_ui_strings,
+    rendered_to_slint_image,
 };
 use crate::{AppWindow, SegmentRow, TakeItem, Theme};
 
@@ -48,16 +60,8 @@ pub struct PendingExport {
     pub ok_toast_key: usize,
 }
 
-fn snap_zero(v: f64, eps: f64) -> f64 {
-    if !v.is_finite() || v.abs() <= eps {
-        0.0
-    } else {
-        v
-    }
-}
-
 pub struct AnalysisOk {
-    pub res: VgaResult,
+    pub res: Arc<VgaResult>,
     pub audio: Option<AudioData>,
     pub pcm_raw: Option<Arc<Vec<i16>>>,
     pub pcm_boost: Option<Arc<Vec<i16>>>,
@@ -74,19 +78,9 @@ pub enum AnalysisOutcome {
     Err(String),
 }
 
-pub struct SessionTake {
-    pub res: VgaResult,
-    pub proc_ms: f64,
-    pub analysis_date: String,
-    pub analysis_stamp: String,
-    pub cached_audio: Option<Arc<AudioData>>,
-    pub pcm_raw: Option<Arc<Vec<i16>>>,
-    pub pcm_boost: Option<Arc<Vec<i16>>>,
-    pub sr: u32,
-}
-
 #[derive(Default)]
 pub struct HoverState {
+    pub scrubber_x: Option<f32>,
     pub radar: Option<(f32, f32)>,
     pub radar_axis: Option<usize>,
     pub timeline: Option<(f32, f32)>,
@@ -99,6 +93,41 @@ pub struct HoverState {
     pub vtl: Option<(f32, f32)>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ChartCacheKey {
+    res_gen: u64,
+    dark: bool,
+    li: usize,
+    goal_mode: i32,
+    scale_bits: u32,
+    narrow_bucket: bool,
+}
+
+#[derive(Default)]
+struct ChartCache {
+    key: Option<ChartCacheKey>,
+    scrubber: Option<WaveformScrubberBase>,
+    radar: Option<RadarBase>,
+    timeline: Option<PitchTimelineBase>,
+    hist: Option<PitchHistogramBase>,
+    vowel: Option<VowelSpaceBase>,
+    vtl: Option<VtlLadderBase>,
+}
+
+impl ChartCache {
+    fn invalidate_if_needed(&mut self, next: ChartCacheKey) {
+        if self.key != Some(next) {
+            self.key = Some(next);
+            self.scrubber = None;
+            self.radar = None;
+            self.timeline = None;
+            self.hist = None;
+            self.vowel = None;
+            self.vtl = None;
+        }
+    }
+}
+
 pub struct DesktopState {
     pub prefs: DesktopPrefs,
     pub mode: i32,       // 0=welcome, 1=result, 2=live
@@ -106,8 +135,9 @@ pub struct DesktopState {
     pub analyzing: bool,
     pub reanalyze_pending: bool,
 
-    // Active result & playback PCM
-    pub result: Option<VgaResult>,
+    // Active result (`Arc<VgaResult>` — zero deep clones!) & playback PCM
+    pub result: Option<Arc<VgaResult>>,
+    pub result_gen: u64,
     pub proc_ms: f64,
     pub analysis_date: String,
     pub analysis_stamp: String,
@@ -123,17 +153,20 @@ pub struct DesktopState {
     pub cached_path: String,
 
     // 5-Take Session Ring
-    pub takes: Vec<SessionTake>,
-    pub cur_take: Option<usize>,
+    pub take_ring: TakeRing,
 
     // Coaching + Active Live Practice Drill
     pub coach_items: Vec<CoachItem>,
     pub active_drill: Option<CoachItem>,
 
-    // Persistent Details segment model (updated in-place without breaking clicks)
+    // Persistent Details segment model
     pub segment_model: Option<Rc<VecModel<SegmentRow>>>,
     pub last_active_seg: Option<usize>,
     pub last_timeline_draw: Option<Instant>,
+
+    // Cached HiDPI chart base pixmaps + viewport change tracking
+    charts: ChartCache,
+    last_viewport: Option<(bool, u32)>,
 
     // Audio & Live Studio State
     pub audio: AudioEngine,
@@ -157,8 +190,12 @@ pub struct DesktopState {
     pub toast_dirty: bool,
     pub copied_until: Option<Instant>,
 
-    // Background worker receiver
+    // Background workers (DSP analysis + non-blocking open/save dialogs)
     pub worker_rx: Option<mpsc::Receiver<AnalysisOutcome>>,
+    pub open_dialog_rx: Option<mpsc::Receiver<DialogOutcome>>,
+    pub save_dialog_pending: Option<(mpsc::Receiver<DialogOutcome>, PendingExport)>,
+    pub dialog_spawning: bool,
+    pub win_titlebar_synced: bool,
 }
 
 impl DesktopState {
@@ -170,6 +207,7 @@ impl DesktopState {
             analyzing: false,
             reanalyze_pending: false,
             result: None,
+            result_gen: 0,
             proc_ms: 0.0,
             analysis_date: String::new(),
             analysis_stamp: String::new(),
@@ -181,13 +219,14 @@ impl DesktopState {
             cached_from_take_pcm: false,
             cached_name: String::new(),
             cached_path: String::new(),
-            takes: Vec::new(),
-            cur_take: None,
+            take_ring: TakeRing::default(),
             coach_items: Vec::new(),
             active_drill: None,
             segment_model: None,
             last_active_seg: None,
             last_timeline_draw: None,
+            charts: ChartCache::default(),
+            last_viewport: None,
             audio: AudioEngine::new(),
             devices,
             mic_dev_idx: 0,
@@ -207,6 +246,10 @@ impl DesktopState {
             toast_dirty: false,
             copied_until: None,
             worker_rx: None,
+            open_dialog_rx: None,
+            save_dialog_pending: None,
+            dialog_spawning: false,
+            win_titlebar_synced: false,
         }
     }
 
@@ -222,7 +265,75 @@ impl DesktopState {
         Self::from_prefs_and_devices(prefs, devices)
     }
 
+    pub fn set_result_arc(&mut self, res: Arc<VgaResult>) {
+        self.result = Some(res);
+        self.result_gen = self.result_gen.wrapping_add(1);
+    }
+
+    fn chart_scale(&self, ui: &AppWindow) -> f32 {
+        let sf = ui.window().scale_factor();
+        if sf.is_finite() && sf >= 1.0 {
+            sf.clamp(1.0, 2.5)
+        } else {
+            1.0
+        }
+    }
+
+    fn is_narrow_viewport(&self, ui: &AppWindow) -> bool {
+        let sf = ui.window().scale_factor();
+        let raw_sf = if sf.is_finite() && sf > 0.0 { sf } else { 1.0 };
+        let log_w = ui.window().size().width as f32 / raw_sf;
+        ui.get_is_mobile() || (log_w > 0.0 && log_w < 680.0)
+    }
+
+    pub fn ensure_timeline_ready(&mut self, ui: &AppWindow) {
+        let _ = self.ensure_chart_cache(ui);
+        if self.charts.timeline.is_none() && self.result.is_some() {
+            self.render_pitch_timeline_to_ui(ui);
+        }
+    }
+
+    pub fn timeline_logical_dims(&self, ui: &AppWindow) -> (u32, u32) {
+        if self.is_narrow_viewport(ui) {
+            (540, 270)
+        } else {
+            (1140, 340)
+        }
+    }
+
+    pub fn hist_logical_dims(&self, ui: &AppWindow) -> (u32, u32) {
+        if self.is_narrow_viewport(ui) {
+            (540, 230)
+        } else {
+            (1140, 290)
+        }
+    }
+
+    pub fn scrubber_logical_dims(&self, ui: &AppWindow) -> (u32, u32) {
+        if self.is_narrow_viewport(ui) {
+            (320, 34)
+        } else {
+            (640, 34)
+        }
+    }
+
+    fn ensure_chart_cache(&mut self, ui: &AppWindow) -> f32 {
+        let scale = self.chart_scale(ui);
+        let narrow_bucket = self.is_narrow_viewport(ui);
+        let key = ChartCacheKey {
+            res_gen: self.result_gen,
+            dark: self.prefs.dark,
+            li: lang_idx(&self.prefs.lang),
+            goal_mode: self.goal_mode_code(),
+            scale_bits: (scale * 100.0).round() as u32,
+            narrow_bucket,
+        };
+        self.charts.invalidate_if_needed(key);
+        scale
+    }
+
     pub fn clear_hovers(&mut self) {
+        self.hover.scrubber_x = None;
         self.hover.radar = None;
         self.hover.radar_axis = None;
         self.hover.timeline = None;
@@ -249,20 +360,12 @@ impl DesktopState {
         self.active_drill = updated.into_iter().find(|c| c.key == key);
     }
 
-    pub fn selected_mic_name(&self) -> Option<&str> {
-        if self.mic_dev_idx == 0 {
-            None
-        } else {
-            self.devices.input_names.get(self.mic_dev_idx).map(|s| s.as_str())
-        }
+    pub fn selected_mic_id(&self) -> Option<&str> {
+        self.devices.selected_input_id(self.mic_dev_idx)
     }
 
-    pub fn selected_out_name(&self) -> Option<&str> {
-        if self.out_dev_idx == 0 {
-            None
-        } else {
-            self.devices.output_names.get(self.out_dev_idx).map(|s| s.as_str())
-        }
+    pub fn selected_out_id(&self) -> Option<&str> {
+        self.devices.selected_output_id(self.out_dev_idx)
     }
 
     pub fn total_dur_s(&self) -> f64 {
@@ -296,15 +399,28 @@ impl DesktopState {
 
     pub fn refresh_devices(&mut self) {
         let li = lang_idx(&self.prefs.lang);
-        let prev_in = self.devices.input_names.get(self.mic_dev_idx).cloned();
-        let prev_out = self.devices.output_names.get(self.out_dev_idx).cloned();
+        let prev_in = self.devices.input_ids.get(self.mic_dev_idx).cloned();
+        let prev_out = self.devices.output_ids.get(self.out_dev_idx).cloned();
         self.devices = enumerate_devices(ui_str(li, U_SYS_DEF));
         self.mic_dev_idx = prev_in
-            .and_then(|n| self.devices.input_names.iter().position(|x| x == &n))
+            .filter(|s| !s.is_empty())
+            .and_then(|id| self.devices.input_ids.iter().position(|x| x == &id))
             .unwrap_or(0);
         self.out_dev_idx = prev_out
-            .and_then(|n| self.devices.output_names.iter().position(|x| x == &n))
+            .filter(|s| !s.is_empty())
+            .and_then(|id| self.devices.output_ids.iter().position(|x| x == &id))
             .unwrap_or(0);
+    }
+
+    pub fn relabel_sys_default_device(&mut self) {
+        let li = lang_idx(&self.prefs.lang);
+        let lbl = ui_str(li, U_SYS_DEF).to_string();
+        if let Some(first) = self.devices.input_names.first_mut() {
+            *first = lbl.clone();
+        }
+        if let Some(first) = self.devices.output_names.first_mut() {
+            *first = lbl;
+        }
     }
 
     pub fn clear_live_capture_state(&mut self) {
@@ -315,6 +431,43 @@ impl DesktopState {
         self.live_last_elapsed_s = 0.0;
         self.display_rms = 0.0;
         self.display_peak = 0.0;
+    }
+
+    pub fn can_open_audio_dialog(&mut self, ui: &AppWindow) -> bool {
+        if self.analyzing || self.dialog_spawning || self.open_dialog_rx.is_some() {
+            return false;
+        }
+        if self.audio.is_capturing() {
+            let li = lang_idx(&self.prefs.lang);
+            self.set_toast(ui_str(li, U_LISTENING), true, 2600);
+            ui.set_toast_msg(SharedString::from(self.toast_msg.as_str()));
+            ui.set_toast_is_error(true);
+            return false;
+        }
+        self.dialog_spawning = true;
+        true
+    }
+
+    pub fn finish_spawn_open_dialog(&mut self, rx: mpsc::Receiver<DialogOutcome>) {
+        self.dialog_spawning = false;
+        self.open_dialog_rx = Some(rx);
+    }
+
+    pub fn can_save_export_dialog(&mut self) -> bool {
+        if self.dialog_spawning || self.save_dialog_pending.is_some() {
+            return false;
+        }
+        self.dialog_spawning = true;
+        true
+    }
+
+    pub fn finish_spawn_save_dialog(
+        &mut self,
+        rx: mpsc::Receiver<DialogOutcome>,
+        exp: PendingExport,
+    ) {
+        self.dialog_spawning = false;
+        self.save_dialog_pending = Some((rx, exp));
     }
 
     pub fn spawn_analyze_file(&mut self, path: PathBuf, ui: &AppWindow) {
@@ -346,15 +499,15 @@ impl DesktopState {
                         .to_string();
                     let fpath = path.to_string_lossy().into_owned();
                     match analyze_audio(&audio, &fname, &fpath, gate) {
-                        Err(e) => AnalysisOutcome::Err(e),
+                        Err(e) => AnalysisOutcome::Err(e.to_string()),
                         Ok(res) => {
                             let (pcm_raw, pcm_boost) = match build_playable_pcm16_pair(&audio, 90) {
                                 Some((r, b)) if !r.is_empty() => (Some(Arc::new(r)), Some(Arc::new(b))),
                                 _ => (None, None),
                             };
-                            let (date_str, stamp_str) = platform::capture_local_datetime();
+                            let (date_str, stamp_str) = capture_local_datetime();
                             AnalysisOutcome::Ok(Box::new(AnalysisOk {
-                                res,
+                                res: Arc::new(res),
                                 audio: Some(audio),
                                 pcm_raw,
                                 pcm_boost,
@@ -399,12 +552,12 @@ impl DesktopState {
             let dur_s = pcm.len() as f64 / LIVE_SR as f64;
             let codec = if live_dn { "pcm_live_dn" } else { "pcm_s16le" };
             let outcome = match prepare_audio_from_pcm(&pcm, LIVE_SR, 1, LIVE_SR * 16, dur_s, "wav", codec) {
-                Err(e) => AnalysisOutcome::Err(e),
+                Err(e) => AnalysisOutcome::Err(e.to_string()),
                 Ok(audio) => {
-                    let (date_str, stamp_str) = platform::capture_local_datetime();
+                    let (date_str, stamp_str) = capture_local_datetime();
                     let fname = format!("live_recording_{stamp_str}.wav");
                     match analyze_audio(&audio, &fname, &fname, gate) {
-                        Err(e) => AnalysisOutcome::Err(e),
+                        Err(e) => AnalysisOutcome::Err(e.to_string()),
                         Ok(mut res) => {
                             if live_dn {
                                 res.noise_reduced = true;
@@ -414,7 +567,7 @@ impl DesktopState {
                                 _ => (None, None),
                             };
                             AnalysisOutcome::Ok(Box::new(AnalysisOk {
-                                res,
+                                res: Arc::new(res),
                                 audio: Some(audio),
                                 pcm_raw,
                                 pcm_boost,
@@ -438,6 +591,15 @@ impl DesktopState {
             self.reanalyze_pending = true;
             return;
         }
+        // Audit #11: verify we have enough cached audio BEFORE stopping active playback!
+        if !can_reanalyze_with_gate(
+            self.cached_audio.as_deref(),
+            self.cached_from_take_pcm,
+            self.pcm_raw.as_deref().map(|v| v.as_slice()),
+        ) {
+            return;
+        }
+
         self.audio.stop_playback();
         let prev_dn = self.result.as_ref().map(|r| r.noise_reduced).unwrap_or(false);
         let cached_name = self.cached_name.clone();
@@ -456,10 +618,6 @@ impl DesktopState {
         };
         let sr = self.pcm_sr;
 
-        if source_audio.is_none() && fallback_pcm.as_ref().map(|p| p.len()).unwrap_or(0) < 11025 {
-            return;
-        }
-
         let li = lang_idx(&self.prefs.lang);
         self.set_toast(ui_str(li, U_TOAST_REANALYZING), false, 2000);
         self.analyzing = true;
@@ -476,7 +634,9 @@ impl DesktopState {
                 let f32s: Vec<f32> = raw.iter().map(|&s| s as f32 / 32768.0).collect();
                 let dur_s = f32s.len() as f64 / sr as f64;
                 let codec = if prev_dn { "pcm_live_dn" } else { "pcm_s16le" };
-                prepare_audio_from_pcm(&f32s, sr, 1, sr * 16, dur_s, "wav", codec).map(Arc::new)
+                prepare_audio_from_pcm(&f32s, sr, 1, sr * 16, dur_s, "wav", codec)
+                    .map(Arc::new)
+                    .map_err(String::from)
             } else {
                 Err("No cached audio available.".to_string())
             };
@@ -484,14 +644,14 @@ impl DesktopState {
             let outcome = match prepared {
                 Err(e) => AnalysisOutcome::Err(e),
                 Ok(audio) => match analyze_audio(&audio, &cached_name, &cached_path, gate) {
-                    Err(e) => AnalysisOutcome::Err(e),
+                    Err(e) => AnalysisOutcome::Err(e.to_string()),
                     Ok(mut res) => {
                         if prev_dn || audio.codec == "pcm_live_dn" {
                             res.noise_reduced = true;
                         }
-                        let (date_str, stamp_str) = platform::capture_local_datetime();
+                        let (date_str, stamp_str) = capture_local_datetime();
                         AnalysisOutcome::Ok(Box::new(AnalysisOk {
-                            res,
+                            res: Arc::new(res),
                             audio: None,
                             pcm_raw: None,
                             pcm_boost: None,
@@ -555,37 +715,19 @@ impl DesktopState {
                     self.active_drill = None;
                     self.analysis_date = date_str;
                     self.analysis_stamp = stamp_str;
-                    // Release raw live capture buffer & clear previous live monitor history once committed
                     self.clear_live_capture_state();
                 } else if self.analysis_date.is_empty() {
                     self.analysis_date = date_str;
                     self.analysis_stamp = stamp_str;
                 }
                 self.proc_ms = proc_ms;
-                self.result = Some(res.clone());
+                self.set_result_arc(Arc::clone(&res));
 
-                // Refresh active drill if reanalyzing
                 if is_reanalysis {
-                    if let Some(ref cur_drill) = self.active_drill {
-                        let key = cur_drill.key.clone();
-                        let updated = build_coaching(&res, &self.prefs.identity, &self.prefs.lang, 6);
-                        self.active_drill = updated.into_iter().find(|c| c.key == key);
-                    }
-                }
-
-                // Update 5-Take Session Ring
-                if is_reanalysis {
-                    if let Some(ci) = self.cur_take {
-                        if let Some(tk) = self.takes.get_mut(ci) {
-                            tk.res = res;
-                            tk.proc_ms = proc_ms;
-                        }
-                    }
+                    self.refresh_active_drill();
+                    self.take_ring.update_current_result(res, proc_ms);
                 } else {
-                    if self.takes.len() >= VGA_MAX_SESSION_TAKES {
-                        self.takes.remove(0);
-                    }
-                    self.takes.push(SessionTake {
+                    self.take_ring.push_take(SessionTake {
                         res,
                         proc_ms,
                         analysis_date: self.analysis_date.clone(),
@@ -595,7 +737,6 @@ impl DesktopState {
                         pcm_boost: self.pcm_boost.clone(),
                         sr: self.pcm_sr,
                     });
-                    self.cur_take = Some(self.takes.len() - 1);
                 }
 
                 self.clear_hovers();
@@ -620,26 +761,28 @@ impl DesktopState {
     pub fn select_take(&mut self, idx: usize, ui: &AppWindow) {
         if self.mode != 1
             || self.audio.is_capturing()
-            || idx >= self.takes.len()
+            || idx >= self.take_ring.len()
             || self.analyzing
-            || Some(idx) == self.cur_take
+            || Some(idx) == self.take_ring.current
         {
             return;
         }
         self.audio.stop_playback();
         self.clear_hovers();
-        let tk = &self.takes[idx];
-        self.result = Some(tk.res.clone());
+        let Some(tk) = self.take_ring.get(idx).cloned() else {
+            return;
+        };
+        self.set_result_arc(Arc::clone(&tk.res));
         self.proc_ms = tk.proc_ms;
-        self.analysis_date = tk.analysis_date.clone();
-        self.analysis_stamp = tk.analysis_stamp.clone();
-        self.cached_audio = tk.cached_audio.clone();
+        self.analysis_date = tk.analysis_date;
+        self.analysis_stamp = tk.analysis_stamp;
+        self.cached_audio = tk.cached_audio;
         self.cached_from_take_pcm = self.cached_audio.is_none();
-        self.pcm_raw = tk.pcm_raw.clone();
-        self.pcm_boost = tk.pcm_boost.clone();
+        self.pcm_raw = tk.pcm_raw;
+        self.pcm_boost = tk.pcm_boost;
         self.pcm_sr = tk.sr;
         self.play_pos_s = 0.0;
-        self.cur_take = Some(idx);
+        self.take_ring.current = Some(idx);
         self.cached_name = tk.res.filename.clone();
         self.cached_path = tk.res.filepath.clone();
         self.refresh_active_drill();
@@ -649,7 +792,7 @@ impl DesktopState {
             desk_str(li, DS_TAKE_TOAST_FMT),
             &[
                 FmtArg::Int((idx + 1) as i64),
-                FmtArg::Int(self.takes.len() as i64),
+                FmtArg::Int(self.take_ring.len() as i64),
                 FmtArg::Str(&compact_filename(&self.cached_name, 30)),
             ],
         );
@@ -659,7 +802,7 @@ impl DesktopState {
 
     fn start_playback_at(&mut self, start_s: f64) {
         if let (Some(raw), Some(boost)) = (self.pcm_raw.clone(), self.pcm_boost.clone()) {
-            let out_dev = self.selected_out_name().map(|s| s.to_string());
+            let out_dev = self.selected_out_id().map(|s| s.to_string());
             if let Err(e) = self.audio.start_playback(
                 out_dev.as_deref(),
                 raw,
@@ -699,7 +842,7 @@ impl DesktopState {
     }
 
     pub fn seek_to_sec(&mut self, target_sec: f64, is_drag: bool, ui: &AppWindow) {
-        if self.analyzing {
+        if self.analyzing || self.pcm_raw.is_none() {
             return;
         }
         let tot = self.total_dur_s();
@@ -721,13 +864,8 @@ impl DesktopState {
     pub fn start_live_recording(&mut self, ui: &AppWindow) {
         self.audio.stop_playback();
         self.clear_hovers();
-        self.live_hist.clear();
-        self.live_snap = LiveSnapshot::default();
-        self.live_voiced_s = 0.0;
-        self.live_last_elapsed_s = 0.0;
-        self.display_rms = 0.0;
-        self.display_peak = 0.0;
-        let mic = self.selected_mic_name().map(|s| s.to_string());
+        self.clear_live_capture_state();
+        let mic = self.selected_mic_id().map(|s| s.to_string());
         if let Err(e) = self.audio.start_capture(mic.as_deref()) {
             let li = lang_idx(&self.prefs.lang);
             self.set_toast(format!("{} ({e})", ui_str(li, U_NO_MIC)), true, 4500);
@@ -746,6 +884,16 @@ impl DesktopState {
         self.clear_live_capture_state();
         self.clear_hovers();
         self.mode = if self.result.is_some() { 1 } else { 0 };
+        self.sync_to_ui(ui);
+    }
+
+    pub fn cycle_voice_goal(&mut self, ui: &AppWindow) {
+        let next = cycle_goal(&self.prefs.identity).to_string();
+        self.prefs.identity = next.clone();
+        self.prefs.identity_confirmed = true;
+        self.refresh_active_drill();
+        save_prefs(&self.prefs);
+        self.notify_identity_changed(&next);
         self.sync_to_ui(ui);
     }
 
@@ -772,10 +920,64 @@ impl DesktopState {
             ui.set_toast_is_error(self.toast_is_err);
         }
 
+        // Poll non-blocking file open dialog
+        if let Some(ref rx) = self.open_dialog_rx {
+            match rx.try_recv() {
+                Ok(DialogOutcome::Picked(path)) => {
+                    self.open_dialog_rx = None;
+                    self.spawn_analyze_file(path, ui);
+                }
+                Ok(DialogOutcome::Cancelled) | Err(mpsc::TryRecvError::Disconnected) => {
+                    self.open_dialog_rx = None;
+                }
+                Ok(DialogOutcome::Unavailable) => {
+                    self.open_dialog_rx = None;
+                    self.set_toast(
+                        "No system file picker (zenity/kdialog) found — drag & drop an audio file onto the window.",
+                        true,
+                        5000,
+                    );
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+
+        // Poll non-blocking file save dialog
+        let save_event = if let Some((ref rx, _)) = self.save_dialog_pending {
+            match rx.try_recv() {
+                Ok(outcome) => Some(Ok(outcome)),
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => None,
+            }
+        } else {
+            None
+        };
+        if let Some(ev) = save_event {
+            if let Some((_, exp)) = self.save_dialog_pending.take() {
+                match ev {
+                    Ok(DialogOutcome::Picked(path)) => {
+                        self.finish_export_write(&path, exp, ui);
+                    }
+                    Ok(DialogOutcome::Unavailable) => {
+                        let fallback = PathBuf::from(&exp.default_name);
+                        self.finish_export_write(&fallback, exp, ui);
+                    }
+                    Ok(DialogOutcome::Cancelled) | Err(()) => {}
+                }
+            }
+        }
+
         // Poll background analysis worker
         self.poll_worker(ui);
 
-        // Trigger deferred gate reanalysis once current analysis finishes (only in Result mode)
+        // Retry Windows DWM dark titlebar sync once the native winit HWND exists after ui.run()
+        if !self.win_titlebar_synced
+            && platform::sync_windows_dark_titlebar(ui.window(), self.prefs.dark)
+        {
+            self.win_titlebar_synced = true;
+        }
+
+        // Trigger deferred gate reanalysis once current analysis finishes
         if self.reanalyze_pending && !self.analyzing && !self.audio.is_capturing() && self.mode == 1 {
             self.reanalyze_pending = false;
             self.spawn_reanalyze_with_gate(ui);
@@ -784,17 +986,64 @@ impl DesktopState {
         // Welcome wave smooth animation
         if self.mode == 0 && !ui.get_show_settings() && !ui.get_show_help() && !ui.get_show_onboarding() {
             self.anim_phase += 0.045;
-            let wave = render_welcome_wave(680, 150, self.prefs.dark, self.anim_phase);
+            let scale = self.chart_scale(ui);
+            let wave = render_welcome_wave_scaled(680, 150, scale, self.prefs.dark, self.anim_phase);
             ui.set_welcome_wave_image(rendered_to_slint_image(wave));
         }
 
-        // Result verdict needle reveal easing
+        // Result verdict needle + all 5 pillar needles + Radar polygon reveal easing
         if self.mode == 1 && self.anim_result_t < 1.0 {
             self.anim_result_t = (self.anim_result_t + 0.08).min(1.0);
+            let ease = 1.0 - (1.0 - self.anim_result_t).powi(3);
             if let Some(ref res) = self.result {
-                let ease = 1.0 - (1.0 - self.anim_result_t).powi(3);
                 let target = ((100.0 - res.female_pct) / 100.0).clamp(0.01, 0.99);
                 ui.set_needle_pos((0.5 + (target - 0.5) * ease) as f32);
+                ui.set_pillar_anim_t(ease as f32);
+            }
+            if self.active_tab == 0 {
+                self.render_radar_to_ui(ui);
+            }
+        }
+
+        // Detect DPI scale-factor or narrow-viewport resize changes and redraw active charts
+        if ui.window().size().width > 0 {
+            let vp = (
+                self.is_narrow_viewport(ui),
+                (self.chart_scale(ui) * 100.0).round() as u32,
+            );
+            if self.last_viewport != Some(vp) {
+                self.last_viewport = Some(vp);
+                self.charts.key = None;
+                match self.mode {
+                    0 => {
+                        let scale = self.chart_scale(ui);
+                        let wave = render_welcome_wave_scaled(
+                            560,
+                            120,
+                            scale,
+                            self.prefs.dark,
+                            self.anim_phase,
+                        );
+                        ui.set_welcome_wave_image(rendered_to_slint_image(wave));
+                    }
+                    1 if self.result.is_some() => {
+                        self.render_scrubber_to_ui(ui);
+                        match self.active_tab {
+                            0 => self.render_radar_to_ui(ui),
+                            2 => {
+                                self.render_pitch_timeline_to_ui(ui);
+                                self.render_pitch_hist_to_ui(ui);
+                            }
+                            3 => {
+                                self.render_vowel_to_ui(ui);
+                                self.render_vtl_to_ui(ui);
+                            }
+                            _ => {}
+                        }
+                    }
+                    2 => self.sync_live_views(ui),
+                    _ => {}
+                }
             }
         }
 
@@ -805,7 +1054,6 @@ impl DesktopState {
             }
             self.sync_playback_visuals(ui, false);
         } else if self.mode == 1 && ui.get_is_playing() {
-            // Stream just ended naturally
             self.audio.stop_playback();
             self.play_pos_s = 0.0;
             self.sync_playback_visuals(ui, true);
@@ -817,6 +1065,10 @@ impl DesktopState {
                 self.display_rms = self.audio.capture.smooth_rms();
                 self.display_peak = self.audio.capture.peak_lvl();
                 self.sync_live_meter(ui);
+            } else if ui.get_live_active() {
+                // Capture stream ended unexpectedly (e.g. device unplugged / backend error)
+                self.audio.stop_capture();
+                self.sync_to_ui(ui);
             } else if self.display_rms > 0.0005 || self.display_peak > 0.0005 {
                 self.display_rms *= 0.80;
                 self.display_peak *= 0.80;
@@ -873,43 +1125,28 @@ impl DesktopState {
         }
     }
 
-    pub fn build_export_wav(&self) -> Option<Vec<u8>> {
-        let prefer_live = self.mode == 2 && self.audio.capture.len() >= 4410;
-        if prefer_live || self.pcm_raw.is_none() {
-            let live_pcm = self.audio.capture.clone_all_pcm();
-            if live_pcm.len() < 4410 {
-                return None;
-            }
-            let mut gain = 1.0f64;
-            if self.prefs.auto_boost {
-                let pk = live_pcm.iter().fold(0.0f64, |m, &v| m.max((v as f64).abs()));
-                if pk > 1e-4 && pk < 0.89 {
-                    gain = (0.89 / pk).min(10.0);
-                }
-            }
-            let pcm16: Vec<i16> = live_pcm
-                .iter()
-                .map(|&v| (clamp_f64(v as f64 * gain, -1.0, 1.0) * 32767.0) as i16)
-                .collect();
-            return encode_wav_pcm16_mem(&pcm16, LIVE_SR);
-        }
-        let src = if self.prefs.auto_boost {
-            self.pcm_boost.as_ref()?
-        } else {
-            self.pcm_raw.as_ref()?
-        };
-        encode_wav_pcm16_mem(src, self.pcm_sr)
-    }
-
     pub fn prepare_export_wav(&mut self, ui: &AppWindow) -> Option<PendingExport> {
         let li = lang_idx(&self.prefs.lang);
-        let Some(wav) = self.build_export_wav() else {
+        let prefer_live = self.mode == 2 && self.audio.capture.len() >= 4410;
+        let live_pcm = if prefer_live || self.pcm_raw.is_none() {
+            self.audio.capture.clone_all_pcm()
+        } else {
+            Vec::new()
+        };
+        let Some(wav) = build_export_wav_bytes(
+            prefer_live,
+            &live_pcm,
+            self.pcm_raw.as_deref().map(|v| v.as_slice()),
+            self.pcm_boost.as_deref().map(|v| v.as_slice()),
+            self.pcm_sr,
+            self.prefs.auto_boost,
+        ) else {
             self.set_toast(ui_str(li, U_TOAST_NEED_AUDIO), true, 3500);
             self.sync_to_ui(ui);
             return None;
         };
         let stamp = if self.analysis_stamp.is_empty() {
-            platform::capture_local_datetime().1
+            capture_local_datetime().1
         } else {
             self.analysis_stamp.clone()
         };
@@ -939,7 +1176,7 @@ impl DesktopState {
             return None;
         };
         let stamp = if self.analysis_stamp.is_empty() {
-            platform::capture_local_datetime().1
+            capture_local_datetime().1
         } else {
             self.analysis_stamp.clone()
         };
@@ -957,7 +1194,7 @@ impl DesktopState {
         let li = lang_idx(&self.prefs.lang);
         let res = self.result.as_ref()?;
         let stamp = if self.analysis_stamp.is_empty() {
-            platform::capture_local_datetime().1
+            capture_local_datetime().1
         } else {
             self.analysis_stamp.clone()
         };
@@ -1026,6 +1263,26 @@ impl DesktopState {
         }
     }
 
+    pub fn render_scrubber_to_ui(&mut self, ui: &AppWindow) {
+        let Some(res) = self.result.clone() else {
+            return;
+        };
+        let scale = self.ensure_chart_cache(ui);
+        let (sw, sh) = self.scrubber_logical_dims(ui);
+        let tot = self.total_dur_s();
+        let base = self.charts.scrubber.get_or_insert_with(|| {
+            render_waveform_scrubber_base(&res, sw, sh, scale, self.prefs.dark, tot)
+        });
+        let img = composite_waveform_scrubber_overlay(
+            base,
+            &res,
+            self.play_pos_s,
+            self.audio.is_playing(),
+            self.hover.scrubber_x,
+        );
+        ui.set_waveform_image(rendered_to_slint_image(img));
+    }
+
     pub fn sync_playback_visuals(&mut self, ui: &AppWindow, force_timeline: bool) {
         let playing = self.audio.is_playing();
         let tot = self.total_dur_s();
@@ -1036,17 +1293,8 @@ impl DesktopState {
             fmt_mm_ss_tenths(tot)
         )));
 
-        if let Some(ref res) = self.result {
-            let scrub = render_waveform_scrubber(
-                res,
-                640,
-                34,
-                self.prefs.dark,
-                self.play_pos_s,
-                tot,
-                None,
-            );
-            ui.set_waveform_image(rendered_to_slint_image(scrub));
+        if let Some(res) = self.result.clone() {
+            self.render_scrubber_to_ui(ui);
 
             if self.active_tab == 2 {
                 let due = force_timeline
@@ -1058,7 +1306,9 @@ impl DesktopState {
                     self.render_pitch_timeline_to_ui(ui);
                 }
             } else if self.active_tab == 4 {
-                let new_active = if playing {
+                // Keep active segment highlighted when playing OR paused at a sought position > 0
+                let highlight_active = playing || self.play_pos_s > 0.001;
+                let new_active = if highlight_active {
                     res.segments
                         .iter()
                         .position(|sg| self.play_pos_s >= sg.t_start && self.play_pos_s < sg.t_end)
@@ -1087,87 +1337,121 @@ impl DesktopState {
     }
 
     pub fn render_radar_to_ui(&mut self, ui: &AppWindow) {
-        let Some(ref res) = self.result else {
+        let Some(res) = self.result.clone() else {
             return;
         };
-        let (img, axis) = render_radar(
-            res,
-            &self.prefs.identity,
-            &self.prefs.lang,
-            self.prefs.dark,
-            340,
-            290,
-            self.hover.radar,
-        );
+        let scale = self.ensure_chart_cache(ui);
+        let base = self.charts.radar.get_or_insert_with(|| {
+            render_radar_base(
+                &res,
+                &self.prefs.identity,
+                &self.prefs.lang,
+                self.prefs.dark,
+                340,
+                290,
+                scale,
+                false, // frameless: InteractiveChartBox draws crisp Slint 14px border
+            )
+        });
+        let ease = (1.0 - (1.0 - self.anim_result_t).powi(3)) as f32;
+        let (img, axis) =
+            composite_radar_overlay(base, &res, &self.prefs.lang, self.hover.radar, ease);
         self.hover.radar_axis = axis;
         ui.set_radar_image(rendered_to_slint_image(img));
     }
 
     pub fn render_pitch_timeline_to_ui(&mut self, ui: &AppWindow) {
-        let Some(ref res) = self.result else {
+        let Some(res) = self.result.clone() else {
             return;
         };
+        let scale = self.ensure_chart_cache(ui);
+        let (tw, th) = self.timeline_logical_dims(ui);
         let tot = self.total_dur_s();
-        let (img, px, pw, tmax) = render_pitch_timeline(
-            res,
+        let base = self.charts.timeline.get_or_insert_with(|| {
+            render_pitch_timeline_base(
+                &res,
+                &self.prefs.lang,
+                self.prefs.dark,
+                tw,
+                th,
+                scale,
+                tot,
+                false,
+            )
+        });
+        self.hover.timeline_plot_x = base.px0;
+        self.hover.timeline_plot_w = base.pw;
+        self.hover.timeline_tmax = base.t_max;
+        let img = composite_pitch_timeline_overlay(
+            base,
+            &res,
             &self.prefs.lang,
-            self.prefs.dark,
-            1140,
-            340,
             self.play_pos_s,
-            tot,
             self.audio.is_playing(),
             self.hover.timeline,
         );
-        self.hover.timeline_plot_x = px;
-        self.hover.timeline_plot_w = pw;
-        self.hover.timeline_tmax = tmax;
         self.last_timeline_draw = Some(Instant::now());
         ui.set_pitch_timeline_image(rendered_to_slint_image(img));
     }
 
     pub fn render_pitch_hist_to_ui(&mut self, ui: &AppWindow) {
-        let Some(ref res) = self.result else {
+        let Some(res) = self.result.clone() else {
             return;
         };
-        let img = render_pitch_histogram(
-            res,
-            &self.prefs.lang,
-            self.prefs.dark,
-            1140,
-            290,
-            self.hover.hist,
-        );
+        let scale = self.ensure_chart_cache(ui);
+        let (hw, hh) = self.hist_logical_dims(ui);
+        let base = self.charts.hist.get_or_insert_with(|| {
+            render_pitch_histogram_base(
+                &res,
+                &self.prefs.lang,
+                self.prefs.dark,
+                hw,
+                hh,
+                scale,
+                false,
+            )
+        });
+        let img = composite_pitch_histogram_overlay(base, &self.prefs.lang, self.hover.hist);
         ui.set_pitch_hist_image(rendered_to_slint_image(img));
     }
 
     pub fn render_vowel_to_ui(&mut self, ui: &AppWindow) {
-        let Some(ref res) = self.result else {
+        let Some(res) = self.result.clone() else {
             return;
         };
-        let img = render_vowel_space(
-            res,
-            &self.prefs.lang,
-            self.prefs.dark,
-            560,
-            420,
-            self.hover.vowel,
-        );
+        let scale = self.ensure_chart_cache(ui);
+        let base = self.charts.vowel.get_or_insert_with(|| {
+            render_vowel_space_base(
+                &res,
+                &self.prefs.lang,
+                self.prefs.dark,
+                560,
+                420,
+                scale,
+                false,
+            )
+        });
+        let img = composite_vowel_space_overlay(base, &res, &self.prefs.lang, self.hover.vowel);
         ui.set_vowel_image(rendered_to_slint_image(img));
     }
 
     pub fn render_vtl_to_ui(&mut self, ui: &AppWindow) {
-        let Some(ref res) = self.result else {
+        let Some(res) = self.result.clone() else {
             return;
         };
-        let img = render_vtl_ladder(
-            res,
-            &self.prefs.lang,
-            self.prefs.dark,
-            560,
-            420,
-            self.hover.vtl,
-        );
+        let scale = self.ensure_chart_cache(ui);
+        let base = self.charts.vtl.get_or_insert_with(|| {
+            render_vtl_ladder_base(
+                &res,
+                &self.prefs.lang,
+                self.prefs.dark,
+                560,
+                420,
+                scale,
+                false,
+            )
+        });
+        let img = composite_vtl_ladder_overlay(base, &res, &self.prefs.lang, self.hover.vtl);
         ui.set_vtl_image(rendered_to_slint_image(img));
     }
 
@@ -1251,7 +1535,9 @@ impl DesktopState {
         };
         ui.set_live_status_line(SharedString::from(status_line));
 
-        // Live Pitch / Resonance / Goal pills
+        // Stable Pitch & Resonance placeholder pills (single colon + "--" prevents layout jumping)
+        let pitch_lbl = desk_str(li, DS_LIVE_PITCH).trim_end_matches(':');
+        let res_lbl = desk_str(li, DS_LIVE_RES).trim_end_matches(':');
         let f0_show = if snap.cur_f0 > 0.0 {
             snap.cur_f0
         } else {
@@ -1260,47 +1546,52 @@ impl DesktopState {
         if f0_show > 0.0 {
             let note = hz_to_note(f0_show);
             ui.set_live_pitch_pill(SharedString::from(format!(
-                "{} {:.0} Hz ({note})",
-                desk_str(li, DS_LIVE_PITCH),
+                "{pitch_lbl}: {:.0} Hz ({note})",
                 f0_show
             )));
         } else {
-            ui.set_live_pitch_pill(SharedString::default());
+            ui.set_live_pitch_pill(SharedString::from(format!("{pitch_lbl}: --")));
         }
         if snap.vtl_cm > 0.0 {
             ui.set_live_res_pill(SharedString::from(format!(
-                "{} {:.1} cm",
-                desk_str(li, DS_LIVE_RES),
+                "{res_lbl}: {:.1} cm",
                 snap.vtl_cm
             )));
         } else {
-            ui.set_live_res_pill(SharedString::default());
+            ui.set_live_res_pill(SharedString::from(format!("{res_lbl}: --")));
         }
 
         let goal_pill = match self.prefs.identity.as_str() {
-            "female" => format!("● {}: {}", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_FEMALE)),
-            "male" => format!("● {}: {}", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_MALE)),
-            "nonbinary" => format!("● {}: {}", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_NB)),
-            _ => String::new(),
+            "female" => format!("● {}: {} ↻", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_FEMALE)),
+            "male" => format!("● {}: {} ↻", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_MALE)),
+            "nonbinary" => format!("● {}: {} ↻", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_NB)),
+            _ => format!("● {}: -- ↻", desk_str(li, DS_GOAL_LBL)),
         };
         ui.set_live_goal_pill(SharedString::from(goal_pill));
 
         self.sync_live_meter(ui);
 
+        let scale = self.chart_scale(ui);
+        let (lw, lh) = if self.is_narrow_viewport(ui) {
+            (540, 360)
+        } else {
+            (1140, 420)
+        };
         let hist_vec: Vec<LiveHistoryPoint> = self.live_hist.iter().copied().collect();
-        let img = render_live_charts(
+        let img = render_live_charts_scaled(
             &hist_vec,
             snap,
             &self.prefs.identity,
             &self.prefs.lang,
             self.prefs.dark,
-            1140,
-            420,
+            lw,
+            lh,
+            scale,
+            false,
         );
         ui.set_live_charts_image(rendered_to_slint_image(img));
     }
 
-    /// Push all state into the Slint window properties (called on state transitions, pref edits, and analysis completion).
     pub fn sync_to_ui(&mut self, ui: &AppWindow) {
         let li = lang_idx(&self.prefs.lang);
         let theme = ui.global::<Theme>();
@@ -1370,13 +1661,13 @@ impl DesktopState {
         };
         ui.set_export_clip_name(SharedString::from(clip_lbl));
 
-        // Welcome wave
         if self.mode == 0 {
-            let wave = render_welcome_wave(680, 150, self.prefs.dark, self.anim_phase);
+            let scale = self.chart_scale(ui);
+            let wave = render_welcome_wave_scaled(680, 150, scale, self.prefs.dark, self.anim_phase);
             ui.set_welcome_wave_image(rendered_to_slint_image(wave));
         }
 
-        // Prompt & Active Drill (Live Studio)
+        // Prompt & Active Drill
         ui.set_prompt_title(SharedString::from(get_passage_title(
             &self.prefs.lang,
             self.prefs.prompt_idx,
@@ -1399,7 +1690,7 @@ impl DesktopState {
             self.sync_live_views(ui);
         }
 
-        // Result Mode views
+        // Result Mode views (Arc::clone is O(1), zero deep cloning!)
         if let Some(res) = self.result.clone() {
             ui.set_female_pct_str(SharedString::from(format!("{:.1}%", res.female_pct)));
             ui.set_male_pct_str(SharedString::from(format!("{:.1}%", res.male_pct)));
@@ -1437,11 +1728,12 @@ impl DesktopState {
             let ease = 1.0 - (1.0 - self.anim_result_t).powi(3);
             let target_pos = ((100.0 - res.female_pct) / 100.0).clamp(0.01, 0.99);
             ui.set_needle_pos((0.5 + (target_pos - 0.5) * ease) as f32);
+            ui.set_pillar_anim_t(ease as f32);
             ui.set_has_audio(self.pcm_raw.is_some());
 
             // Multi-take biofeedback strip & popover model
-            let n_takes = self.takes.len();
-            let cur_i = self.cur_take.unwrap_or(0);
+            let n_takes = self.take_ring.len();
+            let cur_i = self.take_ring.current.unwrap_or(0);
             ui.set_show_takes_strip(n_takes >= 2);
             ui.set_can_prev_take(n_takes >= 2 && cur_i > 0);
             ui.set_can_next_take(n_takes >= 2 && cur_i + 1 < n_takes);
@@ -1453,60 +1745,25 @@ impl DesktopState {
                 ],
             )));
 
-            if n_takes >= 2 && cur_i > 0 {
-                let prev = &self.takes[cur_i - 1].res;
-                ui.set_show_ghost(true);
-                ui.set_ghost_pos(((100.0 - prev.female_pct) / 100.0).clamp(0.01, 0.99) as f32);
-                ui.set_vs_take_label(SharedString::from(fmt_c_template(
-                    desk_str(li, DS_VS_TAKE_FMT),
-                    &[FmtArg::Int(cur_i as i64)],
-                )));
-
-                let (dp_lbl, dp_kind) = if self.prefs.identity == "male" {
-                    let dm = snap_zero(res.male_pct - prev.male_pct, 0.05);
-                    let k = if dm > 0.5 { 1 } else if dm < -0.5 { 2 } else { 0 };
-                    (format!("Δ {:+.1}% M", dm), k)
-                } else if self.prefs.identity == "nonbinary" {
-                    let df = snap_zero(res.female_pct - prev.female_pct, 0.05);
-                    let d_old = (prev.female_pct - 50.0).abs();
-                    let d_new = (res.female_pct - 50.0).abs();
-                    let k = if d_new < d_old - 0.5 {
-                        1
-                    } else if d_new > d_old + 0.5 {
-                        2
-                    } else {
-                        0
-                    };
-                    (format!("Δ {:+.1}% F", df), k)
-                } else if self.prefs.identity == "female" {
-                    let df = snap_zero(res.female_pct - prev.female_pct, 0.05);
-                    let k = if df > 0.5 { 1 } else if df < -0.5 { 2 } else { 0 };
-                    (format!("Δ {:+.1}% F", df), k)
-                } else {
-                    let df = snap_zero(res.female_pct - prev.female_pct, 0.05);
-                    (format!("Δ {:+.1}% F", df), 0)
-                };
-                ui.set_delta_pct_label(SharedString::from(dp_lbl));
-                ui.set_delta_pct_kind(dp_kind);
-
-                let df0 = snap_zero(res.f0_median - prev.f0_median, 0.5);
-                ui.set_delta_f0_label(SharedString::from(format!("Δ F0 {:+.0} Hz", df0)));
-                if res.vtl_cm > 0.0 && prev.vtl_cm > 0.0 {
-                    let dvtl = snap_zero(res.vtl_cm - prev.vtl_cm, 0.05);
-                    ui.set_delta_vtl_label(SharedString::from(format!("Δ VTL {:+.1} cm", dvtl)));
-                } else {
-                    ui.set_delta_vtl_label(SharedString::default());
-                }
+            let prev_res = if n_takes >= 2 && cur_i > 0 {
+                self.take_ring.get(cur_i - 1).map(|t| t.res.as_ref())
             } else {
-                ui.set_show_ghost(false);
-                ui.set_vs_take_label(SharedString::from(desk_str(li, DS_TAKE_BASELINE)));
-                ui.set_delta_pct_label(SharedString::default());
-                ui.set_delta_f0_label(SharedString::default());
-                ui.set_delta_vtl_label(SharedString::default());
-            }
+                None
+            };
+            let deltas = compute_take_deltas(&res, prev_res, cur_i, &self.prefs.identity, &self.prefs.lang);
+            ui.set_show_ghost(deltas.show_ghost);
+            ui.set_ghost_pos(deltas.ghost_pos);
+            ui.set_vs_take_label(SharedString::from(deltas.vs_label));
+            ui.set_delta_pct_label(SharedString::from(deltas.delta_pct_label));
+            ui.set_delta_pct_kind(deltas.delta_pct_kind);
+            ui.set_delta_f0_label(SharedString::from(deltas.delta_f0_label));
+            ui.set_delta_f0_kind(deltas.delta_f0_kind);
+            ui.set_delta_vtl_label(SharedString::from(deltas.delta_vtl_label));
+            ui.set_delta_vtl_kind(deltas.delta_vtl_kind);
 
             let goal_m = self.prefs.identity == "male";
             let take_models: Vec<TakeItem> = self
+                .take_ring
                 .takes
                 .iter()
                 .enumerate()
@@ -1518,19 +1775,13 @@ impl DesktopState {
                         String::new()
                     };
                     let dlt_s = if i > 0 {
-                        let pr = &self.takes[i - 1].res;
+                        let pr = &self.take_ring.takes[i - 1].res;
                         if self.prefs.identity == "nonbinary" {
-                            format!(
-                                "  (Δ {:+.1}% F)",
-                                snap_zero(tr.female_pct - pr.female_pct, 0.05)
-                            )
+                            format!("  (Δ {:+.1}% F)", snap_zero(tr.female_pct - pr.female_pct, 0.05))
                         } else if goal_m {
                             format!("  (Δ {:+.1}%)", snap_zero(tr.male_pct - pr.male_pct, 0.05))
                         } else {
-                            format!(
-                                "  (Δ {:+.1}%)",
-                                snap_zero(tr.female_pct - pr.female_pct, 0.05)
-                            )
+                            format!("  (Δ {:+.1}%)", snap_zero(tr.female_pct - pr.female_pct, 0.05))
                         }
                     } else {
                         String::new()
@@ -1550,7 +1801,7 @@ impl DesktopState {
                         num_label: SharedString::from(format!("#{}", i + 1)),
                         filename: SharedString::from(compact_filename(&tr.filename, 36)),
                         subtitle: SharedString::from(sub),
-                        selected: Some(i) == self.cur_take,
+                        selected: Some(i) == self.take_ring.current,
                     }
                 })
                 .collect();
@@ -1565,17 +1816,14 @@ impl DesktopState {
                 &res,
                 &self.prefs.lang,
             )));
-            let base_cta = ui_str(li, U_OPEN_COACHING)
-                .trim_end_matches(['→', ' ']);
+            let base_cta = ui_str(li, U_OPEN_COACHING).trim_end_matches(['→', ' ']);
             let cta_suffix = match self.prefs.identity.as_str() {
                 "female" => format!(" ({})", desk_str(li, DS_ONB_FEMALE)),
                 "male" => format!(" ({})", desk_str(li, DS_ONB_MALE)),
                 "nonbinary" => format!(" ({})", desk_str(li, DS_ONB_NB)),
                 _ => String::new(),
             };
-            ui.set_coaching_cta_label(SharedString::from(format!(
-                "{base_cta}{cta_suffix} →"
-            )));
+            ui.set_coaching_cta_label(SharedString::from(format!("{base_cta}{cta_suffix} →")));
             ui.set_pillars(build_pillars_model(
                 &res,
                 &self.prefs.lang,
@@ -1609,15 +1857,15 @@ impl DesktopState {
             } else {
                 self.analysis_date.as_str()
             }));
-            let playing = self.audio.is_playing();
+            let highlight_active = self.audio.is_playing() || self.play_pos_s > 0.001;
             let (qr, mr, seg_vm) = build_details_models(
                 &res,
                 &self.prefs.lang,
                 self.proc_ms,
                 self.play_pos_s,
-                playing,
+                highlight_active,
             );
-            self.last_active_seg = if playing {
+            self.last_active_seg = if highlight_active {
                 res.segments
                     .iter()
                     .position(|sg| self.play_pos_s >= sg.t_start && self.play_pos_s < sg.t_end)
@@ -1629,13 +1877,22 @@ impl DesktopState {
             ui.set_metric_rows(mr);
             ui.set_segments(ModelRc::from(seg_vm));
 
-            // Render active charts & waveform scrubber
+            // Lazy tab-aware rendering: ONLY render scrubber + currently visible tab's charts!
             self.sync_playback_visuals(ui, true);
-            self.render_radar_to_ui(ui);
-            self.render_pitch_timeline_to_ui(ui);
-            self.render_pitch_hist_to_ui(ui);
-            self.render_vowel_to_ui(ui);
-            self.render_vtl_to_ui(ui);
+            if self.mode == 1 {
+                match self.active_tab {
+                    0 => self.render_radar_to_ui(ui),
+                    2 => {
+                        self.render_pitch_timeline_to_ui(ui);
+                        self.render_pitch_hist_to_ui(ui);
+                    }
+                    3 => {
+                        self.render_vowel_to_ui(ui);
+                        self.render_vtl_to_ui(ui);
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 
@@ -1672,17 +1929,15 @@ impl DesktopState {
 
     pub fn reset_defaults(&mut self, ui: &AppWindow) {
         let prev_gate = self.prefs.gate_idx;
-        let was_confirmed = self.prefs.identity_confirmed;
-        self.prefs = DesktopPrefs {
-            identity_confirmed: was_confirmed,
-            ..DesktopPrefs::default()
-        };
+        // Preserve user's chosen Language & Voice Goal (1:1 v1.5.4 parity)
+        self.prefs = self.prefs.reset_defaults_preserving_lang_and_goal();
         self.mic_dev_idx = 0;
         self.out_dev_idx = 0;
         self.refresh_devices();
         self.refresh_active_drill();
         self.audio.set_boost_live(self.prefs.auto_boost);
-        platform::save_prefs(&self.prefs);
+        save_prefs(&self.prefs);
+        platform::sync_windows_dark_titlebar(ui.window(), self.prefs.dark);
         let li = lang_idx(&self.prefs.lang);
         self.set_toast(desk_str(li, DS_RESET_TOAST), false, 2600);
         if prev_gate != self.prefs.gate_idx && self.mode == 1 && self.result.is_some() {

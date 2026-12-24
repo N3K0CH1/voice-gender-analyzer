@@ -8,31 +8,41 @@ fn main() {
 
     slint_build::compile("ui/app.slint").expect("Failed to compile Slint UI");
 
-    // Check CARGO_CFG_TARGET_OS so both native Windows builds and Linux->MinGW cross-builds embed icon, version info & DPI manifest.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         compile_windows_resources();
     }
+}
+
+fn parse_pkg_version_quad() -> (u16, u16, u16, u16) {
+    let raw = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "2.1.0".to_string());
+    let mut parts = raw
+        .split(['.', '-', '+'])
+        .filter_map(|p| p.parse::<u16>().ok());
+    let maj = parts.next().unwrap_or(2);
+    let min = parts.next().unwrap_or(1);
+    let pat = parts.next().unwrap_or(0);
+    let bld = parts.next().unwrap_or(0);
+    (maj, min, pat, bld)
 }
 
 fn compile_windows_resources() {
     let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
     let ico_path = out_dir.join("vga_app.ico");
 
-    // Build a crisp multi-size PNG-in-ICO icon (256x256 + 48x48 + 32x32 + 16x16) using our SDF icon
-    // or fallback to embedded docs/screenshots/app-icon-256.png.
-    let mut png_blobs: Vec<(u32, Vec<u8>)> = Vec::new();
-    let repo_icon = std::path::Path::new("../../docs/screenshots/app-icon-256.png");
-    if let Ok(bytes) = std::fs::read(repo_icon) {
-        if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-            println!("cargo:rerun-if-changed=../../docs/screenshots/app-icon-256.png");
-            png_blobs.push((256, bytes));
+    // Generate crisp multi-size true-RGBA transparent PNG-in-ICO frames (16, 32, 48, 256 px)
+    // directly from our glossy procedural studio icon so taskbar, desktop & Alt-Tab icons are pixel-sharp.
+    let mut png_blobs: Vec<(u32, Vec<u8>)> = Vec::with_capacity(4);
+    for sz in [16u32, 32, 48, 256] {
+        let rgba = vga_charts::render_studio_icon_rgba(sz);
+        if let Some(png) = vga_core::encode_png_rgba_mem(&rgba, sz, sz) {
+            png_blobs.push((sz, png));
         }
     }
 
     if !png_blobs.is_empty() {
         let mut ico = Vec::new();
         // ICONDIR header (6 bytes)
-        ico.extend_from_slice(&0u16.to_le_bytes()); // reserved
+        ico.extend_from_slice(&0u16.to_le_bytes());
         ico.extend_from_slice(&1u16.to_le_bytes()); // type = 1 (ICO)
         ico.extend_from_slice(&(png_blobs.len() as u16).to_le_bytes());
 
@@ -41,10 +51,10 @@ fn compile_windows_resources() {
             let dim: u8 = if *sz >= 256 { 0 } else { *sz as u8 };
             ico.push(dim); // width
             ico.push(dim); // height
-            ico.push(0);   // color count
-            ico.push(0);   // reserved
-            ico.extend_from_slice(&1u16.to_le_bytes());  // planes
-            ico.extend_from_slice(&32u16.to_le_bytes()); // bpp
+            ico.push(0); // color count
+            ico.push(0); // reserved
+            ico.extend_from_slice(&1u16.to_le_bytes()); // planes
+            ico.extend_from_slice(&32u16.to_le_bytes()); // 32-bit RGBA
             ico.extend_from_slice(&(blob.len() as u32).to_le_bytes());
             ico.extend_from_slice(&offset.to_le_bytes());
             offset += blob.len() as u32;
@@ -55,10 +65,15 @@ fn compile_windows_resources() {
         std::fs::write(&ico_path, ico).expect("Failed to write vga_app.ico");
     }
 
+    let (maj, min, pat, bld) = parse_pkg_version_quad();
+    let ver_dot = format!("{maj}.{min}.{pat}.{bld}");
+    let ver_comma = format!("{maj},{min},{pat},{bld}");
+
     let manifest_path = out_dir.join("vga_app.manifest");
-    let manifest_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    let manifest_xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity version="2.0.0.0" processorArchitecture="amd64" name="N3K0CH1.VoiceGenderAnalyzer" type="win32"/>
+  <assemblyIdentity version="{ver_dot}" processorArchitecture="amd64" name="N3K0CH1.VoiceGenderAnalyzer" type="win32"/>
   <description>Voice Gender &amp; Acoustic Analyzer</description>
   <asmv3:application>
     <asmv3:windowsSettings>
@@ -76,25 +91,26 @@ fn compile_windows_resources() {
   </trustInfo>
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
     <application>
-      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+      <supportedOS Id="{{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}}"/>
     </application>
   </compatibility>
 </assembly>
-"#;
+"#
+    );
     std::fs::write(&manifest_path, manifest_xml).expect("Failed to write manifest");
 
     let rc_path = out_dir.join("vga_res.rc");
-    let mut rc = String::new();
+    let mut rc = String::from("#pragma code_page(65001)\n");
     if ico_path.exists() {
         let p = ico_path.to_string_lossy().replace('\\', "/");
         rc.push_str(&format!("1 ICON \"{}\"\n", p));
     }
     let mp = manifest_path.to_string_lossy().replace('\\', "/");
     rc.push_str(&format!("1 24 \"{}\"\n", mp));
-    rc.push_str(
+    rc.push_str(&format!(
         r#"1 VERSIONINFO
-FILEVERSION 2,0,0,0
-PRODUCTVERSION 2,0,0,0
+FILEVERSION {ver_comma}
+PRODUCTVERSION {ver_comma}
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -107,12 +123,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "N3K0CH1"
             VALUE "FileDescription", "Voice Gender & Acoustic Analyzer (Offline 5-Pillar Acoustic Studio)"
-            VALUE "FileVersion", "2.0.0.0"
+            VALUE "FileVersion", "{ver_dot}"
             VALUE "InternalName", "VoiceGenderAnalyzer"
             VALUE "LegalCopyright", "Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
             VALUE "OriginalFilename", "VoiceGenderAnalyzer-windows-x86_64.exe"
             VALUE "ProductName", "Voice Gender & Acoustic Analyzer"
-            VALUE "ProductVersion", "2.0.0.0"
+            VALUE "ProductVersion", "{ver_dot}"
         END
     END
     BLOCK "VarFileInfo"
@@ -120,8 +136,8 @@ BEGIN
         VALUE "Translation", 0x409, 1200
     END
 END
-"#,
-    );
+"#
+    ));
     std::fs::write(&rc_path, rc).expect("Failed to write vga_res.rc");
 
     let target_env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
@@ -130,6 +146,7 @@ END
         match std::process::Command::new("rc.exe")
             .args([
                 "/nologo",
+                "/c65001",
                 "/fo",
                 res_file.to_str().unwrap(),
                 rc_path.to_str().unwrap(),
@@ -157,6 +174,8 @@ END
     };
     let status = std::process::Command::new(windres)
         .args([
+            "-c",
+            "65001",
             "-O",
             "coff",
             "-i",

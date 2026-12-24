@@ -9,16 +9,13 @@ description = "Voice Gender & Acoustic Analyzer — Rust + Slint Desktop Studio 
 [[bin]]
 name = "voice-gender-analyzer"
 path = "src/main.rs"
+test = false
 
 [dependencies]
 vga-core = { path = "../vga-core" }
 vga-charts = { path = "../vga-charts" }
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-cpal = "0.15"
+vga-app = { path = "../vga-app" }
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 slint = { version = "1.19", default-features = false, features = [
@@ -28,9 +25,7 @@ slint = { version = "1.19", default-features = false, features = [
     "unstable-winit-030",
     "renderer-femtovg",
     "renderer-software",
-    "accessibility",
 ] }
-rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 slint = { version = "1.19", default-features = false, features = [
@@ -40,9 +35,10 @@ slint = { version = "1.19", default-features = false, features = [
     "unstable-winit-030",
     "renderer-femtovg",
     "renderer-software",
-    "accessibility",
 ] }
 rfd = { version = "0.15", default-features = false }
 
 [build-dependencies]
 slint-build = "1.19"
+vga-core = { path = "../vga-core", default-features = false, features = ["png-export"] }
+vga-charts = { path = "../vga-charts", default-features = false }

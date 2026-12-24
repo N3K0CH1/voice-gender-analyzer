@@ -1,37 +1,37 @@
-//! Conversions from `vga-core` & `vga-charts` into Slint UI structs, models, and GPU/SW images.
+//! Conversions from `vga-core`, `vga-charts`, and `vga-app` into Slint UI structs, models, and images.
 
 use std::rc::Rc;
 
 use slint::{Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
+use vga_app::session::{
+    format_details_metric_rows, format_details_quality_rows, format_details_segments,
+};
 use vga_charts::{effective_profile_mode, render_studio_icon_rgba, RenderedImage};
 use vga_core::{
-    build_coaching, build_pillar_text, desk_str, det_key_str, ext_str, fmt_c_template,
-    get_passage_title, hz_to_note, lang_idx, ui_str, FmtArg, VgaResult,
-    DS_ACTIVE_DRILL, DS_BOOST_OFF, DS_BOOST_ON, DS_CANCEL, DS_CLICK_TIMELINE_HINT,
-    DS_ENG_NATIVE_FMT, DS_GOAL_LBL, DS_GOAL_SHORT, DS_LANG_TITLE, DS_NOISE_FILTER_ON,
-    DS_OBS_DIVERGE_FMT, DS_OBS_OCTAVE_FMT, DS_ONB_FEMALE, DS_ONB_FEMALE_DESC, DS_ONB_MALE,
-    DS_ONB_MALE_DESC, DS_ONB_NB, DS_ONB_NB_DESC, DS_ONB_SUB, DS_ONB_TITLE, DS_PAUSE_BTN,
-    DS_PLAY_BTN, DS_RESET_DEF, DS_SET_IDENTITY, DS_TAKES_TITLE, DS_TRUST_FORMATS,
-    DS_TRUST_OFFLINE, DS_TRUST_PILLARS, DS_WARN_BW, DS_WARN_CLIP, DS_WARN_SHORT, DS_WARN_SNR,
-    U_ANALYZING, U_APP_TITLE, U_AUTHOR_BADGE, U_AX_PITCH, U_AX_SOFT, U_AX_VTL, U_BACK,
-    U_CHOOSE_FILE, U_CLOSE, U_COACH_CALLOUT, U_COACH_DESC, U_COACH_TITLE, U_COL_F0, U_COL_FMT,
-    U_COL_HNR, U_COL_LOCF, U_COL_WIN, U_COPIED, U_COPY_REPORT, U_DET_NOSEG, U_DET_SEC1,
-    U_DET_SEC2, U_DET_SEC3, U_DRILL_LBL, U_EXPL_BEG, U_EXPL_COMB, U_EXPL_EXP, U_EXPORT_BTN,
-    U_EXP_AUDIO_S, U_EXP_AUDIO_T, U_EXP_IMG_S, U_EXP_IMG_T, U_EXP_JSON_S, U_EXP_JSON_T,
-    U_EXP_TXT_S, U_EXP_TXT_T, U_FEMALE_LIKELIHOOD, U_FEMALE_W, U_G1_S, U_G1_T, U_G2_S, U_G2_T,
-    U_G3_S, U_G3_T, U_GATE_0, U_GATE_1, U_GATE_2, U_GAUGE_L, U_GAUGE_M, U_GAUGE_R, U_GOAL_F,
-    U_GOAL_M, U_GOAL_NB, U_HELP_ABOUT, U_HELP_APP_K, U_HELP_AUTH_K, U_HELP_ENG_K, U_HELP_ENG_V,
-    U_HELP_GUIDE, U_HELP_TITLE, U_HELP_VER_K, U_HIDE_TIPS, U_HINT_SHORTCUTS, U_ID_F, U_ID_M,
-    U_ID_NB, U_LEANS_F, U_LEANS_M, U_LIVE_RECORD, U_LIVE_TITLE, U_LOCKED_MSG, U_MALE_LIKELIHOOD,
-    U_MALE_W, U_MANUAL, U_MEASURED, U_NA, U_NEUTRAL_OV, U_NEUTRAL_W, U_NOT_MEASURED, U_OBS_CLEAN,
-    U_OBS_TITLE, U_OPEN_AUDIO, U_OPEN_COACHING, U_PRACTICE_LIVE, U_PRIO_HIGH, U_PRIO_MED,
-    U_PRIO_STR, U_PROMPT_MODE, U_RECORD_LIVE, U_REFR_BTN, U_RPT_DATE, U_SET_AUTO, U_SET_BOOST,
-    U_SET_DARK, U_SET_EXPL, U_SET_GATE, U_SET_GATE_SUB, U_SET_GRP1, U_SET_GRP2, U_SET_GRP3,
-    U_SET_LANG, U_SET_LIGHT, U_SET_MIC, U_SET_OUT, U_SET_REFR, U_SET_SCALE, U_SET_THEME,
-    U_SET_TITLE, U_START_REC, U_STOP_REEVAL, U_SUMMARY_TITLE, U_TAB_COACHING, U_TAB_DETAILS,
-    U_TAB_FORMANTS, U_TAB_OVERVIEW, U_TAB_PITCH, U_TYP_RANGE, U_WEIGHT, U_WELCOME_DESC,
-    VGA_APP_VERSION, VGA_LANG_CODES, VGA_LANG_NAMES, VGA_NUM_LANGS, X_AND_METRIC_INTONATION,
-    X_AND_METRIC_JITTER_FRY, X_AND_METRIC_SPAN,
+    build_coaching, build_pillar_text, desk_str, ext_str, get_passage_title, hz_to_note, lang_idx,
+    ui_str, VgaResult, DS_ACTIVE_DRILL, DS_BOOST_OFF, DS_BOOST_ON, DS_CANCEL,
+    DS_CLICK_TIMELINE_HINT, DS_GOAL_LBL, DS_GOAL_SHORT, DS_LANG_TITLE, DS_ONB_FEMALE,
+    DS_ONB_FEMALE_DESC, DS_ONB_MALE, DS_ONB_MALE_DESC, DS_ONB_NB, DS_ONB_NB_DESC, DS_ONB_SUB,
+    DS_ONB_TITLE, DS_PAUSE_BTN, DS_PLAY_BTN, DS_RESET_DEF, DS_SAVE, DS_SET_IDENTITY,
+    DS_TAKES_TITLE, DS_TRUST_FORMATS, DS_TRUST_OFFLINE, DS_TRUST_PILLARS, U_ANALYZING, U_APP_TITLE, U_AUTHOR_BADGE,
+    U_AX_PITCH, U_AX_SOFT, U_AX_VTL, U_BACK, U_CHOOSE_FILE, U_CLOSE, U_COACH_CALLOUT, U_COACH_DESC,
+    U_COACH_TITLE, U_COL_F0, U_COL_FMT, U_COL_HNR, U_COL_LOCF, U_COL_WIN, U_COPIED, U_COPY_REPORT,
+    U_DET_NOSEG, U_DET_SEC1, U_DET_SEC2, U_DET_SEC3, U_DRILL_LBL, U_EXPL_BEG, U_EXPL_COMB,
+    U_EXPL_EXP, U_EXPORT_BTN, U_EXP_AUDIO_S, U_EXP_AUDIO_T, U_EXP_IMG_S, U_EXP_IMG_T, U_EXP_JSON_S,
+    U_EXP_JSON_T, U_EXP_TXT_S, U_EXP_TXT_T, U_FEMALE_LIKELIHOOD, U_FEMALE_W, U_G1_S, U_G1_T,
+    U_G2_S, U_G2_T, U_G3_S, U_G3_T, U_GATE_0, U_GATE_1, U_GATE_2, U_GAUGE_L, U_GAUGE_M, U_GAUGE_R,
+    U_GOAL_F, U_GOAL_M, U_GOAL_NB, U_HELP_ABOUT, U_HELP_APP_K, U_HELP_AUTH_K, U_HELP_ENG_K,
+    U_HELP_ENG_V, U_HELP_GUIDE, U_HELP_TITLE, U_HELP_VER_K, U_HIDE_TIPS, U_HINT_SHORTCUTS, U_ID_F,
+    U_ID_M, U_ID_NB, U_LEANS_F, U_LEANS_M, U_LIVE_RECORD, U_LIVE_TITLE, U_LOCKED_MSG,
+    U_MALE_LIKELIHOOD, U_MALE_W, U_MANUAL, U_MEASURED, U_NA, U_NEUTRAL_OV, U_NEUTRAL_W,
+    U_NOT_MEASURED, U_OBS_TITLE, U_OPEN_AUDIO, U_OPEN_COACHING, U_PRACTICE_LIVE, U_PRIO_HIGH,
+    U_PRIO_MED, U_PRIO_STR, U_PROMPT_MODE, U_RECORD_LIVE, U_REFR_BTN, U_RPT_DATE, U_SET_AUTO,
+    U_SET_BOOST, U_SET_DARK, U_SET_EXPL, U_SET_GATE, U_SET_GATE_SUB, U_SET_GRP1, U_SET_GRP2,
+    U_SET_GRP3, U_SET_LANG, U_SET_LIGHT, U_SET_MIC, U_SET_OUT, U_SET_REFR, U_SET_SCALE,
+    U_SET_THEME, U_SET_TITLE, U_START_REC, U_STOP_REEVAL, U_SUMMARY_TITLE, U_TAB_COACHING,
+    U_TAB_DETAILS, U_TAB_FORMANTS, U_TAB_OVERVIEW, U_TAB_PITCH, U_TYP_RANGE, U_WEIGHT,
+    U_WELCOME_DESC, VGA_APP_VERSION, VGA_LANG_CODES, VGA_LANG_NAMES, VGA_NUM_LANGS,
+    X_AND_METRIC_INTONATION, X_AND_METRIC_JITTER_FRY, X_AND_METRIC_SPAN, X_AND_SHARE,
 };
 
 use crate::{CoachCardItem, KpiItem, LangItem, MetricRow, PillarItem, PromptItem, SegmentRow, UiStrings};
@@ -108,6 +108,7 @@ pub fn build_ui_strings(lang: &str) -> UiStrings {
         det_noseg: u(U_DET_NOSEG),
         col_win: u(U_COL_WIN),
         col_f0: u(U_COL_F0),
+        col_rms: SharedString::from("RMS"),
         col_hnr: u(U_COL_HNR),
         col_fmt: u(U_COL_FMT),
         col_locf: u(U_COL_LOCF),
@@ -175,6 +176,8 @@ pub fn build_ui_strings(lang: &str) -> UiStrings {
         exp_txt_s: u(U_EXP_TXT_S),
         exp_json_t: u(U_EXP_JSON_T),
         exp_json_s: u(U_EXP_JSON_S),
+        save_lbl: d(DS_SAVE),
+        share_lbl: SharedString::from(ext_str(li, X_AND_SHARE)),
         lang_title: d(DS_LANG_TITLE),
         takes_title: d(DS_TAKES_TITLE),
         version_str: SharedString::from(VGA_APP_VERSION),
@@ -204,84 +207,6 @@ pub fn build_prompt_model(lang: &str, selected_idx: usize) -> ModelRc<PromptItem
         })
         .collect();
     ModelRc::new(VecModel::from(items))
-}
-
-pub fn compact_filename(name: &str, max_chars: usize) -> String {
-    let chars: Vec<char> = name.chars().collect();
-    if chars.len() <= max_chars || max_chars < 6 {
-        return name.to_string();
-    }
-    let keep = max_chars - 3;
-    let head = keep * 2 / 3;
-    let tail = keep - head;
-    let prefix: String = chars[..head].iter().collect();
-    let suffix: String = chars[chars.len() - tail..].iter().collect();
-    format!("{prefix}...{suffix}")
-}
-
-pub fn build_quality_warning(res: &VgaResult, lang: &str) -> String {
-    let li = lang_idx(lang);
-    let mut parts = Vec::new();
-    if res.clipped_pct > 1.0 {
-        parts.push(format!(
-            "{} ({:.1}%)",
-            desk_str(li, DS_WARN_CLIP),
-            res.clipped_pct
-        ));
-    }
-    if res.snr_db < 12.0 {
-        parts.push(format!(
-            "{} (SNR {:.1} dB)",
-            desk_str(li, DS_WARN_SNR),
-            res.snr_db
-        ));
-    }
-    if res.voiced_duration_s < 1.5 {
-        parts.push(format!(
-            "{} ({:.1}s)",
-            desk_str(li, DS_WARN_SHORT),
-            res.voiced_duration_s
-        ));
-    }
-    if res.effective_bandwidth_hz > 0 && res.effective_bandwidth_hz < 5500 {
-        parts.push(format!(
-            "{} (~{} Hz)",
-            desk_str(li, DS_WARN_BW),
-            res.effective_bandwidth_hz
-        ));
-    }
-    parts.join("  ·  ")
-}
-
-pub fn build_observations(res: &VgaResult, lang: &str) -> String {
-    let li = lang_idx(lang);
-    let mut lines = Vec::new();
-    if res.scores.has_prob[0] && res.scores.has_prob[1] {
-        let diff = (res.scores.probs[0] - res.scores.probs[1]).abs() * 100.0;
-        if diff >= 25.0 {
-            lines.push(fmt_c_template(
-                desk_str(li, DS_OBS_DIVERGE_FMT),
-                &[
-                    FmtArg::Float(res.scores.probs[0] * 100.0),
-                    FmtArg::Float(res.scores.probs[1] * 100.0),
-                ],
-            ));
-        }
-    }
-    if res.octave_corrections_count >= 3 {
-        lines.push(fmt_c_template(
-            desk_str(li, DS_OBS_OCTAVE_FMT),
-            &[FmtArg::Int(res.octave_corrections_count as i64)],
-        ));
-    }
-    if res.noise_reduced {
-        lines.push(format!("• {}", desk_str(li, DS_NOISE_FILTER_ON)));
-    }
-    if lines.is_empty() {
-        ui_str(li, U_OBS_CLEAN).to_string()
-    } else {
-        lines.join("\n")
-    }
 }
 
 pub fn build_pillars_model(
@@ -484,197 +409,39 @@ pub fn build_details_models(
     lang: &str,
     proc_ms: f64,
     play_pos_s: f64,
-    is_playing: bool,
+    highlight_active: bool,
 ) -> (ModelRc<MetricRow>, ModelRc<MetricRow>, Rc<VecModel<SegmentRow>>) {
-    let li = lang_idx(lang);
-    let na = ui_str(li, U_NA);
-    let f_hz = |v: f64| -> String {
-        if v > 0.0 && v.is_finite() {
-            format!("{v:.0} Hz")
-        } else {
-            na.to_string()
-        }
-    };
+    let q_rows: Vec<MetricRow> = format_details_quality_rows(res, lang, proc_ms)
+        .into_iter()
+        .map(|r| MetricRow {
+            key: SharedString::from(r.key),
+            val: SharedString::from(r.val),
+            accent_kind: r.accent_kind,
+        })
+        .collect();
 
-    let mut q_rows = vec![
-        MetricRow {
-            key: SharedString::from(det_key_str(li, 0)),
-            val: SharedString::from(format!(
-                "{} / {} · {} Hz",
-                res.format_name, res.codec, res.orig_sr
-            )),
-            accent_kind: 0,
-        },
-        MetricRow {
-            key: SharedString::from(det_key_str(li, 1)),
-            val: SharedString::from(format!(
-                "{:.2}s ({} {:.2}s)",
-                res.analyzed_duration_s,
-                ui_str(li, vga_core::U_VOICED_WORD),
-                res.voiced_duration_s
-            )),
-            accent_kind: 0,
-        },
-        MetricRow {
-            key: SharedString::from(det_key_str(li, 2)),
-            val: SharedString::from(format!(
-                "~{} Hz  |  SNR {:.1} dB",
-                res.effective_bandwidth_hz, res.snr_db
-            )),
-            accent_kind: if res.snr_db < 12.0 { 2 } else { 0 },
-        },
-        MetricRow {
-            key: SharedString::from(det_key_str(li, 3)),
-            val: SharedString::from(format!(
-                "Peak {:.1} / RMS {:.1} dBFS  |  Clipped {:.2}%",
-                res.orig_peak_dbfs, res.orig_rms_dbfs, res.clipped_pct
-            )),
-            accent_kind: if res.clipped_pct > 1.0 { 2 } else { 0 },
-        },
-        MetricRow {
-            key: SharedString::from(det_key_str(li, 4)),
-            val: SharedString::from(fmt_c_template(
-                desk_str(li, DS_ENG_NATIVE_FMT),
-                &[FmtArg::Float(proc_ms)],
-            )),
-            accent_kind: 1,
-        },
-    ];
-    if res.noise_reduced {
-        q_rows.push(MetricRow {
-            key: SharedString::from(desk_str(li, DS_NOISE_FILTER_ON)),
-            val: SharedString::from(ui_str(li, vga_core::U_ACTIVE)),
-            accent_kind: 1,
-        });
-    }
+    let m_rows: Vec<MetricRow> = format_details_metric_rows(res, lang)
+        .into_iter()
+        .map(|r| MetricRow {
+            key: SharedString::from(r.key),
+            val: SharedString::from(r.val),
+            accent_kind: r.accent_kind,
+        })
+        .collect();
 
-    let note = hz_to_note(res.f0_median);
-    let h12_s = if res.has_h1_h2 {
-        format!("{:+.2} dB", res.h1_h2_median_db)
-    } else {
-        na.to_string()
-    };
-    let hnr_s = if res.hnr_median_db > -90.0 {
-        format!("{:.1} dB", res.hnr_median_db)
-    } else {
-        na.to_string()
-    };
-    let vtl_s = if res.vtl_cm > 0.0 {
-        format!("{:.2} cm", res.vtl_cm)
-    } else {
-        na.to_string()
-    };
-    let m_rows = vec![
-        MetricRow {
-            key: SharedString::from(det_key_str(li, 5)),
-            val: SharedString::from(format!(
-                "{:.1} Hz ({note})  /  {:.1} Hz",
-                res.f0_median, res.f0_mean
-            )),
-            accent_kind: 0,
-        },
-        MetricRow {
-            key: SharedString::from(det_key_str(li, 6)),
-            val: SharedString::from(format!(
-                "±{:.1} Hz  (±{:.2} st)",
-                res.f0_std_hz, res.f0_std_st
-            )),
-            accent_kind: 0,
-        },
-        MetricRow {
-            key: SharedString::from(det_key_str(li, 7)),
-            val: SharedString::from(format!(
-                "{:.0} · {:.0}–{:.0} · {:.0} Hz",
-                res.f0_min, res.f0_p10, res.f0_p90, res.f0_max
-            )),
-            accent_kind: 0,
-        },
-        MetricRow {
-            key: SharedString::from(det_key_str(li, 8)),
-            val: SharedString::from(format!("{:.1}–{:.1} Hz", res.f0_p25, res.f0_p75)),
-            accent_kind: 0,
-        },
-        MetricRow {
-            key: SharedString::from(det_key_str(li, 9)),
-            val: SharedString::from(format!(
-                "{:.2}%  /  {:.2}%  /  {:.1}%",
-                res.jitter_local_pct, res.shimmer_local_pct, res.vocal_fry_pct
-            )),
-            accent_kind: 0,
-        },
-        MetricRow {
-            key: SharedString::from(det_key_str(li, 10)),
-            val: SharedString::from(format!(
-                "{} / {} / {} / {} ({})",
-                f_hz(res.f1_median),
-                f_hz(res.f2_median),
-                f_hz(res.f3_median),
-                f_hz(res.f4_median),
-                res.clean_vowel_frames
-            )),
-            accent_kind: 0,
-        },
-        MetricRow {
-            key: SharedString::from(det_key_str(li, 11)),
-            val: SharedString::from(format!(
-                "{vtl_s}  |  ΔF {}  |  F1 {} / F2 {}",
-                f_hz(res.delta_f_hz),
-                f_hz(res.f1_open_median),
-                f_hz(res.f2_p75)
-            )),
-            accent_kind: 1,
-        },
-        MetricRow {
-            key: SharedString::from(det_key_str(li, 12)),
-            val: SharedString::from(format!("{h12_s}  /  {hnr_s}")),
-            accent_kind: 0,
-        },
-        MetricRow {
-            key: SharedString::from(det_key_str(li, 13)),
-            val: SharedString::from(format!(
-                "{}  /  {} ({})",
-                f_hz(res.sibilant_cog_hz),
-                f_hz(res.sibilant_peak_hz),
-                res.sibilant_frames
-            )),
-            accent_kind: 0,
-        },
-    ];
-
-    let segs: Vec<SegmentRow> = res
-        .segments
-        .iter()
-        .enumerate()
-        .map(|(i, sg)| {
-            let active = is_playing && play_pos_s >= sg.t_start && play_pos_s < sg.t_end;
-            let vk = if sg.local_female_pct >= 60.0 {
-                1
-            } else if sg.local_female_pct <= 40.0 {
-                2
-            } else {
-                3
-            };
-            let res_s = if sg.f3 > 0.0 {
-                format!("F3 {:.0} Hz", sg.f3)
-            } else {
-                na.to_string()
-            };
-            let hnr_s = if sg.hnr_median > -90.0 {
-                format!("{:.1} dB", sg.hnr_median)
-            } else {
-                na.to_string()
-            };
-            SegmentRow {
-                index: i as i32,
-                t_start: sg.t_start as f32,
-                time_label: SharedString::from(format!("{:.1}–{:.1}s", sg.t_start, sg.t_end)),
-                f0_label: SharedString::from(format!("{:.0} Hz", sg.f0_median)),
-                hnr_label: SharedString::from(hnr_s),
-                res_label: SharedString::from(res_s),
-                pct_label: SharedString::from(format!("{:.0}% F", sg.local_female_pct)),
-                verdict_kind: vk,
-                active,
-            }
+    let segs: Vec<SegmentRow> = format_details_segments(res, lang, play_pos_s, highlight_active)
+        .into_iter()
+        .map(|sg| SegmentRow {
+            index: sg.index,
+            t_start: sg.t_start,
+            time_label: SharedString::from(sg.time_label),
+            f0_label: SharedString::from(sg.f0_label),
+            rms_label: SharedString::from(sg.rms_label),
+            hnr_label: SharedString::from(sg.hnr_label),
+            res_label: SharedString::from(sg.res_label),
+            pct_label: SharedString::from(sg.pct_label),
+            verdict_kind: sg.verdict_kind,
+            active: sg.active,
         })
         .collect();
 

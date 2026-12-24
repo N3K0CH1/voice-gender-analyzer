@@ -1,7 +1,10 @@
 //! Multi-format audio decoding (WAV + Symphonia MP3/FLAC/OGG/AAC/M4A/ALAC/AIFF),
 //! Blackman-sinc LUT resampler, 70 Hz Butterworth HPF, silence/hum guard, and P99.5 soft-limiter.
 
-use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::HashMap;
+#[cfg(feature = "full-codecs")]
+use std::collections::HashSet;
 use std::f64::consts::PI;
 use std::io::Cursor;
 
@@ -11,9 +14,11 @@ use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
 use symphonia::core::errors::Error as SymphError;
 use symphonia::core::formats::{FormatOptions, FormatReader};
 use symphonia::core::io::{MediaSourceStream, Monitor};
-use symphonia::default::formats::{
-    AdtsReader, AiffReader, FlacReader, IsoMp4Reader, MkvReader, MpaReader, OggReader,
-};
+#[cfg(feature = "full-codecs")]
+use symphonia::default::formats::{AdtsReader, AiffReader, IsoMp4Reader, MkvReader, WavReader};
+use symphonia::default::formats::{FlacReader, MpaReader, OggReader};
+
+use crate::error::VgaError;
 
 pub const VGA_MAX_ANALYSIS_SECONDS: f64 = 90.0;
 
@@ -198,37 +203,42 @@ pub fn butterworth_hp70_f64(buf: &mut [f64], sr: u32) {
     }
 }
 
+trait SampleF64: Copy {
+    fn to_f64(self) -> f64;
+}
+impl SampleF64 for f64 {
+    #[inline]
+    fn to_f64(self) -> f64 {
+        self
+    }
+}
+impl SampleF64 for f32 {
+    #[inline]
+    fn to_f64(self) -> f64 {
+        self as f64
+    }
+}
+
 /// Blackman-windowed sinc anti-aliased resampler using precomputed 2048-subdivision LUT.
 pub fn resample_sinc_f64(in_f64: &[f64], sr_in: u32, sr_out: u32) -> Option<Vec<f64>> {
-    resample_sinc_impl(Some(in_f64), None, sr_in, sr_out)
+    resample_sinc_generic(in_f64, sr_in, sr_out)
 }
 
 /// Blackman-windowed sinc resampler from f32 input to f64 output.
 pub fn resample_sinc_f32(in_f32: &[f32], sr_in: u32, sr_out: u32) -> Option<Vec<f64>> {
-    resample_sinc_impl(None, Some(in_f32), sr_in, sr_out)
+    resample_sinc_generic(in_f32, sr_in, sr_out)
 }
 
-fn resample_sinc_impl(
-    in_f64: Option<&[f64]>,
-    in_f32: Option<&[f32]>,
-    sr_in: u32,
-    sr_out: u32,
-) -> Option<Vec<f64>> {
-    let n_in = in_f64.map(|s| s.len()).or_else(|| in_f32.map(|s| s.len()))?;
+fn resample_sinc_generic<T: SampleF64>(input: &[T], sr_in: u32, sr_out: u32) -> Option<Vec<f64>> {
+    let n_in = input.len();
     if n_in == 0 || n_in > 40_000_000 || sr_in == 0 || sr_out == 0 {
         return None;
     }
     if sr_in == sr_out {
         let mut out = Vec::with_capacity(n_in);
-        if let Some(s) = in_f64 {
-            for &v in s {
-                out.push(if v.is_finite() && v.abs() >= 1e-30 { v } else { 0.0 });
-            }
-        } else if let Some(s) = in_f32 {
-            for &vf in s {
-                let v = vf as f64;
-                out.push(if v.is_finite() && v.abs() >= 1e-30 { v } else { 0.0 });
-            }
+        for &raw in input {
+            let v = raw.to_f64();
+            out.push(if v.is_finite() && v.abs() >= 1e-30 { v } else { 0.0 });
         }
         return Some(out);
     }
@@ -250,6 +260,10 @@ fn resample_sinc_impl(
         return None;
     }
     let n_out = n_out_f as usize;
+
+    // Pre-check once whether any input sample is non-finite so the hot inner convolution loop
+    // has zero per-tap `is_finite()` branches on clean signals.
+    let has_non_finite = input.iter().any(|&x| !x.to_f64().is_finite());
 
     const N_SUB: usize = 2048;
     let tbl_len = half_taps * N_SUB + 2;
@@ -287,8 +301,9 @@ fn resample_sinc_impl(
 
         let mut acc = 0.0f64;
         let mut wsum = 0.0f64;
-        if let Some(s) = in_f64 {
-            for (j, &sv) in s.iter().enumerate().take(j_end + 1).skip(j_start) {
+        if has_non_finite {
+            for (j, &raw) in input.iter().enumerate().take(j_end + 1).skip(j_start) {
+                let sv = raw.to_f64();
                 if !sv.is_finite() {
                     continue;
                 }
@@ -302,11 +317,8 @@ fn resample_sinc_impl(
                 acc += sv * w;
                 wsum += w;
             }
-        } else if let Some(s) = in_f32 {
-            for (j, &sv) in s.iter().enumerate().take(j_end + 1).skip(j_start) {
-                if !sv.is_finite() {
-                    continue;
-                }
+        } else {
+            for (j, &raw) in input.iter().enumerate().take(j_end + 1).skip(j_start) {
                 let ad = (center - (j as f64)).abs() * sub_scale;
                 let ki = ad as usize;
                 if ki >= max_k {
@@ -314,16 +326,11 @@ fn resample_sinc_impl(
                 }
                 let frac = ad - (ki as f64);
                 let w = ktbl[ki] + frac * (ktbl[ki + 1] - ktbl[ki]);
-                acc += (sv as f64) * w;
+                acc += raw.to_f64() * w;
                 wsum += w;
             }
         }
-        let fb_idx = c_idx.min(n_in - 1);
-        let fb = match (in_f64, in_f32) {
-            (Some(s), _) => s[fb_idx],
-            (None, Some(s)) => s[fb_idx] as f64,
-            _ => 0.0,
-        };
+        let fb = input[c_idx.min(n_in - 1)].to_f64();
         let val = if wsum > 1e-12 { acc / wsum } else { fb };
         out.push(if val.is_finite() && val.abs() >= 1e-30 {
             val
@@ -531,36 +538,140 @@ fn skip_id3v2_all(buf: &[u8]) -> usize {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SymphContainer {
     Flac,
+    #[cfg(feature = "full-codecs")]
     Mp4,
     Ogg,
+    #[cfg(feature = "full-codecs")]
     Mkv,
+    #[cfg(feature = "full-codecs")]
     Aiff,
     Mpa,
+    #[cfg(feature = "full-codecs")]
     Adts,
+    #[cfg(feature = "full-codecs")]
+    WavAdpcm,
+}
+
+#[cfg(feature = "full-codecs")]
+fn validate_adpcm_wav(buf: &[u8]) -> Option<usize> {
+    if buf.len() < 44 || &buf[0..4] != b"RIFF" || &buf[8..12] != b"WAVE" {
+        return None;
+    }
+    let riff_len = rd_u32le(&buf[4..8]) as usize;
+    let end = 8usize.checked_add(riff_len)?;
+    if riff_len < 4 || end > buf.len() {
+        return None;
+    }
+    let mut pos = 12usize;
+    let mut saw_adpcm_fmt = false;
+    let mut saw_data = false;
+    let mut chunks = 0usize;
+    while pos + 8 <= end {
+        chunks += 1;
+        if chunks > 256 {
+            return None;
+        }
+        let cid = &buf[pos..pos + 4];
+        let csz = rd_u32le(&buf[pos + 4..pos + 8]) as usize;
+        pos += 8;
+        if csz > end.saturating_sub(pos) {
+            return None;
+        }
+        if cid == b"LIST" {
+            // Reject RIFF LIST/INFO chunks (Symphonia InfoChunk allocates declared subchunk size directly)
+            return None;
+        } else if cid == b"fmt " {
+            if csz < 20 {
+                return None;
+            }
+            let fmt_tag = rd_u16le(&buf[pos..pos + 2]);
+            let ch = rd_u16le(&buf[pos + 2..pos + 4]);
+            let sr = rd_u32le(&buf[pos + 4..pos + 8]);
+            let block_align = rd_u16le(&buf[pos + 12..pos + 14]);
+            let bits = rd_u16le(&buf[pos + 14..pos + 16]);
+            let extra_size = rd_u16le(&buf[pos + 16..pos + 18]) as usize;
+            // Require exact fmt chunk size match so Symphonia ChunksReader cannot desync
+            if 18usize.saturating_add(extra_size) != csz {
+                return None;
+            }
+            if ch == 0 || ch > 2 || !(4000..=384_000).contains(&sr) || bits != 4 {
+                return None;
+            }
+            let valid_adpcm = match fmt_tag {
+                0x0011 => {
+                    extra_size == 2
+                        && block_align >= 4 * ch
+                        && block_align <= 8191 + 4 * ch
+                        && (ch == 1 || (block_align - 8).is_multiple_of(8))
+                }
+                0x0002 => {
+                    extra_size >= 32
+                        && block_align >= 7 * ch
+                        && block_align <= 8191 + 7 * ch
+                }
+                _ => false,
+            };
+            if !valid_adpcm {
+                return None;
+            }
+            saw_adpcm_fmt = true;
+        } else if cid == b"data" && csz > 0 {
+            saw_data = true;
+        }
+        let adv = csz.saturating_add(csz & 1);
+        if adv > end.saturating_sub(pos) {
+            break;
+        }
+        pos += adv;
+    }
+    if saw_adpcm_fmt && saw_data {
+        Some(end)
+    } else {
+        None
+    }
 }
 
 /// Pre-validate, classify, and sanitize untrusted container headers at offset 0 before instantiating
 /// the exact Symphonia 0.5.5 `FormatReader` directly (bypassing Symphonia's 1 MiB `Probe` scanner
-/// and `Id3v2Reader` completely).
-fn sanitize_for_symphonia(raw: &[u8]) -> Option<(Vec<u8>, usize, SymphContainer)> {
-    // 1. Strip all valid leading ID3v2 tags unconditionally; reject truncated/malformed ID3 headers
-    let id3_skip = skip_id3v2_all(raw);
-    let slice = &raw[id3_skip..];
-    if slice.len() < 16 {
+/// and `Id3v2Reader` completely). Reuses owned `Vec<u8>` in place whenever possible (zero extra copy!).
+fn sanitize_for_symphonia(raw: Cow<'_, [u8]>) -> Option<(Vec<u8>, usize, SymphContainer)> {
+    let id3_skip = skip_id3v2_all(&raw);
+    let slice_len = raw.len().saturating_sub(id3_skip);
+    if slice_len < 16 {
         return None;
     }
-    if slice.starts_with(b"ID3") {
-        // Malformed or oversized ID3v2 header that skip_id3v2_all refused to advance past
+    if raw[id3_skip..].starts_with(b"ID3") {
         return None;
     }
-    // Reject RIFF/WAVE here (already handled by our dedicated WAV decoder)
-    if slice.starts_with(b"RIFF") {
+
+    let take_subslice = |raw: Cow<'_, [u8]>, start: usize, end: usize| -> Vec<u8> {
+        match raw {
+            Cow::Owned(mut v) if start == 0 => {
+                v.truncate(end);
+                v
+            }
+            Cow::Owned(v) => v[start..end].to_vec(),
+            Cow::Borrowed(s) => s[start..end].to_vec(),
+        }
+    };
+
+    // 1b. ADPCM RIFF/WAVE (`0x0002` MS ADPCM / `0x0011` IMA ADPCM) routed safely to WavReader
+    if raw[id3_skip..].starts_with(b"RIFF") {
+        #[cfg(feature = "full-codecs")]
+        {
+            if id3_skip == 0 {
+                if let Some(valid_end) = validate_adpcm_wav(&raw) {
+                    return Some((take_subslice(raw, 0, valid_end), 0, SymphContainer::WavAdpcm));
+                }
+            }
+        }
         return None;
     }
 
     // 2. FLAC (`fLaC`): require StreamInfo + is_last within 256 blocks, rewrite VorbisComment(4)/Picture(6) -> Padding(1)
-    if slice.starts_with(b"fLaC") {
-        let mut out = slice.to_vec();
+    if raw[id3_skip..].starts_with(b"fLaC") {
+        let end = raw.len();
+        let mut out = take_subslice(raw, id3_skip, end);
         let mut pos = 4usize;
         let mut blocks = 0usize;
         let mut saw_streaminfo = false;
@@ -598,58 +709,102 @@ fn sanitize_for_symphonia(raw: &[u8]) -> Option<(Vec<u8>, usize, SymphContainer)
         return Some((out, id3_skip, SymphContainer::Flac));
     }
 
-    // 3. MP4 / M4A (`ftyp`): deep box-tree, sample-size, esds, hdlr, meta/ilst, trun, mdhd, v0/v1/v2 AudioSampleEntry & ALAC validation
-    if slice.len() >= 12 && &slice[4..8] == b"ftyp" {
-        let mut budget = 16_384usize;
-        if !validate_mp4_boxes(slice, 0, slice.len(), 0, Mp4Parent::Root, &mut budget) {
-            return None;
+    // 3. MP4 / M4A (`ftyp`): deep box-tree validation (allows 1..=7 trailing zero-padding bytes at root only).
+    // Always consume known MP4 signatures even when `full-codecs` is disabled so embedded MP3 tracks
+    // cannot smuggle into raw MPEG sync scanning instead of triggering platform fallback.
+    if slice_len >= 12 && &raw[id3_skip + 4..id3_skip + 8] == b"ftyp" {
+        #[cfg(feature = "full-codecs")]
+        {
+            let mut budget = 16_384usize;
+            let mut valid_end = slice_len;
+            if validate_mp4_boxes_ex(
+                &raw[id3_skip..],
+                0,
+                slice_len,
+                0,
+                Mp4Parent::Root,
+                &mut budget,
+                Some(&mut valid_end),
+            ) {
+                return Some((
+                    take_subslice(raw, id3_skip, id3_skip + valid_end),
+                    id3_skip,
+                    SymphContainer::Mp4,
+                ));
+            }
         }
-        return Some((slice.to_vec(), id3_skip, SymphContainer::Mp4));
+        return None;
     }
 
     // 4. MKV / WebM EBML (`\x1A\x45\xDF\xA3`): iterative structure, TimestampScale, lacing & CodecPrivate validation
-    if slice.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
-        if !validate_ebml_stream(slice) {
-            return None;
+    if raw[id3_skip..].starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        #[cfg(feature = "full-codecs")]
+        {
+            if validate_ebml_stream(&raw[id3_skip..]) {
+                let end = raw.len();
+                return Some((take_subslice(raw, id3_skip, end), id3_skip, SymphContainer::Mkv));
+            }
         }
-        return Some((slice.to_vec(), id3_skip, SymphContainer::Mkv));
+        return None;
     }
 
-    // 5. OGG (`OggS`): per-serial-number BOS/Vorbis/FLAC header & codebook validation (never inspects Vorbis audio packets)
-    if slice.starts_with(b"OggS") {
-        if !validate_ogg_stream(slice) {
-            return None;
-        }
-        return Some((slice.to_vec(), id3_skip, SymphContainer::Ogg));
+    // 5. OGG (`OggS`): per-serial-number BOS/Vorbis/FLAC header & codebook validation; safely strips benign trailing padding/ID3v1
+    if raw[id3_skip..].starts_with(b"OggS") {
+        let valid_end = validate_ogg_stream(&raw[id3_skip..])?;
+        return Some((
+            take_subslice(raw, id3_skip, id3_skip + valid_end),
+            id3_skip,
+            SymphContainer::Ogg,
+        ));
     }
 
     // 6. AIFF / AIFC (`FORM....AIFF` / `FORM....AIFC`): chunk length bounds check
-    if slice.len() >= 12
-        && &slice[0..4] == b"FORM"
-        && (&slice[8..12] == b"AIFF" || &slice[8..12] == b"AIFC")
+    if slice_len >= 12
+        && &raw[id3_skip..id3_skip + 4] == b"FORM"
+        && (&raw[id3_skip + 8..id3_skip + 12] == b"AIFF"
+            || &raw[id3_skip + 8..id3_skip + 12] == b"AIFC")
     {
-        if !validate_aiff_chunks(slice) {
-            return None;
+        #[cfg(feature = "full-codecs")]
+        {
+            if let Some(valid_end) = validate_aiff_chunks(&raw[id3_skip..]) {
+                return Some((
+                    take_subslice(raw, id3_skip, id3_skip + valid_end),
+                    id3_skip,
+                    SymphContainer::Aiff,
+                ));
+            }
         }
-        return Some((slice.to_vec(), id3_skip, SymphContainer::Aiff));
+        return None;
     }
 
     // 7. Raw MPEG Audio (MP3/MP2/MP1) or raw ADTS AAC: find frame sync within first 4096 bytes
     //    and slice directly at the sync point (never allowing Symphonia Probe to scan into embedded containers).
+    let slice = &raw[id3_skip..];
     let scan_lim = slice.len().saturating_sub(4).min(4096);
     for off in 0..=scan_lim {
         let b0 = slice[off];
         let b1 = slice[off + 1];
         if b0 == 0xFF && (b1 & 0xE0) == 0xE0 {
-            // Check exact ADTS sync matching Symphonia adts.rs:68 (0xFFF1 only) so AdtsReader syncs at offset 0
-            if b1 == 0xF1 && off + 7 <= slice.len() {
+            // ADTS sync (`layer == 0`, i.e. `(b1 & 0xF6) == 0xF0`): never let unsupported ADTS
+            // fall through to MPEG sync scanning inside AAC payloads.
+            if (b1 & 0xF6) == 0xF0 && off + 7 <= slice.len() {
                 let sr_idx = (slice[off + 2] >> 2) & 0x0F;
                 let num_aac_frames = slice[off + 6] & 0x03;
                 let frame_len = (((slice[off + 3] & 0x03) as usize) << 11)
                     | ((slice[off + 4] as usize) << 3)
                     | (((slice[off + 5] & 0xE0) as usize) >> 5);
-                if sr_idx < 13 && num_aac_frames == 0 && frame_len >= 7 && off + frame_len <= slice.len() {
-                    return Some((slice[off..].to_vec(), id3_skip + off, SymphContainer::Adts));
+                if sr_idx < 13 && frame_len >= 7 && off + frame_len <= slice.len() {
+                    #[cfg(feature = "full-codecs")]
+                    if b1 == 0xF1 && num_aac_frames == 0 {
+                        let end = raw.len();
+                        return Some((
+                            take_subslice(raw, id3_skip + off, end),
+                            id3_skip + off,
+                            SymphContainer::Adts,
+                        ));
+                    }
+                    let _ = num_aac_frames;
+                    return None;
                 }
             }
             // Check MPEG Audio sync: version != 01, layer != 00, bitrate_idx != 0xF, sr_idx != 3
@@ -659,7 +814,12 @@ fn sanitize_for_symphonia(raw: &[u8]) -> Option<(Vec<u8>, usize, SymphContainer)
             let br_idx = (b2 >> 4) & 0x0F;
             let sr_idx = (b2 >> 2) & 0x03;
             if ver != 1 && layer != 0 && br_idx != 0x0F && sr_idx != 3 {
-                return Some((slice[off..].to_vec(), id3_skip + off, SymphContainer::Mpa));
+                let end = raw.len();
+                return Some((
+                    take_subslice(raw, id3_skip + off, end),
+                    id3_skip + off,
+                    SymphContainer::Mpa,
+                ));
             }
         }
     }
@@ -667,6 +827,7 @@ fn sanitize_for_symphonia(raw: &[u8]) -> Option<(Vec<u8>, usize, SymphContainer)
     None
 }
 
+#[cfg(feature = "full-codecs")]
 fn decode_ieee80_be_sr(b: &[u8]) -> Option<u32> {
     if b.len() < 10 {
         return None;
@@ -696,54 +857,67 @@ fn decode_ieee80_be_sr(b: &[u8]) -> Option<u32> {
     }
 }
 
-fn validate_aiff_chunks(buf: &[u8]) -> bool {
+#[cfg(feature = "full-codecs")]
+fn validate_aiff_chunks(buf: &[u8]) -> Option<usize> {
     if buf.len() < 12 {
-        return false;
+        return None;
     }
     let is_aifc = &buf[8..12] == b"AIFC";
     let form_sz = u32::from_be_bytes([buf[4], buf[5], buf[6], buf[7]]) as usize;
-    if form_sz < 4 {
-        return false;
+    let end = 8usize.checked_add(form_sz)?;
+    if form_sz < 4 || end > buf.len() {
+        return None;
     }
-    let end = (8usize.saturating_add(form_sz)).min(buf.len());
     let mut pos = 12usize;
     let mut saw_comm = false;
     let mut chunks = 0usize;
     while pos + 8 <= end {
         chunks += 1;
         if chunks > 2048 {
-            return false;
+            return None;
         }
         let cid = &buf[pos..pos + 4];
         let csz = u32::from_be_bytes([buf[pos + 4], buf[pos + 5], buf[pos + 6], buf[pos + 7]]) as usize;
         pos += 8;
         if csz > end.saturating_sub(pos) {
-            return false;
+            return None;
         }
         if cid == b"COMM" {
-            if csz < 18 {
-                return false;
+            if is_aifc {
+                if csz < 23 {
+                    return None;
+                }
+                let sl = buf[pos + 22] as usize;
+                // Symphonia parse_aifc always reads 23 + sl + ((sl + 1) & 1) bytes without seeking
+                if sl >= 255 || csz != 23 + sl + ((sl + 1) & 1) {
+                    return None;
+                }
+            } else if csz != 18 {
+                // Symphonia parse_aiff always reads exactly 18 bytes without seeking
+                return None;
             }
             let ch = u16::from_be_bytes([buf[pos], buf[pos + 1]]);
             if ch == 0 || ch > 32 {
-                return false;
+                return None;
             }
-            if decode_ieee80_be_sr(&buf[pos + 8..pos + 18]).is_none() {
-                return false;
-            }
-            if is_aifc && (csz < 23 || buf[pos + 22] == 255) {
-                return false;
-            }
+            decode_ieee80_be_sr(&buf[pos + 8..pos + 18])?;
             saw_comm = true;
+        } else if cid == b"SSND" && csz < 8 {
+            return None;
         }
         pos += csz;
         if (csz & 1) != 0 && pos < end {
             pos += 1;
         }
     }
-    saw_comm
+    if saw_comm {
+        Some(end)
+    } else {
+        None
+    }
 }
 
+#[cfg(feature = "full-codecs")]
 fn read_mp4_descr_len(buf: &[u8], pos: &mut usize, end: usize) -> Option<usize> {
     let mut len = 0usize;
     for _ in 0..4 {
@@ -760,6 +934,7 @@ fn read_mp4_descr_len(buf: &[u8], pos: &mut usize, end: usize) -> Option<usize> 
     Some(len)
 }
 
+#[cfg(feature = "full-codecs")]
 fn validate_mp4_esds(buf: &[u8], start: usize, end: usize) -> bool {
     if end.saturating_sub(start) < 4 {
         return false;
@@ -859,17 +1034,27 @@ fn validate_mp4_esds(buf: &[u8], start: usize, end: usize) -> bool {
     saw_es
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "full-codecs"))]
 pub(crate) fn test_validate_mp4_boxes(buf: &[u8]) -> bool {
     let mut budget = 65_536usize;
-    validate_mp4_boxes(buf, 0, buf.len(), 0, Mp4Parent::Root, &mut budget)
+    let mut valid_end = buf.len();
+    validate_mp4_boxes_ex(
+        buf,
+        0,
+        buf.len(),
+        0,
+        Mp4Parent::Root,
+        &mut budget,
+        Some(&mut valid_end),
+    )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "full-codecs"))]
 pub(crate) fn test_validate_ebml_stream(buf: &[u8]) -> bool {
     validate_ebml_stream(buf)
 }
 
+#[cfg(feature = "full-codecs")]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mp4Parent {
     Root,
@@ -879,6 +1064,7 @@ enum Mp4Parent {
     Other,
 }
 
+#[cfg(feature = "full-codecs")]
 fn validate_mp4_boxes(
     buf: &[u8],
     start: usize,
@@ -886,6 +1072,19 @@ fn validate_mp4_boxes(
     depth: usize,
     parent: Mp4Parent,
     budget: &mut usize,
+) -> bool {
+    validate_mp4_boxes_ex(buf, start, end, depth, parent, budget, None)
+}
+
+#[cfg(feature = "full-codecs")]
+fn validate_mp4_boxes_ex(
+    buf: &[u8],
+    start: usize,
+    end: usize,
+    depth: usize,
+    parent: Mp4Parent,
+    budget: &mut usize,
+    out_root_end: Option<&mut usize>,
 ) -> bool {
     if depth > 14 {
         return false;
@@ -1356,10 +1555,21 @@ fn validate_mp4_boxes(
         }
         pos = box_end;
     }
-    // Reject 1..=7 trailing bytes inside container boxes (Symphonia AtomIterator overreads sibling atoms)
-    pos == end
+    // Reject 1..=7 trailing bytes inside nested container boxes (Symphonia AtomIterator overreads sibling atoms);
+    // at root (depth == 0), safely allow 1..=7 trailing zero-padding bytes and report the truncated end offset.
+    if pos == end
+        || (depth == 0 && end.saturating_sub(pos) <= 7 && buf[pos..end].iter().all(|&b| b == 0))
+    {
+        if let Some(ore) = out_root_end {
+            *ore = pos;
+        }
+        true
+    } else {
+        false
+    }
 }
 
+#[cfg(feature = "full-codecs")]
 fn read_ebml_vint(buf: &[u8], pos: usize, is_id: bool) -> Option<(u64, usize, usize, bool)> {
     let first = *buf.get(pos)?;
     if first == 0 {
@@ -1383,6 +1593,7 @@ fn read_ebml_vint(buf: &[u8], pos: usize, is_id: bool) -> Option<(u64, usize, us
     Some((val, pos + width, width, unknown))
 }
 
+#[cfg(feature = "full-codecs")]
 fn validate_mkv_block_lacing(block: &[u8]) -> bool {
     let Some((_, p1, _, _)) = read_ebml_vint(block, 0, false) else {
         return false;
@@ -1485,6 +1696,7 @@ fn validate_mkv_block_lacing(block: &[u8]) -> bool {
     }
 }
 
+#[cfg(feature = "full-codecs")]
 fn validate_mkv_track_codec_private(codec_id: &[u8], priv_data: &[u8]) -> bool {
     // Symphonia ebml.rs:491 truncates Type::String at the first NUL byte
     let codec_id = codec_id.split(|&b| b == 0).next().unwrap_or(codec_id);
@@ -1534,18 +1746,19 @@ fn validate_mkv_track_codec_private(codec_id: &[u8], priv_data: &[u8]) -> bool {
         let pkt0 = &priv_data[p..p + lens[0]];
         let pkt1 = &priv_data[p + lens[0]..p + lens[0] + lens[1]];
         let pkt2 = &priv_data[p + lens[0] + lens[1]..];
-        // Vorbis I Spec §4.2.2 & Symphonia mkv/demuxer.rs:106: ident header must be EXACTLY 30 bytes
-        // so extra trailing bytes in pkt0 cannot smuggle an unvalidated setup packet into VorbisDecoder::try_new
-        if pkt0.len() != 30 || !pkt0.starts_with(b"\x01vorbis") {
+        let Some((v_ch, v_bs0, v_bs1)) = parse_vorbis_ident_info(pkt0) else {
             return false;
-        }
-        if !validate_vorbis_comment_packet(pkt1) || !validate_vorbis_setup_packet(pkt2) {
+        };
+        if !validate_vorbis_comment_packet(pkt1)
+            || !validate_vorbis_setup_packet(pkt2, v_ch, v_bs0, v_bs1)
+        {
             return false;
         }
     }
     true
 }
 
+#[cfg(feature = "full-codecs")]
 fn validate_ebml_stream(buf: &[u8]) -> bool {
     let mut stack: Vec<(usize, u64)> = vec![(buf.len(), 0)];
     let mut pos = 0usize;
@@ -1566,8 +1779,16 @@ fn validate_ebml_stream(buf: &[u8]) -> bool {
     let mut seek_targets: Vec<(u64, u64)> = Vec::new();
 
     while pos < buf.len() {
-        while stack.len() > 1 && pos >= stack.last().unwrap().0 {
-            let (_, closed_eid) = stack.pop().unwrap();
+        while stack.len() > 1 {
+            let Some(&(top_end, _)) = stack.last() else {
+                return false;
+            };
+            if pos < top_end {
+                break;
+            }
+            let Some((_, closed_eid)) = stack.pop() else {
+                return false;
+            };
             if closed_eid == 0xAE && in_track {
                 if let (Some(cid), Some(cp)) = (track_codec_id, track_codec_priv) {
                     if !validate_mkv_track_codec_private(cid, cp) {
@@ -1589,8 +1810,9 @@ fn validate_ebml_stream(buf: &[u8]) -> bool {
                 seek_pos = None;
             }
         }
-        let cur_end = stack.last().unwrap().0;
-        let parent_eid = stack.last().unwrap().1;
+        let Some(&(cur_end, parent_eid)) = stack.last() else {
+            return false;
+        };
         if pos >= cur_end {
             break;
         }
@@ -1957,7 +2179,26 @@ fn vorbis_ilog(v: u32) -> u32 {
     }
 }
 
-fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
+/// Validate the 30-byte Vorbis identification header (Vorbis I §4.2.2) and return
+/// `(channels, blocksize_0_exp, blocksize_1_exp)`.
+fn parse_vorbis_ident_info(pkt: &[u8]) -> Option<(u8, u8, u8)> {
+    if pkt.len() != 30 || !pkt.starts_with(b"\x01vorbis") {
+        return None;
+    }
+    if rd_u32le(&pkt[7..11]) != 0 {
+        return None;
+    }
+    let ch = pkt[11];
+    let sr = rd_u32le(&pkt[12..16]);
+    let bs0 = pkt[28] & 0x0F;
+    let bs1 = (pkt[28] >> 4) & 0x0F;
+    if ch == 0 || ch > 32 || sr == 0 || bs0 < 6 || bs0 > bs1 || bs1 > 13 || pkt[29] != 1 {
+        return None;
+    }
+    Some((ch, bs0, bs1))
+}
+
+fn validate_vorbis_setup_packet(pkt: &[u8], n_ch: u8, bs0_exp: u8, bs1_exp: u8) -> bool {
     if pkt.len() < 10 || &pkt[0..7] != b"\x05vorbis" {
         return false;
     }
@@ -1970,6 +2211,8 @@ fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
         return false;
     }
     let mut cb_dims = Vec::with_capacity(cb_count as usize);
+    let mut cb_entries = Vec::with_capacity(cb_count as usize);
+    let mut cb_used = Vec::with_capacity(cb_count as usize);
     let mut total_entries = 0u64;
     let mut total_vq_elems = 0u64;
     for _ in 0..cb_count {
@@ -1987,9 +2230,12 @@ fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
         };
         let dims = dims as u16;
         cb_dims.push(dims);
-        // Cap per-codebook & cumulative allocation to prevent Symphonia codebook.rs OOM amplification
+        cb_entries.push(entries);
+        // Reject entries == 0 (empty Codebook.table panics in BitReaderRtl::read_codebook) and cap
+        // per-codebook & cumulative allocations to prevent Symphonia codebook.rs OOM amplification.
         total_entries = total_entries.saturating_add(entries as u64);
-        if entries > 65_536
+        if entries == 0
+            || entries > 65_536
             || total_entries > 131_072
             || (entries as u64).saturating_mul(dims as u64) > 262_144
         {
@@ -1998,6 +2244,10 @@ fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
         let Some(ordered) = br.read_bits(1) else {
             return false;
         };
+        // Track Kraft sum to reject overspecified Huffman trees (guards synthesize_codewords
+        // next_codeword[0 - 1] underflow/OOB panic when len == 32 on a saturated tree).
+        let mut kraft: u64 = 0;
+        let mut used_entries: u32 = 0;
         if ordered == 0 {
             let Some(sparse) = br.read_bits(1) else {
                 return false;
@@ -2007,12 +2257,30 @@ fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
                     let Some(used) = br.read_bits(1) else {
                         return false;
                     };
-                    if used != 0 && !br.skip_bits(5) {
+                    if used != 0 {
+                        let Some(len_m1) = br.read_bits(5) else {
+                            return false;
+                        };
+                        let len = len_m1 + 1;
+                        used_entries = used_entries.saturating_add(1);
+                        kraft = kraft.saturating_add(1u64 << (32 - len));
+                        if kraft > (1u64 << 32) {
+                            return false;
+                        }
+                    }
+                }
+            } else {
+                for _ in 0..entries {
+                    let Some(len_m1) = br.read_bits(5) else {
+                        return false;
+                    };
+                    let len = len_m1 + 1;
+                    used_entries = used_entries.saturating_add(1);
+                    kraft = kraft.saturating_add(1u64 << (32 - len));
+                    if kraft > (1u64 << 32) {
                         return false;
                     }
                 }
-            } else if !br.skip_bits((entries as u64) * 5) {
-                return false;
             }
         } else {
             let Some(cur_len_m1) = br.read_bits(5) else {
@@ -2033,6 +2301,13 @@ fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
                 if (num > 0 && cur_len > 32) || cur_len > 33 {
                     return false;
                 }
+                if num > 0 {
+                    used_entries = used_entries.saturating_add(num);
+                    kraft = kraft.saturating_add((num as u64).saturating_mul(1u64 << (32 - cur_len)));
+                    if kraft > (1u64 << 32) {
+                        return false;
+                    }
+                }
                 cur_entry = cur_entry.saturating_add(num);
                 if cur_entry > entries {
                     return false;
@@ -2040,6 +2315,7 @@ fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
                 cur_len += 1;
             }
         }
+        cb_used.push(used_entries);
         let Some(lookup_type) = br.read_bits(4) else {
             return false;
         };
@@ -2105,6 +2381,7 @@ fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
     let Some(floor_cnt_m1) = br.read_bits(6) else {
         return false;
     };
+    let mut floor_max_x: Vec<Option<u32>> = Vec::with_capacity((floor_cnt_m1 + 1) as usize);
     for _ in 0..=floor_cnt_m1 {
         let Some(ft) = br.read_bits(16) else {
             return false;
@@ -2118,14 +2395,20 @@ fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
                 let Some(nb_m1) = br.read_bits(4) else {
                     return false;
                 };
+                // Symphonia floor0 reads ilog(floor0_number_of_books) bits and indexes [u8; 16] without bounds check;
+                // nb_m1 == 15 -> floor0_number_of_books == 16 -> ilog(16) == 5 bits (0..=31) -> OOB panic.
+                if nb_m1 >= 15 {
+                    return false;
+                }
                 for _ in 0..=nb_m1 {
                     let Some(bk) = br.read_bits(8) else {
                         return false;
                     };
-                    if bk >= cb_count {
+                    if bk >= cb_count || cb_used[bk as usize] == 0 {
                         return false;
                     }
                 }
+                floor_max_x.push(None);
             }
             1 => {
                 let Some(parts) = br.read_bits(5) else {
@@ -2134,6 +2417,7 @@ fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
                 let parts = parts as usize;
                 let mut part_cls = [0u8; 32];
                 let mut cls_dims = [0u8; 16];
+                let mut sub_books: Vec<usize> = Vec::new();
                 if parts > 0 {
                     let mut max_cls = 0u8;
                     for slot in part_cls.iter_mut().take(parts) {
@@ -2156,7 +2440,7 @@ fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
                             let Some(mb) = br.read_bits(8) else {
                                 return false;
                             };
-                            if mb >= cb_count {
+                            if mb >= cb_count || cb_used[mb as usize] == 0 {
                                 return false;
                             }
                         }
@@ -2165,35 +2449,66 @@ fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
                             let Some(sb) = br.read_bits(8) else {
                                 return false;
                             };
-                            if sb > 0 && (sb - 1) >= cb_count {
-                                return false;
+                            if sb > 0 {
+                                let sb_idx = (sb - 1) as usize;
+                                if sb_idx >= cb_count as usize || cb_used[sb_idx] == 0 {
+                                    return false;
+                                }
+                                sub_books.push(sb_idx);
                             }
                         }
                     }
                 }
-                if !br.skip_bits(2) {
+                let Some(mult_m1) = br.read_bits(2) else {
+                    return false;
+                };
+                // Symphonia floor.rs:647 reads 7-bit floor_y (0..=127) without checking < 86 for mult==3
+                // (mult_m1==2), indexing FLOOR1_INVERSE_DB_TABLE[y] out of bounds; also enforce
+                // subclass codebook entry counts <= range so synthesis_step1 stays within [0, 255].
+                if mult_m1 == 2 {
+                    return false;
+                }
+                let range: u32 = [256, 128, 86, 64][mult_m1 as usize];
+                if sub_books.iter().any(|&sb_idx| cb_entries[sb_idx] > range) {
                     return false;
                 }
                 let Some(rangebits) = br.read_bits(4) else {
                     return false;
                 };
+                // Reject duplicate or zero Floor1 x-list entries (Vorbis I §7.2.2) so Symphonia's
+                // render_line() cannot divide by zero when x == 0 repeats the implicit x_list[0] = 0.
+                let mut x_vals = [0u32; 65];
+                x_vals[0] = 0;
+                x_vals[1] = 1u32 << rangebits;
                 let mut x_len = 2usize;
                 for &c_idx in part_cls.iter().take(parts) {
                     let d = cls_dims[c_idx as usize] as usize;
-                    x_len += d;
-                    if x_len > 65 || !br.skip_bits((d as u64) * (rangebits as u64)) {
+                    if x_len + d > 65 {
                         return false;
                     }
+                    for _ in 0..d {
+                        let Some(xv) = br.read_bits(rangebits) else {
+                            return false;
+                        };
+                        if xv == 0 || x_vals[..x_len].contains(&xv) {
+                            return false;
+                        }
+                        x_vals[x_len] = xv;
+                        x_len += 1;
+                    }
                 }
+                let max_x = x_vals[2..x_len].iter().copied().max().unwrap_or(0);
+                floor_max_x.push(Some(max_x));
             }
             _ => return false,
         }
     }
 
-    // Residues (types 0..=2): verify residue_classbook < cb_count and dims > 0 (guards residue.rs:230,267)
+    // Residues (types 0..=2): verify classbook & VQ books are non-empty and dims > 0
     let Some(res_cnt_m1) = br.read_bits(6) else {
         return false;
     };
+    let mut res_types: Vec<u16> = Vec::with_capacity((res_cnt_m1 + 1) as usize);
     for _ in 0..=res_cnt_m1 {
         let Some(rt) = br.read_bits(16) else {
             return false;
@@ -2201,6 +2516,7 @@ fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
         if rt > 2 {
             return false;
         }
+        res_types.push(rt as u16);
         let Some(r_begin) = br.read_bits(24) else {
             return false;
         };
@@ -2219,7 +2535,10 @@ fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
         let Some(classbook) = br.read_bits(8) else {
             return false;
         };
-        if classbook >= cb_count || cb_dims[classbook as usize] == 0 {
+        if classbook >= cb_count
+            || cb_dims[classbook as usize] == 0
+            || cb_used[classbook as usize] == 0
+        {
             return false;
         }
         let n_cls = (cls_m1 + 1) as usize;
@@ -2247,7 +2566,11 @@ fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
                     let Some(bk) = br.read_bits(8) else {
                         return false;
                     };
-                    if bk == 0 || bk >= cb_count {
+                    if bk == 0
+                        || bk >= cb_count
+                        || cb_dims[bk as usize] == 0
+                        || cb_used[bk as usize] == 0
+                    {
                         return false;
                     }
                 }
@@ -2255,12 +2578,140 @@ fn validate_vorbis_setup_packet(pkt: &[u8]) -> bool {
         }
     }
 
-    true
+    // Mappings (Vorbis I §4.2.4, type 0): guard Symphonia residue.rs:155 deinterleave_2 bug
+    // (Type-2 residue on exactly 2 channels with ch0 > 0 panics OOB or silently corrupts ch3)
+    let Some(map_cnt_m1) = br.read_bits(6) else {
+        return false;
+    };
+    let mut map_floors: Vec<Vec<usize>> = Vec::with_capacity((map_cnt_m1 + 1) as usize);
+    for _ in 0..=map_cnt_m1 {
+        let Some(mt) = br.read_bits(16) else {
+            return false;
+        };
+        if mt != 0 {
+            return false;
+        }
+        let Some(has_submaps) = br.read_bits(1) else {
+            return false;
+        };
+        let submaps = if has_submaps != 0 {
+            let Some(sm_m1) = br.read_bits(4) else {
+                return false;
+            };
+            (sm_m1 + 1) as usize
+        } else {
+            1
+        };
+        let Some(has_polar) = br.read_bits(1) else {
+            return false;
+        };
+        if has_polar != 0 {
+            let Some(cs_m1) = br.read_bits(8) else {
+                return false;
+            };
+            let ch_bits = vorbis_ilog(u32::from(n_ch).saturating_sub(1));
+            for _ in 0..=cs_m1 {
+                let Some(mag) = br.read_bits(ch_bits) else {
+                    return false;
+                };
+                let Some(ang) = br.read_bits(ch_bits) else {
+                    return false;
+                };
+                if mag == ang || mag >= u32::from(n_ch) || ang >= u32::from(n_ch) {
+                    return false;
+                }
+            }
+        }
+        if br.read_bits(2) != Some(0) {
+            return false;
+        }
+        let mut mux = vec![0usize; n_ch as usize];
+        if submaps > 1 {
+            for m in &mut mux {
+                let Some(s) = br.read_bits(4) else {
+                    return false;
+                };
+                if (s as usize) >= submaps {
+                    return false;
+                }
+                *m = s as usize;
+            }
+        }
+        let mut sub_floors = Vec::with_capacity(submaps);
+        let mut sub_res = Vec::with_capacity(submaps);
+        for _ in 0..submaps {
+            if br.read_bits(8).is_none() {
+                return false;
+            }
+            let Some(fl) = br.read_bits(8) else {
+                return false;
+            };
+            let Some(rs) = br.read_bits(8) else {
+                return false;
+            };
+            if (fl as usize) >= floor_max_x.len() || (rs as usize) >= res_types.len() {
+                return false;
+            }
+            sub_floors.push(fl as usize);
+            sub_res.push(rs as usize);
+        }
+        for (s_idx, &r_idx) in sub_res.iter().enumerate() {
+            if res_types[r_idx] == 2 {
+                let mut ch_cnt = 0usize;
+                let mut first_ch = 0usize;
+                for (ch_i, &ms) in mux.iter().enumerate() {
+                    if ms == s_idx {
+                        if ch_cnt == 0 {
+                            first_ch = ch_i;
+                        }
+                        ch_cnt += 1;
+                    }
+                }
+                if ch_cnt == 2 && first_ch > 0 {
+                    return false;
+                }
+            }
+        }
+        map_floors.push(sub_floors);
+    }
+
+    // Modes (Vorbis I §4.2.4): enforce Floor1 x_vals < block half-size n (guards floor.rs:795,802)
+    let Some(mode_cnt_m1) = br.read_bits(6) else {
+        return false;
+    };
+    for _ in 0..=mode_cnt_m1 {
+        let Some(block_flag) = br.read_bits(1) else {
+            return false;
+        };
+        let Some(win_type) = br.read_bits(16) else {
+            return false;
+        };
+        let Some(xform_type) = br.read_bits(16) else {
+            return false;
+        };
+        let Some(mapping) = br.read_bits(8) else {
+            return false;
+        };
+        let mapping = mapping as usize;
+        if win_type != 0 || xform_type != 0 || mapping >= map_floors.len() {
+            return false;
+        }
+        let bs_exp = if block_flag != 0 { bs1_exp } else { bs0_exp };
+        let n_half = 1u32 << (bs_exp - 1);
+        for &fl in &map_floors[mapping] {
+            if let Some(max_x) = floor_max_x[fl] {
+                if max_x >= n_half {
+                    return false;
+                }
+            }
+        }
+    }
+    br.read_bits(1) == Some(1)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OggStreamKind {
-    Vorbis { stage: u8 }, // 1=expect comment, 2=expect setup, 3=audio
+    Vorbis { stage: u8, n_ch: u8, bs0_exp: u8, bs1_exp: u8 }, // 1=expect comment, 2=expect setup, 3=audio
     Flac { expect_hdrs: bool },
     Opus { expect_tags: bool },
     Other,
@@ -2285,25 +2736,32 @@ fn verify_ogg_page_crc(page: &[u8]) -> bool {
     crc.crc() == expected
 }
 
-fn validate_ogg_stream(buf: &[u8]) -> bool {
+fn validate_ogg_stream(buf: &[u8]) -> Option<usize> {
     let mut pos = 0usize;
     let mut streams: HashMap<u32, OggStreamState> = HashMap::new();
     let mut pages = 0usize;
     let mut any_valid_audio_hdr = false;
+    let mut in_bos_group = true;
+    let mut saw_audio_in_chain = false;
 
     while pos < buf.len() {
         if pos + 27 > buf.len() || &buf[pos..pos + 4] != b"OggS" {
-            // Reject trailing corruption/smuggled OggS resync pages
-            return false;
+            // Allow benign small trailer (e.g. ID3v1 128B tag or zero padding) ONLY after a complete valid stream
+            // and ONLY when no smuggled `OggS` sync pattern appears in the trailer; caller truncates to `pos`.
+            let rem = &buf[pos..];
+            if any_valid_audio_hdr && rem.len() <= 4096 && !rem.windows(4).any(|w| w == b"OggS") {
+                break;
+            }
+            return None;
         }
         pages += 1;
         if pages > 200_000 {
-            return false;
+            return None;
         }
         let version = buf[pos + 4];
         let hdr_type = buf[pos + 5];
         if version != 0 || (hdr_type & 0xF8) != 0 {
-            return false;
+            return None;
         }
         let is_cont = (hdr_type & 0x01) != 0;
         let is_bos = (hdr_type & 0x02) != 0;
@@ -2312,66 +2770,85 @@ fn validate_ogg_stream(buf: &[u8]) -> bool {
         let n_seg = buf[pos + 26] as usize;
         let seg_tbl_end = pos + 27 + n_seg;
         if seg_tbl_end > buf.len() {
-            return false;
+            return None;
         }
         let body_len: usize = buf[pos + 27..seg_tbl_end].iter().map(|&b| b as usize).sum();
         let page_end = seg_tbl_end + body_len;
         if page_end > buf.len() {
-            return false;
+            return None;
         }
         if !verify_ogg_page_crc(&buf[pos..page_end]) {
-            return false;
+            return None;
         }
 
         if is_bos {
-            // BOS page must not be a continuation, and must hold exactly one complete identification packet
             if is_cont || n_seg == 0 {
-                return false;
+                return None;
             }
             let segs = &buf[pos + 27..seg_tbl_end];
             if segs[..n_seg - 1].iter().any(|&s| s != 255) || segs[n_seg - 1] == 255 {
-                return false;
+                return None;
             }
-            if let Some(prev) = streams.get(&serial) {
-                if matches!(
-                    prev.kind,
-                    OggStreamKind::Vorbis { stage: 1 | 2 } | OggStreamKind::Flac { expect_hdrs: true }
-                ) {
-                    return false;
+            // Mirror OggReader::start_new_physical_stream: a new BOS page after a non-BOS page
+            // is ONLY legal as a new chained physical stream AFTER at least one audio packet has
+            // completed in the current chain; mid-Loop-2 is_bos smuggling would bypass validation.
+            if !in_bos_group {
+                if !saw_audio_in_chain {
+                    return None;
                 }
+                if streams.values().any(|prev| {
+                    matches!(
+                        prev.kind,
+                        OggStreamKind::Vorbis { stage: 1 | 2, .. }
+                            | OggStreamKind::Flac { expect_hdrs: true }
+                            | OggStreamKind::Opus { expect_tags: true }
+                    )
+                }) {
+                    return None;
+                }
+                streams.clear();
+                in_bos_group = true;
+                saw_audio_in_chain = false;
             }
-            if !streams.contains_key(&serial) && streams.len() >= 16 {
-                return false;
+            if streams.contains_key(&serial) || streams.len() >= 16 {
+                return None;
             }
             let bos_pkt = &buf[seg_tbl_end..page_end];
             let kind = if bos_pkt.starts_with(b"\x01vorbis") {
-                if bos_pkt.len() < 30 {
-                    return false;
+                let (n_ch, bs0_exp, bs1_exp) = parse_vorbis_ident_info(bos_pkt)?;
+                OggStreamKind::Vorbis {
+                    stage: 1,
+                    n_ch,
+                    bs0_exp,
+                    bs1_exp,
                 }
-                OggStreamKind::Vorbis { stage: 1 }
             } else if bos_pkt.starts_with(b"\x7FFLAC") {
-                if bos_pkt.len() < 51 || &bos_pkt[9..13] != b"fLaC" {
-                    return false;
+                // Match Symphonia mappings/flac.rs: exact 51-byte BOS header, major version 1, `fLaC`
+                if bos_pkt.len() != 51 || bos_pkt[5] != 1 || &bos_pkt[9..13] != b"fLaC" {
+                    return None;
                 }
                 let b0 = bos_pkt[13];
                 let b0_len = ((bos_pkt[14] as usize) << 16)
                     | ((bos_pkt[15] as usize) << 8)
                     | (bos_pkt[16] as usize);
                 if (b0 & 0x7F) != 0 || b0_len != 34 {
-                    return false;
+                    return None;
                 }
                 let is_last = (b0 & 0x80) != 0;
                 if is_last {
                     any_valid_audio_hdr = true;
                 }
                 OggStreamKind::Flac { expect_hdrs: !is_last }
-            } else if bos_pkt.starts_with(b"OpusHead") {
-                // Symphonia OggReader unconditionally parses OpusTags via read_comment_no_framing even without Opus decoder
+            } else if bos_pkt.starts_with(b"OpusHead")
+                && bos_pkt.len() >= 19
+                && bos_pkt[8] <= 0x0F
+                && bos_pkt[9] > 0
+                && ((bos_pkt[18] == 0 && bos_pkt[9] <= 2) || (bos_pkt[18] == 1 && bos_pkt[9] <= 8))
+            {
                 OggStreamKind::Opus { expect_tags: true }
             } else {
                 OggStreamKind::Other
             };
-            // Leave prev_seq = None on BOS to match Symphonia LogicalStream::prev_page_info
             streams.insert(
                 serial,
                 OggStreamState {
@@ -2385,12 +2862,12 @@ fn validate_ogg_stream(buf: &[u8]) -> bool {
             continue;
         }
 
+        in_bos_group = false;
+
         if let Some(st) = streams.get_mut(&serial) {
-            // Reject duplicate page sequence numbers (Symphonia does not reset part_buf when seq == prev_seq!)
             if st.prev_seq.is_some_and(|p| seq == p) {
-                return false;
+                return None;
             }
-            // Mirror Symphonia LogicalStream::read_page exact sequence/continuation reset condition
             let seq_gap = st.prev_seq.is_some_and(|p| seq < p || seq - p > 1);
             if seq_gap || (!is_cont && (!st.pkt.is_empty() || st.skip_audio_pkt)) {
                 st.pkt.clear();
@@ -2413,12 +2890,10 @@ fn validate_ogg_stream(buf: &[u8]) -> bool {
                     continue;
                 }
 
-                // Fast-path skip post-header audio packets without allocating, while still inspecting
-                // any post-header metadata/setup packets that Symphonia's mappers still parse!
                 if st.pkt.is_empty() && !st.skip_audio_pkt && !seg.is_empty() {
                     let first = seg[0];
                     match st.kind {
-                        OggStreamKind::Vorbis { stage: 3 } if (first & 1) == 0 => {
+                        OggStreamKind::Vorbis { stage: 3, .. } if (first & 1) == 0 => {
                             st.skip_audio_pkt = true;
                         }
                         OggStreamKind::Flac { expect_hdrs: false } if first == 0xFF => {
@@ -2434,67 +2909,78 @@ fn validate_ogg_stream(buf: &[u8]) -> bool {
                 if st.skip_audio_pkt {
                     if sl < 255 {
                         st.skip_audio_pkt = false;
+                        if !matches!(st.kind, OggStreamKind::Other) {
+                            saw_audio_in_chain = true;
+                        }
                     }
                     continue;
                 }
 
                 if st.pkt.len() + l > 512 * 1024 {
-                    return false;
+                    return None;
                 }
                 st.pkt.extend_from_slice(seg);
 
                 if sl < 255 {
                     match st.kind {
-                        OggStreamKind::Vorbis { stage: 1 } => {
+                        OggStreamKind::Vorbis { stage: 1, n_ch, bs0_exp, bs1_exp } => {
                             if !validate_vorbis_comment_packet(&st.pkt) {
-                                return false;
+                                return None;
                             }
-                            st.kind = OggStreamKind::Vorbis { stage: 2 };
+                            st.kind = OggStreamKind::Vorbis { stage: 2, n_ch, bs0_exp, bs1_exp };
                         }
-                        OggStreamKind::Vorbis { stage: 2 } => {
-                            if !validate_vorbis_setup_packet(&st.pkt) {
-                                return false;
+                        OggStreamKind::Vorbis { stage: 2, n_ch, bs0_exp, bs1_exp } => {
+                            if !validate_vorbis_setup_packet(&st.pkt, n_ch, bs0_exp, bs1_exp) {
+                                return None;
                             }
-                            st.kind = OggStreamKind::Vorbis { stage: 3 };
+                            st.kind = OggStreamKind::Vorbis { stage: 3, n_ch, bs0_exp, bs1_exp };
                             any_valid_audio_hdr = true;
                         }
-                        OggStreamKind::Vorbis { stage: 3 } => {
-                            // Post-header odd-type Vorbis packet: validate Comment/Setup if present
-                            if st.pkt.starts_with(b"\x03vorbis") && !validate_vorbis_comment_packet(&st.pkt) {
-                                return false;
-                            }
-                            if st.pkt.starts_with(b"\x05vorbis") && !validate_vorbis_setup_packet(&st.pkt) {
-                                return false;
+                        OggStreamKind::Vorbis { stage: 3, .. } => {
+                            // Vorbis I §4.2 forbids header packets after the setup header; rejecting
+                            // repeated \x05vorbis / \x03vorbis packets closes an O(N^2) CPU DoS in
+                            // Symphonia's VorbisMapper::map_packet extra_data reallocation loop.
+                            if !st.pkt.is_empty() {
+                                return None;
                             }
                         }
-                        OggStreamKind::Flac { expect_hdrs } => {
+                        OggStreamKind::Flac { expect_hdrs: true } => {
                             if st.pkt.len() < 4 {
-                                return false;
+                                return None;
                             }
                             let is_last = (st.pkt[0] & 0x80) != 0;
                             let btype = st.pkt[0] & 0x7F;
+                            if btype == 127 {
+                                return None;
+                            }
                             let blen = ((st.pkt[1] as usize) << 16)
                                 | ((st.pkt[2] as usize) << 8)
                                 | (st.pkt[3] as usize);
                             if blen > st.pkt.len() - 4 {
-                                return false;
+                                return None;
                             }
                             let body = &st.pkt[4..4 + blen];
                             if btype == 4 && !validate_vorbis_comment_body(body) {
-                                return false;
+                                return None;
                             }
                             if btype == 6 && !validate_flac_picture_body(body) {
-                                return false;
+                                return None;
                             }
-                            if expect_hdrs && is_last {
+                            if is_last {
                                 st.kind = OggStreamKind::Flac { expect_hdrs: false };
                                 any_valid_audio_hdr = true;
+                            }
+                        }
+                        OggStreamKind::Flac { expect_hdrs: false } => {
+                            // Reject post-is_last non-audio metadata packets (unbounded MetadataRevision push)
+                            if !st.pkt.is_empty() {
+                                return None;
                             }
                         }
                         OggStreamKind::Opus { expect_tags: true } => {
                             if st.pkt.starts_with(b"OpusTags") {
                                 if !validate_vorbis_comment_body(&st.pkt[8..]) {
-                                    return false;
+                                    return None;
                                 }
                                 st.kind = OggStreamKind::Opus { expect_tags: false };
                             }
@@ -2511,40 +2997,62 @@ fn validate_ogg_stream(buf: &[u8]) -> bool {
         pos = page_end;
     }
 
-    // Reject streams with incomplete/hanging headers
     for st in streams.values() {
         if matches!(
             st.kind,
-            OggStreamKind::Vorbis { stage: 1 | 2 } | OggStreamKind::Flac { expect_hdrs: true }
+            OggStreamKind::Vorbis { stage: 1 | 2, .. } | OggStreamKind::Flac { expect_hdrs: true }
         ) {
-            return false;
+            return None;
         }
     }
-    any_valid_audio_hdr
+    if any_valid_audio_hdr {
+        Some(pos)
+    } else {
+        None
+    }
 }
 
-fn try_decode_symphonia(buf: &[u8], filename: &str) -> Option<DecodedMono> {
-    if buf.len() < 16 {
+fn try_decode_symphonia(raw: Cow<'_, [u8]>, filename: &str) -> Option<DecodedMono> {
+    if raw.len() < 16 {
         return None;
     }
-    let (sanitized, id3_skip, container) = sanitize_for_symphonia(buf)?;
+    let (sanitized, id3_skip, container) = sanitize_for_symphonia(raw)?;
+    let sanitized_len = sanitized.len();
+    // Account for optional trailing 128-byte ID3v1 tag in raw MPEG streams when estimating payload size
+    let payload_bytes = if container == SymphContainer::Mpa
+        && sanitized_len > 128
+        && &sanitized[sanitized_len - 128..sanitized_len - 125] == b"TAG"
+    {
+        sanitized_len - 128
+    } else {
+        sanitized_len
+    };
+    let filename_owned = filename.to_string();
 
     // Defense-in-depth: guard against any internal `.unwrap()` panic in Symphonia 0.5.5 demuxers/codecs
     let decoded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
         let mss = MediaSourceStream::new(Box::new(Cursor::new(sanitized)), Default::default());
         let fmt_opts = FormatOptions {
-            enable_gapless: true,
+            // Disable gapless for MPA to avoid Symphonia 0.5.5 u64 underflow on Xing/LAME headers
+            // where num_frames * frame_dur < delay + padding (panics in debug, wraps to u64::MAX in release).
+            enable_gapless: container != SymphContainer::Mpa,
             ..Default::default()
         };
 
         let mut format: Box<dyn FormatReader> = match container {
             SymphContainer::Flac => Box::new(FlacReader::try_new(mss, &fmt_opts).ok()?),
+            #[cfg(feature = "full-codecs")]
             SymphContainer::Mp4 => Box::new(IsoMp4Reader::try_new(mss, &fmt_opts).ok()?),
             SymphContainer::Ogg => Box::new(OggReader::try_new(mss, &fmt_opts).ok()?),
+            #[cfg(feature = "full-codecs")]
             SymphContainer::Mkv => Box::new(MkvReader::try_new(mss, &fmt_opts).ok()?),
+            #[cfg(feature = "full-codecs")]
             SymphContainer::Aiff => Box::new(AiffReader::try_new(mss, &fmt_opts).ok()?),
             SymphContainer::Mpa => Box::new(MpaReader::try_new(mss, &fmt_opts).ok()?),
+            #[cfg(feature = "full-codecs")]
             SymphContainer::Adts => Box::new(AdtsReader::try_new(mss, &fmt_opts).ok()?),
+            #[cfg(feature = "full-codecs")]
+            SymphContainer::WavAdpcm => Box::new(WavReader::try_new(mss, &fmt_opts).ok()?),
         };
 
         let select_track = |tracks: &[symphonia::core::formats::Track]| {
@@ -2562,7 +3070,6 @@ fn try_decode_symphonia(buf: &[u8], filename: &str) -> Option<DecodedMono> {
                 if ch_hint == 0 || ch_hint > 32 {
                     continue;
                 }
-                // Defense-in-depth against unbounded PcmDecoder / AudioBuffer::new allocations
                 if t.codec_params.max_frames_per_packet.is_some_and(|m| {
                     m > 1_048_576 || m.saturating_mul(ch_hint as u64) > 4_194_304
                 }) {
@@ -2606,6 +3113,7 @@ fn try_decode_symphonia(buf: &[u8], filename: &str) -> Option<DecodedMono> {
         let mut packets_seen: usize = 0;
         let mut decode_errors: usize = 0;
         let mut resets: usize = 0;
+        let mut decoded_pkt_bytes: u64 = 0;
         const MAX_PACKETS: usize = 200_000;
         const MAX_DECODE_ERRORS: usize = 1024;
         const MAX_RESETS: usize = 1;
@@ -2645,6 +3153,7 @@ fn try_decode_symphonia(buf: &[u8], filename: &str) -> Option<DecodedMono> {
             if packet.track_id() != track_id {
                 continue;
             }
+            let pkt_len = packet.buf().len() as u64;
             let decoded = match decoder.decode(&packet) {
                 Ok(d) => d,
                 Err(SymphError::DecodeError(_)) => {
@@ -2677,21 +3186,37 @@ fn try_decode_symphonia(buf: &[u8], filename: &str) -> Option<DecodedMono> {
             if frames_left == 0 {
                 break;
             }
+            let pkt_frames = decoded.frames();
+            let take = pkt_frames.min(frames_left);
+            if pkt_frames > 0 {
+                decoded_pkt_bytes = decoded_pkt_bytes
+                    .saturating_add((pkt_len.saturating_mul(take as u64)) / (pkt_frames as u64));
+            }
             append_downmixed_mono(&decoded, frames_left, &mut mono);
             if mono.len() >= max_frames {
                 break;
             }
         }
 
-        let is_mp3_ext = eq_nocase_ext(filename, "mp3");
-        let has_known_magic = !matches!(container, SymphContainer::Mpa | SymphContainer::Adts);
+        let is_mp3_ext = eq_nocase_ext(&filename_owned, "mp3");
+        let is_raw_frame_stream = {
+            #[cfg(feature = "full-codecs")]
+            {
+                matches!(container, SymphContainer::Mpa | SymphContainer::Adts)
+            }
+            #[cfg(not(feature = "full-codecs"))]
+            {
+                matches!(container, SymphContainer::Mpa)
+            }
+        };
+        let has_known_magic = !is_raw_frame_stream;
         if mono.is_empty() || (!is_mp3_ext && id3_skip == 0 && !has_known_magic && packets_ok < 2) {
             return None;
         }
 
         let decoded_dur = (mono.len() as f64) / (actual_sr as f64);
-        let total_dur = if total_frames_meta > 0 {
-            let meta_dur = if let Some(tb) = time_base {
+        let meta_dur = if total_frames_meta > 0 {
+            let d = if let Some(tb) = time_base {
                 if tb.denom > 0 && tb.numer > 0 {
                     (total_frames_meta as f64) * (tb.numer as f64) / (tb.denom as f64)
                 } else {
@@ -2700,23 +3225,40 @@ fn try_decode_symphonia(buf: &[u8], filename: &str) -> Option<DecodedMono> {
             } else {
                 (total_frames_meta as f64) / (actual_sr as f64)
             };
-            if meta_dur.is_finite() && meta_dur > 0.0 {
-                meta_dur.max(decoded_dur)
-            } else {
-                decoded_dur
-            }
+            if d.is_finite() && d > 0.0 && d <= 86_400.0 * 365.0 { d } else { 0.0 }
         } else {
-            decoded_dur
-        };
-        let bitrate = if total_dur > 0.1 {
-            (((buf.len() as f64) * 8.0 / total_dur).min(2e9)) as u32
-        } else {
-            0
+            0.0
         };
 
-        let payload_slice = buf.get(id3_skip..).unwrap_or(buf);
+        // Fix >90s headerless MP3/ADTS duration & bitrate estimation using decoded packet byte rate
+        // and stripped payload size (excluding ID3v2 cover-art and ID3v1 trailer).
+        let (total_dur, bitrate) = if meta_dur > 0.0 {
+            let td = meta_dur.max(decoded_dur);
+            let br = if td > 0.1 {
+                (((payload_bytes as f64) * 8.0 / td).min(2e9)) as u32
+            } else {
+                0
+            };
+            (td, br)
+        } else if mono.len() >= max_frames && decoded_pkt_bytes > 0 && decoded_dur > 0.1 {
+            let avg_bps = (decoded_pkt_bytes as f64) * 8.0 / decoded_dur;
+            let est_dur = if avg_bps > 1000.0 {
+                ((payload_bytes as f64) * 8.0 / avg_bps).max(decoded_dur)
+            } else {
+                decoded_dur
+            };
+            (est_dur, avg_bps.min(2e9) as u32)
+        } else {
+            let br = if decoded_dur > 0.1 {
+                (((payload_bytes as f64) * 8.0 / decoded_dur).min(2e9)) as u32
+            } else {
+                0
+            };
+            (decoded_dur, br)
+        };
+
         let (format_name, codec_name) =
-            classify_format_codec(payload_slice, filename, container, track_codec);
+            classify_format_codec(&filename_owned, container, track_codec);
 
         Some(DecodedMono {
             mono,
@@ -2733,7 +3275,6 @@ fn try_decode_symphonia(buf: &[u8], filename: &str) -> Option<DecodedMono> {
 }
 
 fn classify_format_codec(
-    buf: &[u8],
     filename: &str,
     container: SymphContainer,
     codec: symphonia::core::codecs::CodecType,
@@ -2742,15 +3283,19 @@ fn classify_format_codec(
     let fmt = match container {
         SymphContainer::Flac => "flac",
         SymphContainer::Ogg => "ogg",
+        #[cfg(feature = "full-codecs")]
         SymphContainer::Mp4 => "m4a",
+        #[cfg(feature = "full-codecs")]
         SymphContainer::Aiff => "aiff",
+        #[cfg(feature = "full-codecs")]
         SymphContainer::Mkv => "mkv",
+        #[cfg(feature = "full-codecs")]
         SymphContainer::Adts => "aac",
+        #[cfg(feature = "full-codecs")]
+        SymphContainer::WavAdpcm => "wav",
         SymphContainer::Mpa => {
             if eq_nocase_ext(filename, "aac") {
                 "aac"
-            } else if buf.starts_with(b"fLaC") {
-                "flac"
             } else {
                 "mp3"
             }
@@ -2762,6 +3307,46 @@ fn classify_format_codec(
         CODEC_TYPE_VORBIS => "vorbis",
         CODEC_TYPE_AAC => "aac",
         CODEC_TYPE_ALAC => "alac",
+        CODEC_TYPE_ADPCM_MS | CODEC_TYPE_ADPCM_IMA_WAV | CODEC_TYPE_ADPCM_G722
+        | CODEC_TYPE_ADPCM_G726 | CODEC_TYPE_ADPCM_G726LE | CODEC_TYPE_ADPCM_IMA_QT => "adpcm",
+        CODEC_TYPE_PCM_S32LE
+        | CODEC_TYPE_PCM_S32LE_PLANAR
+        | CODEC_TYPE_PCM_S32BE
+        | CODEC_TYPE_PCM_S32BE_PLANAR
+        | CODEC_TYPE_PCM_S24LE
+        | CODEC_TYPE_PCM_S24LE_PLANAR
+        | CODEC_TYPE_PCM_S24BE
+        | CODEC_TYPE_PCM_S24BE_PLANAR
+        | CODEC_TYPE_PCM_S16LE
+        | CODEC_TYPE_PCM_S16LE_PLANAR
+        | CODEC_TYPE_PCM_S16BE
+        | CODEC_TYPE_PCM_S16BE_PLANAR
+        | CODEC_TYPE_PCM_S8
+        | CODEC_TYPE_PCM_S8_PLANAR
+        | CODEC_TYPE_PCM_U32LE
+        | CODEC_TYPE_PCM_U32LE_PLANAR
+        | CODEC_TYPE_PCM_U32BE
+        | CODEC_TYPE_PCM_U32BE_PLANAR
+        | CODEC_TYPE_PCM_U24LE
+        | CODEC_TYPE_PCM_U24LE_PLANAR
+        | CODEC_TYPE_PCM_U24BE
+        | CODEC_TYPE_PCM_U24BE_PLANAR
+        | CODEC_TYPE_PCM_U16LE
+        | CODEC_TYPE_PCM_U16LE_PLANAR
+        | CODEC_TYPE_PCM_U16BE
+        | CODEC_TYPE_PCM_U16BE_PLANAR
+        | CODEC_TYPE_PCM_U8
+        | CODEC_TYPE_PCM_U8_PLANAR
+        | CODEC_TYPE_PCM_F32LE
+        | CODEC_TYPE_PCM_F32LE_PLANAR
+        | CODEC_TYPE_PCM_F32BE
+        | CODEC_TYPE_PCM_F32BE_PLANAR
+        | CODEC_TYPE_PCM_F64LE
+        | CODEC_TYPE_PCM_F64LE_PLANAR
+        | CODEC_TYPE_PCM_F64BE
+        | CODEC_TYPE_PCM_F64BE_PLANAR
+        | CODEC_TYPE_PCM_ALAW
+        | CODEC_TYPE_PCM_MULAW => "pcm",
         _ => fmt,
     };
     (fmt, cod)
@@ -2813,18 +3398,20 @@ pub fn prepare_audio_from_pcm(
     total_dur: f64,
     fmt_name: &str,
     codec_name: &str,
-) -> Result<AudioData, String> {
+) -> Result<AudioData, VgaError> {
     let already_dn = codec_name == "pcm_live_dn";
     let eff_codec = if already_dn { "pcm_s16" } else { codec_name };
     if mono.is_empty() || !(4000..=384_000).contains(&orig_sr) {
-        return Err("Audio decode failed or unsupported sample rate.".to_string());
+        return Err(VgaError::UnsupportedSampleRate);
     }
 
     let max_n = (VGA_MAX_ANALYSIS_SECONDS * (orig_sr as f64)) as usize;
     let use_n = mono.len().min(max_n);
     let analyzed_dur = (use_n as f64) / (orig_sr as f64);
     if analyzed_dur < 0.25 {
-        return Err("Recording is too short (< 0.25s). Please speak for at least 1–2 seconds.".to_string());
+        return Err(VgaError::TooShort {
+            duration_s: analyzed_dur,
+        });
     }
 
     let mut clean_mono = Vec::with_capacity(use_n);
@@ -2869,18 +3456,17 @@ pub fn prepare_audio_from_pcm(
         }
     }
     if max_abs < 0.0005 {
-        return Err("Audio signal is silent or too quiet (< -66 dBFS). Check microphone level.".to_string());
+        return Err(VgaError::SilentAudio);
     }
 
-    let mut x44 = resample_sinc_f32(&clean_mono, orig_sr, 44100)
-        .ok_or_else(|| "Out of memory during audio resampling.".to_string())?;
+    let mut x44 = resample_sinc_f32(&clean_mono, orig_sr, 44100).ok_or(VgaError::ResampleFailed)?;
     let (mut x16, mut x12, mut x10) = if orig_sr > 48_000 {
         let a = resample_sinc_f64(&x44, 44100, 16000);
         let b = resample_sinc_f64(&x44, 44100, 12000);
         let c = resample_sinc_f64(&x44, 44100, 10000);
         match (a, b, c) {
             (Some(a), Some(b), Some(c)) => (a, b, c),
-            _ => return Err("Out of memory during audio resampling.".to_string()),
+            _ => return Err(VgaError::ResampleFailed),
         }
     } else {
         let a = resample_sinc_f32(&clean_mono, orig_sr, 16000);
@@ -2888,12 +3474,14 @@ pub fn prepare_audio_from_pcm(
         let c = resample_sinc_f32(&clean_mono, orig_sr, 10000);
         match (a, b, c) {
             (Some(a), Some(b), Some(c)) => (a, b, c),
-            _ => return Err("Out of memory during audio resampling.".to_string()),
+            _ => return Err(VgaError::ResampleFailed),
         }
     };
 
     if x16.len() < 4000 {
-        return Err("Audio clip is too short for vocal analysis.".to_string());
+        return Err(VgaError::TooShort {
+            duration_s: (x16.len() as f64) / 16000.0,
+        });
     }
 
     let orig_peak_dbfs = (20.0 * orig_max_abs.max(1e-9).log10() * 10.0).round() / 10.0;
@@ -3009,16 +3597,16 @@ pub fn prepare_audio_from_pcm(
     })
 }
 
-/// Decode an encoded audio file from memory (WAV, FLAC, OGG, MP3, M4A/AAC, ALAC, AIFF, MKV)
+/// Decode an encoded audio file from a borrowed byte slice (WAV, FLAC, OGG, MP3, M4A/AAC, ALAC, AIFF, MKV)
 /// and prepare normalized multi-rate buffers ready for `analyze_audio`.
-pub fn decode_memory_file(buf: &[u8], filename: &str) -> Result<AudioData, String> {
+pub fn decode_memory_file(buf: &[u8], filename: &str) -> Result<AudioData, VgaError> {
     if buf.is_empty() {
-        return Err("Empty audio file.".to_string());
+        return Err(VgaError::EmptyInput);
     }
     if let Some((mono, sr, ch, br, tot_dur, codec)) = try_decode_wav(buf) {
         return prepare_audio_from_pcm(&mono, sr, ch, br, tot_dur, "wav", &codec);
     }
-    if let Some(dec) = try_decode_symphonia(buf, filename) {
+    if let Some(dec) = try_decode_symphonia(Cow::Borrowed(buf), filename) {
         return prepare_audio_from_pcm(
             &dec.mono,
             dec.sr,
@@ -3029,5 +3617,28 @@ pub fn decode_memory_file(buf: &[u8], filename: &str) -> Result<AudioData, Strin
             &dec.codec,
         );
     }
-    Err("Unsupported audio format (use WAV, MP3, FLAC, OGG, M4A/AAC, or AIFF).".to_string())
+    Err(VgaError::UnsupportedFormat)
+}
+
+/// Zero-copy owned-buffer variant of `decode_memory_file` that reuses the caller's `Vec<u8>`
+/// directly inside Symphonia's `Cursor` without duplicating multi-megabyte input buffers.
+pub fn decode_owned_bytes(buf: Vec<u8>, filename: &str) -> Result<AudioData, VgaError> {
+    if buf.is_empty() {
+        return Err(VgaError::EmptyInput);
+    }
+    if let Some((mono, sr, ch, br, tot_dur, codec)) = try_decode_wav(&buf) {
+        return prepare_audio_from_pcm(&mono, sr, ch, br, tot_dur, "wav", &codec);
+    }
+    if let Some(dec) = try_decode_symphonia(Cow::Owned(buf), filename) {
+        return prepare_audio_from_pcm(
+            &dec.mono,
+            dec.sr,
+            dec.ch,
+            dec.bitrate,
+            dec.total_dur,
+            &dec.format_name,
+            &dec.codec,
+        );
+    }
+    Err(VgaError::UnsupportedFormat)
 }

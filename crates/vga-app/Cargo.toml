@@ -1,0 +1,22 @@
+[package]
+name = "vga-app"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Shared Slint-free application logic, session state, preferences, CLI, and audio I/O for Desktop and Android"
+
+[features]
+default = ["desktop"]
+desktop = ["vga-core/full-codecs", "vga-core/png-export", "desktop-audio"]
+desktop-audio = ["dep:cpal"]
+
+[dependencies]
+vga-core = { path = "../vga-core", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+cpal = { version = "0.15", optional = true }

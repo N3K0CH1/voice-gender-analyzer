@@ -1,23 +1,28 @@
-//! Exact v1.5.4-compatible CLI argument parser, Markdown/JSON runner, and headless GUI self-test.
+//! CLI argument parser, zero-copy container decoder + strictly-offline bounded `ffmpeg` fallback,
+//! and Markdown/JSON CLI execution engine.
 
-use std::io::Write;
+use std::ffi::OsString;
+use std::fs;
+use std::io::{Read, Write};
 use std::path::Path;
-use std::time::Instant;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use vga_core::{
-    analyze_audio, decode_memory_file, format_json, format_markdown_ex, AudioData, VGA_APP_VERSION,
-    VGA_LANG_CODES,
+    analyze_audio, decode_owned_bytes, format_json, format_markdown_ex, prepare_audio_from_pcm,
+    AudioData, VGA_APP_VERSION, VGA_LANG_CODES,
 };
 
-use crate::platform;
+use crate::prefs::{capture_local_datetime, normalize_scale_pct, DesktopPrefs};
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct CliArgs {
     pub cli_mode: bool,
     pub json_mode: bool,
     pub include_arrays: bool,
     pub self_test: bool,
     pub prefer_wl: bool,
+    pub prefer_x11: bool,
     pub show_version: bool,
     pub show_help: bool,
     pub lang: Option<String>,
@@ -28,20 +33,6 @@ pub struct CliArgs {
     pub gate_idx: Option<usize>,
     pub input_path: Option<String>,
     pub dump_dir: Option<String>,
-}
-
-pub fn normalize_scale_pct(v: i32) -> i32 {
-    const PRESETS: [i32; 5] = [100, 115, 125, 150, 175];
-    let mut best = 100;
-    let mut best_d = u32::MAX;
-    for p in PRESETS {
-        let d = v.abs_diff(p);
-        if d < best_d {
-            best_d = d;
-            best = p;
-        }
-    }
-    best
 }
 
 pub fn print_cli_usage(prog: &str) {
@@ -75,7 +66,10 @@ Options:\n  \
 --dump-screenshots <dir> Save rendered verification frames (with --self-test-gui)\n"
     );
     if cfg!(target_os = "linux") {
-        msg.push_str("  --wayland            Prefer Wayland backend\n");
+        msg.push_str(
+            "  --x11                Prefer X11/XWayland backend (default when DISPLAY is set)\n\
+  --wayland            Prefer native Wayland backend (falls back to X11 if unavailable)\n",
+        );
     }
     msg.push_str("  --version, --help    Show version / help\n");
     let _ = std::io::stdout().write_all(msg.as_bytes());
@@ -108,7 +102,14 @@ pub fn parse_cli_args(raw_args: &[String]) -> Result<CliArgs, String> {
             "--json" => out.json_mode = true,
             "--arrays" => out.include_arrays = true,
             "--self-test-gui" => out.self_test = true,
-            "--wayland" => out.prefer_wl = true,
+            "--wayland" => {
+                out.prefer_wl = true;
+                out.prefer_x11 = false;
+            }
+            "--x11" => {
+                out.prefer_x11 = true;
+                out.prefer_wl = false;
+            }
             "--version" | "-v" => {
                 out.show_version = true;
                 return Ok(out);
@@ -257,45 +258,143 @@ pub fn parse_cli_args(raw_args: &[String]) -> Result<CliArgs, String> {
     Ok(out)
 }
 
+/// Optional strictly-offline, bounded, timeout-guarded `ffmpeg` fallback decoder for containers
+/// Symphonia doesn't handle (e.g., Opus/WebM/WMA or >128 MB videos).
+/// Enforces `-protocol_whitelist file` and `file:` input prefix so crafted paths/playlists can NEVER trigger network or FD access.
+pub fn decode_via_ffmpeg_fallback(path: &Path) -> Result<AudioData, String> {
+    let resolved =
+        fs::canonicalize(path).map_err(|_| "Could not resolve input audio path".to_string())?;
+    let mut safe_input = OsString::from("file:");
+    #[cfg(target_os = "windows")]
+    {
+        // Strip Windows verbatim `\\?\` prefix which breaks FFmpeg's URL/protocol parser
+        let s = resolved.to_string_lossy();
+        if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
+            safe_input.push(r"\\");
+            safe_input.push(unc);
+        } else if let Some(stripped) = s.strip_prefix(r"\\?\") {
+            safe_input.push(stripped);
+        } else {
+            safe_input.push(resolved.as_os_str());
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        safe_input.push(resolved.as_os_str());
+    }
+
+    let mut cmd = Command::new("ffmpeg");
+    cmd.args(["-v", "error", "-nostdin", "-protocol_whitelist", "file", "-i"])
+        .arg(&safe_input)
+        .args([
+            "-vn", "-sn", "-dn", "-ac", "1", "-ar", "44100", "-f", "f32le", "-t", "95", "pipe:1",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|_| "ffmpeg fallback unavailable".to_string())?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "ffmpeg stdout unavailable".to_string())?;
+
+    const MAX_STDOUT_BYTES: u64 = 44100 * 95 * 4;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::with_capacity(44100 * 4 * 4);
+        let _ = stdout.take(MAX_STDOUT_BYTES).read_to_end(&mut buf);
+        buf
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut timed_out = false;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    timed_out = true;
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
+        }
+    }
+
+    let raw_bytes = reader.join().unwrap_or_default();
+    if timed_out || raw_bytes.len() < 4096 {
+        return Err("ffmpeg could not decode audio stream".to_string());
+    }
+
+    let n = raw_bytes.len() / 4;
+    let mut pcm = Vec::with_capacity(n);
+    for chunk in raw_bytes.as_chunks::<4>().0 {
+        let v = f32::from_le_bytes(*chunk);
+        pcm.push(if v.is_finite() { v } else { 0.0 });
+    }
+    let dur_s = pcm.len() as f64 / 44100.0;
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("media")
+        .to_ascii_lowercase();
+    prepare_audio_from_pcm(&pcm, 44100, 1, 0, dur_s, &ext, "ffmpeg_pcm").map_err(String::from)
+}
+
 pub fn decode_path_with_fallback(path: &Path) -> Result<AudioData, String> {
     const MAX_INMEM_BYTES: u64 = 128 * 1024 * 1024;
-    let meta = std::fs::metadata(path)
+    let meta = fs::metadata(path)
         .map_err(|_| format!("Could not open file: {}", path.display()))?;
     if !meta.is_file() {
         return Err(format!("Selected path is not a regular file: {}", path.display()));
     }
     if meta.len() > MAX_INMEM_BYTES {
-        return platform::decode_via_ffmpeg_fallback(path)
+        return decode_via_ffmpeg_fallback(path)
             .map_err(|_| "Audio file exceeds 128 MB in-memory limit and ffmpeg fallback failed.".to_string());
     }
-    let f = std::fs::File::open(path)
+    let f = fs::File::open(path)
         .map_err(|_| format!("Could not open file: {}", path.display()))?;
     let mut bytes = Vec::with_capacity((meta.len() as usize).min(16 * 1024 * 1024));
-    use std::io::Read;
     f.take(MAX_INMEM_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| format!("Could not read file: {}", path.display()))?;
     if (bytes.len() as u64) > MAX_INMEM_BYTES {
-        return platform::decode_via_ffmpeg_fallback(path)
+        return decode_via_ffmpeg_fallback(path)
             .map_err(|_| "Audio file exceeds 128 MB in-memory limit and ffmpeg fallback failed.".to_string());
     }
     let fname = path
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("audio");
-    match decode_memory_file(&bytes, fname) {
+    match decode_owned_bytes(bytes, fname) {
         Ok(audio) => Ok(audio),
         Err(first_err) => {
-            if let Ok(audio) = platform::decode_via_ffmpeg_fallback(path) {
+            if let Ok(audio) = decode_via_ffmpeg_fallback(path) {
                 Ok(audio)
             } else {
-                Err(first_err)
+                Err(first_err.to_string())
             }
         }
     }
 }
 
-pub fn run_cli_mode(args: &CliArgs, prefs: &platform::DesktopPrefs) -> i32 {
+pub fn run_cli_mode(args: &CliArgs, prefs: &DesktopPrefs) -> i32 {
     let Some(ref path_str) = args.input_path else {
         eprintln!("Error: Please provide an audio file path.");
         return 1;
@@ -332,7 +431,7 @@ pub fn run_cli_mode(args: &CliArgs, prefs: &platform::DesktopPrefs) -> i32 {
         }
     };
     let proc_ms = t0.elapsed().as_secs_f64() * 1000.0;
-    let (date_str, _) = platform::capture_local_datetime();
+    let (date_str, _) = capture_local_datetime();
 
     let output = if args.json_mode {
         format_json(&res, lang, expl, identity, proc_ms, args.include_arrays)

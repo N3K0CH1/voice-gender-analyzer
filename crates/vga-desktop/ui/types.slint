@@ -1,4 +1,4 @@
-// Shared Data Transfer Structs between Rust Desktop Backend and Slint UI
+// Shared Data Transfer Structs between Rust Backend (Desktop & Android) and Shared Slint UI
 
 export struct PillarItem {
     index: int,
@@ -47,10 +47,11 @@ export struct SegmentRow {
     t-start: float,
     time-label: string,
     f0-label: string,
+    rms-label: string,
     hnr-label: string,
     res-label: string,
     pct-label: string,
-    verdict-kind: int, // 1=female, 2=male, 3=overlap
+    verdict-kind: int, // 0=unvoiced(muted), 1=female, 2=male, 3=overlap
     active: bool,
 }
 
@@ -131,6 +132,7 @@ export struct UiStrings {
     det-noseg: string,
     col-win: string,
     col-f0: string,
+    col-rms: string,
     col-hnr: string,
     col-fmt: string,
     col-locf: string,
@@ -198,6 +200,8 @@ export struct UiStrings {
     exp-txt-s: string,
     exp-json-t: string,
     exp-json-s: string,
+    save-lbl: string,
+    share-lbl: string,
     lang-title: string,
     takes-title: string,
     version-str: string,

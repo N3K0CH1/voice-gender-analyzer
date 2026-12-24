@@ -45,13 +45,13 @@ following mandatory attribution and origin-marking requirements:
    distinct from the official releases by N3K0CH1.
 
 ================================================================================
-THIRD-PARTY OPEN-SOURCE COMPONENTS (v2.0.0 RUST + SLINT STACK)
+THIRD-PARTY OPEN-SOURCE COMPONENTS (v2.1.0 UNIFIED RUST + SLINT STACK)
 ================================================================================
 
-Voice Gender & Acoustic Analyzer v2.0.0 incorporates the following open-source
+Voice Gender & Acoustic Analyzer v2.1.0 incorporates the following open-source
 Rust libraries under licenses compatible with GNU GPL v3.0:
 
-- Slint UI Toolkit (slint / slint-build)
+- Slint UI Toolkit (slint / slint-build / android-activity / Skia OpenGL)
   License: GNU GPL v3.0 (or Slint Royalty-Free Desktop License)
   Source:  https://github.com/slint-ui/slint
 
@@ -59,19 +59,23 @@ Rust libraries under licenses compatible with GNU GPL v3.0:
   License: Mozilla Public License 2.0 (MPL-2.0)
   Source:  https://github.com/pdeljanov/Symphonia
 
+- realfft / rustfft (real-valued & complex FFT DSP acceleration)
+  License: MIT OR Apache-2.0
+  Source:  https://github.com/HEnquist/realfft
+
 - tiny-skia (2D vector graphics rendering)
   License: BSD-3-Clause
   Source:  https://github.com/RazrFalcon/tiny-skia
 
-- cosmic-text (multilingual text shaping & font discovery)
+- parley, fontique & swash (multilingual text shaping, font discovery & rasterization)
   License: MIT OR Apache-2.0
-  Source:  https://github.com/pop-os/cosmic-text
+  Source:  https://github.com/linebender/parley
 
-- cpal (cross-platform audio I/O: ALSA, WASAPI, CoreAudio)
+- cpal (Windows WASAPI & macOS CoreAudio I/O; Linux uses runtime-dlopen PulseAudio/PipeWire & ALSA)
   License: Apache-2.0
   Source:  https://github.com/RustAudio/cpal
 
-- rfd (native OS file dialogs & XDG Desktop Portal)
+- rfd (native OS file dialogs on Windows & macOS; Linux uses non-blocking zenity/kdialog/yad/qarma)
   License: MIT
   Source:  https://github.com/PolyMeilex/rfd
 
@@ -87,6 +91,6 @@ Rust libraries under licenses compatible with GNU GPL v3.0:
   License: MIT OR Apache-2.0
   Source:  https://github.com/chronotope/chrono
 
-- jni (safe Rust JNI bindings for Android)
+- jni (safe Rust JNI bindings for Android NativeActivity platform shim)
   License: MIT OR Apache-2.0
   Source:  https://github.com/jni-rs/jni-rs

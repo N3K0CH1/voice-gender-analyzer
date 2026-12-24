@@ -2,23 +2,32 @@
 name = "vga-core"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 description = "100% offline 5-pillar psychoacoustic voice resonance, pitch, vowel clarity, and privacy-gated coaching engine"
 
+[features]
+default = ["png-export", "full-codecs"]
+png-export = ["dep:png"]
+full-codecs = [
+    "symphonia/aac",
+    "symphonia/isomp4",
+    "symphonia/mkv",
+    "symphonia/wav",
+    "symphonia/pcm",
+    "symphonia/alac",
+    "symphonia/aiff",
+    "symphonia/adpcm",
+]
+android-codecs = []
+
 [dependencies]
-png = "0.17"
+png = { version = "0.18", optional = true }
+realfft = "3"
 symphonia = { version = "0.5", default-features = false, features = [
     "mp3",
     "flac",
     "ogg",
     "vorbis",
-    "aac",
-    "isomp4",
-    "mkv",
-    "wav",
-    "pcm",
-    "alac",
-    "aiff",
-    "adpcm",
 ] }

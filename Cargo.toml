@@ -3,22 +3,34 @@ resolver = "2"
 members = [
     "crates/vga-core",
     "crates/vga-charts",
+    "crates/vga-app",
     "crates/vga-desktop",
-    "crates/vga-android-jni",
+    "crates/vga-android",
+    "crates/vga-qa",
 ]
 
 [workspace.package]
-version = "2.0.0"
+version = "2.1.0"
 edition = "2021"
+rust-version = "1.88"
 authors = ["N3K0CH1"]
 license = "GPL-3.0-only"
 
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.test.package.vga-core]
+opt-level = 2
+
 [profile.release]
-opt-level = 3
-lto = "thin"
+opt-level = "s"
+lto = "fat"
 codegen-units = 1
 strip = "symbols"
 panic = "unwind"
+
+[profile.release.package.vga-core]
+opt-level = 3
 
 [profile.release-android]
 inherits = "release"
@@ -27,3 +39,6 @@ lto = "fat"
 codegen-units = 1
 strip = "symbols"
 panic = "unwind"
+
+[profile.release-android.package.vga-core]
+opt-level = 3

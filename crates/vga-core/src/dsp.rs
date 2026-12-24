@@ -2,12 +2,18 @@
 //! formants/VTL, Iseli-Shue-Alwan H1*-H2* glottal softness, Welch 2-means /s/ CoG, STFT Wiener
 //! denoiser, Ashman's D bimodality, live streaming evaluation & incremental voiced counter).
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::f64::consts::PI;
+use std::sync::{Arc, OnceLock};
+
+use realfft::num_complex::Complex;
+use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 
 use crate::decoders::{
     butterworth_hp70_f64, resample_sinc_f32, soft_limit_095, AudioData,
 };
+use crate::error::VgaError;
 
 pub const VGA_PITCH_BAND_MALE_LO: f64 = 85.0;
 pub const VGA_PITCH_BAND_MALE_HI: f64 = 150.0;
@@ -104,18 +110,32 @@ pub fn percentile_sorted(s: &[f64], q: f64) -> f64 {
     s[lo] * (1.0 - frac) + s[hi] * frac
 }
 
+/// O(N) in-place median via `select_nth_unstable_by` (zero heap allocation).
+pub fn median_in_place(vals: &mut [f64]) -> f64 {
+    let n = vals.len();
+    if n == 0 {
+        return 0.0;
+    }
+    let mid = n / 2;
+    let (_, &mut hi, _) = vals.select_nth_unstable_by(mid, cmp_f64_asc);
+    if (n & 1) == 1 {
+        hi
+    } else {
+        let lo = vals[..mid]
+            .iter()
+            .copied()
+            .max_by(cmp_f64_asc)
+            .unwrap_or(hi);
+        0.5 * (lo + hi)
+    }
+}
+
 pub fn median_copy(vals: &[f64]) -> f64 {
     if vals.is_empty() {
         return 0.0;
     }
     let mut tmp = vals.to_vec();
-    sort_f64_asc(&mut tmp);
-    let n = tmp.len();
-    if (n & 1) == 1 {
-        tmp[n / 2]
-    } else {
-        0.5 * (tmp[n / 2 - 1] + tmp[n / 2])
-    }
+    median_in_place(&mut tmp)
 }
 
 #[derive(Clone, Debug)]
@@ -828,24 +848,33 @@ fn lpc_autocorr_batch(
     (out_coeffs, out_valid)
 }
 
-fn spectrum_band_powers(x: &[f64], sr: u32, start: usize, win_len: usize, freqs: &[f64], out: &mut [f64]) {
-    if start + win_len > x.len() || win_len < 2 {
+fn spectrum_band_powers_prewin(
+    x: &[f64],
+    sr: u32,
+    start: usize,
+    hann: &[f64],
+    seg_w: &mut [f64],
+    freqs: &[f64],
+    out: &mut [f64],
+) {
+    let win_len = hann.len();
+    if start + win_len > x.len() || win_len < 2 || seg_w.len() < win_len {
         out.fill(0.0);
         return;
     }
-    let mut seg_w = vec![0.0f64; win_len];
-    for (n, dst) in seg_w.iter_mut().enumerate() {
-        let h = 0.5 * (1.0 - (2.0 * PI * (n as f64) / ((win_len - 1) as f64)).cos());
-        *dst = x[start + n] * h;
+    for n in 0..win_len {
+        seg_w[n] = x[start + n] * hann[n];
     }
+    let sw = &seg_w[..win_len];
     for (i, &freq) in freqs.iter().enumerate() {
-        out[i] = goertzel_power_prewin(&seg_w, sr, freq);
+        out[i] = goertzel_power_prewin(sw, sr, freq);
     }
 }
 
-fn extract_pole_formants(coeffs: &[f64], order: usize, sr: u32, max_freq: f64) -> Vec<f64> {
+fn extract_pole_formants(coeffs: &[f64], order: usize, sr: u32, max_freq: f64) -> ([f64; 16], usize) {
+    let mut poles = [0.0f64; 16];
     if order == 0 || order > 16 || coeffs.len() <= order {
-        return Vec::new();
+        return (poles, 0);
     }
     let mut roots = [Cplx { re: 0.0, im: 0.0 }; 16];
     for (k, r) in roots.iter_mut().enumerate().take(order) {
@@ -892,21 +921,22 @@ fn extract_pole_formants(coeffs: &[f64], order: usize, sr: u32, max_freq: f64) -
         }
     }
 
-    let mut poles = Vec::with_capacity(order);
+    let mut n_poles = 0usize;
     for &z in roots.iter().take(order) {
         if z.im > 1e-6 {
             let mag = z.abs();
             if mag > 0.0 && mag < 1.0 {
                 let freq = z.im.atan2(z.re) * (sr as f64) / (2.0 * PI);
                 let bw = -((sr as f64) / PI) * mag.ln();
-                if freq > 180.0 && freq < max_freq && bw < 600.0 {
-                    poles.push(freq);
+                if freq > 180.0 && freq < max_freq && bw < 600.0 && n_poles < 16 {
+                    poles[n_poles] = freq;
+                    n_poles += 1;
                 }
             }
         }
     }
-    sort_f64_asc(&mut poles);
-    poles
+    sort_f64_asc(&mut poles[..n_poles]);
+    (poles, n_poles)
 }
 
 fn lpc_inv_gain_sq(coeffs: &[f64], order: usize, sr: u32, freq: f64) -> f64 {
@@ -1167,8 +1197,10 @@ fn upper_quartile_f1(f1_sorted: &[f64]) -> f64 {
 }
 
 pub fn estimate_bandwidth(x44: Option<&[f64]>, x16: &[f64], orig_sr: u32) -> i32 {
-    let use_44 = x44.is_some_and(|s| s.len() > 1764);
-    let sig = if use_44 { x44.unwrap() } else { x16 };
+    let (use_44, sig) = match x44 {
+        Some(s) if s.len() > 1764 => (true, s),
+        _ => (false, x16),
+    };
     let n_sig = sig.len();
     let sr_sig = if use_44 { 44100.0 } else { 16000.0 };
     let win_s = if use_44 { 1764usize } else { 640usize };
@@ -1289,6 +1321,11 @@ pub fn estimate_bandwidth(x44: Option<&[f64]>, x16: &[f64], orig_sr: u32) -> i32
     for (i, f) in freqs.iter_mut().enumerate() {
         *f = 500.0 * ((i + 1) as f64);
     }
+    let mut hann44 = vec![0.0f64; win44];
+    for (n, h) in hann44.iter_mut().enumerate() {
+        *h = 0.5 * (1.0 - (2.0 * PI * (n as f64) / ((win44 - 1) as f64)).cos());
+    }
+    let mut seg_w = vec![0.0f64; win44];
     let mut band_max = [0.0f64; 40];
     let mut noise_floor = [0.0f64; 40];
     let mut pw = [0.0f64; 40];
@@ -1296,7 +1333,7 @@ pub fn estimate_bandwidth(x44: Option<&[f64]>, x16: &[f64], orig_sr: u32) -> i32
     for &ct in &chosen_t {
         let s44 = (ct * 44100.0) as usize;
         if s44 + win44 <= x44_s.len() {
-            spectrum_band_powers(x44_s, 44100, s44, win44, &freqs, &mut pw);
+            spectrum_band_powers_prewin(x44_s, 44100, s44, &hann44, &mut seg_w, &freqs, &mut pw);
             for i in 0..40 {
                 if pw[i] > band_max[i] {
                     band_max[i] = pw[i];
@@ -1308,7 +1345,7 @@ pub fn estimate_bandwidth(x44: Option<&[f64]>, x16: &[f64], orig_sr: u32) -> i32
     for &qt in &quiet_t {
         let s44 = (qt * 44100.0) as usize;
         if s44 + win44 <= x44_s.len() {
-            spectrum_band_powers(x44_s, 44100, s44, win44, &freqs, &mut pw);
+            spectrum_band_powers_prewin(x44_s, 44100, s44, &hann44, &mut seg_w, &freqs, &mut pw);
             has_quiet_spec = true;
             for i in 0..40 {
                 if pw[i] > noise_floor[i] {
@@ -1538,77 +1575,31 @@ fn frame_diff_ratio_f64(x: &[f64], start: usize, win_len: usize) -> f64 {
     }
 }
 
-fn fft_radix2(re: &mut [f64], im: &mut [f64], inv: bool) {
-    let n = re.len();
-    if n < 2 || im.len() != n {
-        return;
-    }
-    let mut j = 0usize;
-    for i in 1..n {
-        let mut bit = n >> 1;
-        while (j & bit) != 0 {
-            j ^= bit;
-            bit >>= 1;
-        }
-        j ^= bit;
-        if i < j {
-            re.swap(i, j);
-            im.swap(i, j);
-        }
-    }
-    let mut len = 2usize;
-    while len <= n {
-        let ang = (if inv { 2.0 } else { -2.0 }) * PI / (len as f64);
-        let wlen_re = ang.cos();
-        let wlen_im = ang.sin();
-        let half = len >> 1;
-        let mut i = 0usize;
-        while i < n {
-            let mut w_re = 1.0f64;
-            let mut w_im = 0.0f64;
-            for k in 0..half {
-                let u_idx = i + k;
-                let v_idx = u_idx + half;
-                let vr = re[v_idx] * w_re - im[v_idx] * w_im;
-                let vi = re[v_idx] * w_im + im[v_idx] * w_re;
-                let ur = re[u_idx];
-                let ui = im[u_idx];
-                re[u_idx] = ur + vr;
-                im[u_idx] = ui + vi;
-                re[v_idx] = ur - vr;
-                im[v_idx] = ui - vi;
-                let nw_re = w_re * wlen_re - w_im * wlen_im;
-                w_im = w_re * wlen_im + w_im * wlen_re;
-                w_re = nw_re;
-            }
-            i += len;
-        }
-        len <<= 1;
-    }
-    if inv {
-        let inv_n = 1.0 / (n as f64);
-        for i in 0..n {
-            re[i] *= inv_n;
-            im[i] *= inv_n;
-        }
-    }
+type RealFftPair = (Arc<dyn RealToComplex<f64>>, Arc<dyn ComplexToReal<f64>>);
+
+fn cached_real_fft_plans(nfft: usize) -> &'static RealFftPair {
+    static PLANS_512: OnceLock<RealFftPair> = OnceLock::new();
+    static PLANS_1024: OnceLock<RealFftPair> = OnceLock::new();
+    let cell = if nfft > 512 { &PLANS_1024 } else { &PLANS_512 };
+    let target = if nfft > 512 { 1024 } else { 512 };
+    cell.get_or_init(|| {
+        let mut planner = RealFftPlanner::<f64>::new();
+        (
+            planner.plan_fft_forward(target),
+            planner.plan_fft_inverse(target),
+        )
+    })
 }
 
-/// Conservative STFT Wiener spectral denoiser; bypasses clean or continuous speech.
-pub fn spectral_denoise_f64(buf: &mut [f64], sr: u32) -> bool {
-    for s in buf.iter_mut() {
-        if !s.is_finite() {
-            *s = 0.0;
-        }
-    }
+/// Fast read-only pre-check determining whether `spectral_denoise_f64` would engage on `buf`.
+/// Allows `analyze_audio` to borrow clean audio via `Cow::Borrowed` with zero cloning!
+fn should_spectral_denoise_f64(buf: &[f64], sr: u32) -> bool {
     let n = buf.len();
     let nfft: usize = if sr > 24000 { 1024 } else { 512 };
     let hop = nfft / 4;
-    let nbins = nfft / 2 + 1;
     if n < nfft + hop || sr < 2000 {
         return false;
     }
-
     let step_f = ((sr / 50) as usize).max(64);
     let nf_rms = n / step_f;
     if nf_rms < 10 {
@@ -1619,7 +1610,8 @@ pub fn spectral_denoise_f64(buf: &mut [f64], sr: u32) -> bool {
         let off = f * step_f;
         let mut ss = 0.0f64;
         for &v in &buf[off..off + step_f] {
-            ss += v * v;
+            let fv = if v.is_finite() { v } else { 0.0 };
+            ss += fv * fv;
         }
         let r = (ss / (step_f as f64)).sqrt();
         frm_rms.push(if r.is_finite() { r } else { 0.0 });
@@ -1634,10 +1626,23 @@ pub fn spectral_denoise_f64(buf: &mut [f64], sr: u32) -> bool {
     }
     let snr_est = 20.0 * (p90.max(1e-7) / p08.max(1e-7)).log10();
     let snr_p03 = 20.0 * (p90.max(1e-7) / p03.max(1e-7)).log10();
-    if p03 < 1.5e-4 || (p90 / p08.max(1e-7)) < 1.45 || snr_est >= 27.0 || snr_p03 >= 26.5 {
+    !(p03 < 1.5e-4 || (p90 / p08.max(1e-7)) < 1.45 || snr_est >= 27.0 || snr_p03 >= 26.5)
+}
+
+/// Conservative STFT Wiener spectral denoiser; bypasses clean or continuous speech.
+pub fn spectral_denoise_f64(buf: &mut [f64], sr: u32) -> bool {
+    for s in buf.iter_mut() {
+        if !s.is_finite() {
+            *s = 0.0;
+        }
+    }
+    if !should_spectral_denoise_f64(buf, sr) {
         return false;
     }
-
+    let n = buf.len();
+    let nfft: usize = if sr > 24000 { 1024 } else { 512 };
+    let hop = nfft / 4;
+    let nbins = nfft / 2 + 1;
     let n_stft = (n - nfft) / hop + 1;
     if n_stft < 8 {
         return false;
@@ -1667,8 +1672,13 @@ pub fn spectral_denoise_f64(buf: &mut [f64], sr: u32) -> bool {
     }
     let eth_noise = frm_e_sort[p10_idx];
 
-    let mut re = vec![0.0f64; nfft];
-    let mut im = vec![0.0f64; nfft];
+    let (r2c, c2r) = cached_real_fft_plans(nfft);
+    let mut time_in = vec![0.0f64; nfft];
+    let mut time_out = vec![0.0f64; nfft];
+    let mut spec = vec![Complex::new(0.0f64, 0.0f64); nbins];
+    let mut r2c_scratch = r2c.make_scratch_vec();
+    let mut c2r_scratch = c2r.make_scratch_vec();
+
     let mut noise_p = vec![0.0f64; nbins];
     let mut noise_cnt = 0usize;
     for (t, &fe) in frm_e.iter().enumerate() {
@@ -1677,12 +1687,11 @@ pub fn spectral_denoise_f64(buf: &mut [f64], sr: u32) -> bool {
         }
         let off = t * hop;
         for j in 0..nfft {
-            re[j] = buf[off + j] * win[j];
-            im[j] = 0.0;
+            time_in[j] = buf[off + j] * win[j];
         }
-        fft_radix2(&mut re, &mut im, false);
+        let _ = r2c.process_with_scratch(&mut time_in, &mut spec, &mut r2c_scratch);
         for k in 0..nbins {
-            noise_p[k] += re[k] * re[k] + im[k] * im[k];
+            noise_p[k] += spec[k].re * spec[k].re + spec[k].im * spec[k].im;
         }
         noise_cnt += 1;
     }
@@ -1701,18 +1710,18 @@ pub fn spectral_denoise_f64(buf: &mut [f64], sr: u32) -> bool {
     let mut gain_sm = vec![0.0f64; nbins];
     let mut out_acc = vec![0.0f64; n];
     let mut w_sum = vec![0.0f64; n];
+    let inv_nfft = 1.0 / (nfft as f64);
 
     const ALPHA_DD: f64 = 0.90;
     const G_MIN: f64 = 0.25;
     for t in 0..n_stft {
         let off = t * hop;
         for j in 0..nfft {
-            re[j] = buf[off + j] * win[j];
-            im[j] = 0.0;
+            time_in[j] = buf[off + j] * win[j];
         }
-        fft_radix2(&mut re, &mut im, false);
+        let _ = r2c.process_with_scratch(&mut time_in, &mut spec, &mut r2c_scratch);
         for k in 0..nbins {
-            let p_obs = re[k] * re[k] + im[k] * im[k];
+            let p_obs = spec[k].re * spec[k].re + spec[k].im * spec[k].im;
             let np = noise_p[k];
             let g = if p_obs.is_finite() && np.is_finite() && np > 0.0 {
                 let gamma = p_obs / np;
@@ -1740,20 +1749,16 @@ pub fn spectral_denoise_f64(buf: &mut [f64], sr: u32) -> bool {
         }
         gain_sm[nbins - 1] = 0.2 * gain[nbins - 2] + 0.8 * gain[nbins - 1];
 
-        re[0] *= gain_sm[0];
-        im[0] = 0.0;
+        spec[0] = Complex::new(spec[0].re * gain_sm[0], 0.0);
         for k in 1..(nbins - 1) {
-            re[k] *= gain_sm[k];
-            im[k] *= gain_sm[k];
-            re[nfft - k] = re[k];
-            im[nfft - k] = -im[k];
+            spec[k].re *= gain_sm[k];
+            spec[k].im *= gain_sm[k];
         }
-        re[nbins - 1] *= gain_sm[nbins - 1];
-        im[nbins - 1] = 0.0;
-        fft_radix2(&mut re, &mut im, true);
+        spec[nbins - 1] = Complex::new(spec[nbins - 1].re * gain_sm[nbins - 1], 0.0);
+        let _ = c2r.process_with_scratch(&mut spec, &mut time_out, &mut c2r_scratch);
 
         for j in 0..nfft {
-            out_acc[off + j] += re[j] * win[j];
+            out_acc[off + j] += (time_out[j] * inv_nfft) * win[j];
             w_sum[off + j] += win[j] * win[j];
         }
     }
@@ -1798,9 +1803,9 @@ pub fn analyze_audio(
     filename: &str,
     filepath: &str,
     noise_gate_mult: f64,
-) -> Result<VgaResult, String> {
+) -> Result<VgaResult, VgaError> {
     if a.x44.is_empty() || a.x16.len() < 600 || a.x12.is_empty() || a.x10.is_empty() {
-        return Err("Invalid or empty audio buffers.".to_string());
+        return Err(VgaError::AnalysisFailed("Invalid or empty audio buffers."));
     }
 
     let mut out = VgaResult {
@@ -1837,22 +1842,29 @@ pub fn analyze_audio(
     let tau_min = 36usize;
     let tau_max = 260usize;
     if a.x16.len() <= w16 + tau_max {
-        return Err("Audio too short for frame analysis.".to_string());
+        return Err(VgaError::AnalysisFailed("Audio too short for frame analysis."));
     }
     let n_frames = (a.x16.len() - w16 - tau_max) / hop16;
     if n_frames == 0 {
-        return Err("Audio too short for frame analysis.".to_string());
+        return Err(VgaError::AnalysisFailed("Audio too short for frame analysis."));
     }
 
-    let mut x16_w = a.x16.clone();
-    let mut x12_w = a.x12.clone();
-    let mut x10_w = a.x10.clone();
-
-    if !a.pre_denoised && spectral_denoise_f64(&mut x16_w, 16000) {
-        spectral_denoise_f64(&mut x12_w, 12000);
-        spectral_denoise_f64(&mut x10_w, 10000);
-        out.noise_reduced = true;
-    }
+    let (x16_w, x12_w, x10_w) =
+        if !a.pre_denoised && should_spectral_denoise_f64(&a.x16, 16000) {
+            let mut b16 = a.x16.clone();
+            if spectral_denoise_f64(&mut b16, 16000) {
+                let mut b12 = a.x12.clone();
+                let mut b10 = a.x10.clone();
+                spectral_denoise_f64(&mut b12, 12000);
+                spectral_denoise_f64(&mut b10, 10000);
+                out.noise_reduced = true;
+                (Cow::Owned(b16), Cow::Owned(b12), Cow::Owned(b10))
+            } else {
+                (Cow::Borrowed(a.x16.as_slice()), Cow::Borrowed(a.x12.as_slice()), Cow::Borrowed(a.x10.as_slice()))
+            }
+        } else {
+            (Cow::Borrowed(a.x16.as_slice()), Cow::Borrowed(a.x12.as_slice()), Cow::Borrowed(a.x10.as_slice()))
+        };
 
     let yin = yin_pitch_track(&x16_w, sr16, hop16, w16, tau_min, tau_max, n_frames);
     let f0_raw = yin.f0;
@@ -1961,9 +1973,9 @@ pub fn analyze_audio(
     let voiced_idx: Vec<usize> = (0..n_frames).filter(|&k| is_voiced[k]).collect();
     let n_voiced = voiced_idx.len();
     if n_voiced < 5 {
-        return Err(format!(
-            "Insufficient voiced human speech detected (only {n_voiced} voiced frames)."
-        ));
+        return Err(VgaError::InsufficientVoicedSpeech {
+            voiced_frames: n_voiced,
+        });
     }
 
     // Subharmonic & Octave-Doubling Guard
@@ -2375,22 +2387,29 @@ pub fn analyze_audio(
         out.vowel_points.reserve(n_clean);
         for (p, &cp) in clean_pos.iter().enumerate() {
             let fidx = v_idx40[cp];
-            let p10 = if v10[p] {
+            let (p10_arr, p10_n) = if v10[p] {
                 extract_pole_formants(&c10[p * 13..(p + 1) * 13], 12, 10000, max_p10)
             } else {
-                Vec::new()
+                ([0.0; 16], 0)
             };
-            let p12 = if v12[p] {
+            let (p12_arr, p12_n) = if v12[p] {
                 extract_pole_formants(&c12[p * 15..(p + 1) * 15], 14, 12000, max_p12)
             } else {
-                Vec::new()
+                ([0.0; 16], 0)
             };
             let cref = if v10[p] {
                 Some(&c10[p * 13..(p + 1) * 13])
             } else {
                 None
             };
-            let (f1, f2, f3, f4) = assign_band_formants_ex(cref, 12, 10000, &p10, &p12, f0_corr[fidx]);
+            let (f1, f2, f3, f4) = assign_band_formants_ex(
+                cref,
+                12,
+                10000,
+                &p10_arr[..p10_n],
+                &p12_arr[..p12_n],
+                f0_corr[fidx],
+            );
             ff_f1[fidx] = f1;
             ff_f2[fidx] = f2;
             ff_f3[fidx] = f3;
@@ -2421,25 +2440,25 @@ pub fn analyze_audio(
         }
     }
 
-    let f3_med_raw = if !f3_v.is_empty() { median_copy(&f3_v) } else { -1.0 };
+    let f3_med_raw = if !f3_v.is_empty() { median_in_place(&mut f3_v) } else { -1.0 };
     let f4_med_raw = if out.effective_bandwidth_hz >= 5000 && !f4_v.is_empty() {
-        median_copy(&f4_v)
+        median_in_place(&mut f4_v)
     } else {
         -1.0
     };
     let mut df_med_raw = if out.effective_bandwidth_hz >= 5000 && !vtl_v.is_empty() {
-        median_copy(&df_v)
+        median_in_place(&mut df_v)
     } else {
         -1.0
     };
     let mut vtl_med_raw = if out.effective_bandwidth_hz >= 5000 && !vtl_v.is_empty() {
-        median_copy(&vtl_v)
+        median_in_place(&mut vtl_v)
     } else {
         -1.0
     };
     if !f1_v.is_empty() {
-        out.f1_median = (median_copy(&f1_v) * 10.0).round() / 10.0;
-        out.f2_median = (median_copy(&f2_v) * 10.0).round() / 10.0;
+        out.f1_median = (median_in_place(&mut f1_v) * 10.0).round() / 10.0;
+        out.f2_median = (median_in_place(&mut f2_v) * 10.0).round() / 10.0;
     }
     if f3_med_raw > 0.0 {
         out.f3_median = (f3_med_raw * 10.0).round() / 10.0;
@@ -2539,20 +2558,20 @@ pub fn analyze_audio(
             }
         }
         if !h1h2.is_empty() {
-            h1h2_med_raw = median_copy(&h1h2);
+            h1h2_med_raw = median_in_place(&mut h1h2);
             out.has_h1_h2 = true;
             out.h1_h2_median_db = (h1h2_med_raw * 100.0).round() / 100.0;
             out.h1_h2_mean_db = ((h12_sum / (h1h2.len() as f64)) * 100.0).round() / 100.0;
         }
         if !h1a3.is_empty() {
             out.has_h1_a3 = true;
-            out.h1_a3_median_db = (median_copy(&h1a3) * 100.0).round() / 100.0;
+            out.h1_a3_median_db = (median_in_place(&mut h1a3) * 100.0).round() / 100.0;
         }
     }
 
-    let hnr_modal: Vec<f64> = modal_idx.iter().map(|&idx| hnr_raw[idx]).collect();
+    let mut hnr_modal: Vec<f64> = modal_idx.iter().map(|&idx| hnr_raw[idx]).collect();
     if !hnr_modal.is_empty() {
-        out.hnr_median_db = (median_copy(&hnr_modal) * 10.0).round() / 10.0;
+        out.hnr_median_db = (median_in_place(&mut hnr_modal) * 10.0).round() / 10.0;
     }
 
     // Sibilants: Welch 2x512-sample Hann FFT on 44.1 kHz x44 + adaptive 2-means /s/ vs /sh/
@@ -2567,8 +2586,10 @@ pub fn analyze_audio(
         for (j, h) in hann512.iter_mut().enumerate() {
             *h = 0.5 * (1.0 - (2.0 * PI * (j as f64) / ((NFFT_S - 1) as f64)).cos());
         }
-        let mut re512 = [0.0f64; NFFT_S];
-        let mut im512 = [0.0f64; NFFT_S];
+        let (r2c512, _) = cached_real_fft_plans(NFFT_S);
+        let mut time512 = [0.0f64; NFFT_S];
+        let mut spec512 = [Complex::new(0.0f64, 0.0f64); 257];
+        let mut scratch512 = r2c512.make_scratch_vec();
         let mut pw257 = [0.0f64; 257];
 
         let mut near_speech = vec![false; n_frames];
@@ -2609,12 +2630,11 @@ pub fn analyze_audio(
                 for w in 0..2 {
                     let off = s44 + w * 256;
                     for j in 0..NFFT_S {
-                        re512[j] = a.x44[off + j] * hann512[j];
-                        im512[j] = 0.0;
+                        time512[j] = a.x44[off + j] * hann512[j];
                     }
-                    fft_radix2(&mut re512, &mut im512, false);
+                    let _ = r2c512.process_with_scratch(&mut time512, &mut spec512, &mut scratch512);
                     for k in 0..=256 {
-                        pw257[k] += 0.5 * (re512[k] * re512[k] + im512[k] * im512[k]);
+                        pw257[k] += 0.5 * (spec512[k].re * spec512[k].re + spec512[k].im * spec512[k].im);
                     }
                 }
                 let mut best_win24 = 0.0f64;
@@ -2695,12 +2715,11 @@ pub fn analyze_audio(
             for w in 0..2 {
                 let off = s44 + w * 256;
                 for j in 0..NFFT_S {
-                    re512[j] = a.x44[off + j] * hann512[j];
-                    im512[j] = 0.0;
+                    time512[j] = a.x44[off + j] * hann512[j];
                 }
-                fft_radix2(&mut re512, &mut im512, false);
+                let _ = r2c512.process_with_scratch(&mut time512, &mut spec512, &mut scratch512);
                 for k in 0..=256 {
-                    pw257[k] += 0.5 * (re512[k] * re512[k] + im512[k] * im512[k]);
+                    pw257[k] += 0.5 * (spec512[k].re * spec512[k].re + spec512[k].im * spec512[k].im);
                 }
             }
 
@@ -3350,9 +3369,10 @@ pub fn eval_live_buffer(pcm: &[f32], sr_in: u32, noise_gate_mult: f64) -> LiveSn
                 continue;
             }
             let c_slice = &coeffs[p * lpc_stride..(p + 1) * lpc_stride];
-            let poles = extract_pole_formants(c_slice, lpc_ord, 16000, max_pole);
+            let (poles_arr, poles_n) = extract_pole_formants(c_slice, lpc_ord, 16000, max_pole);
+            let poles = &poles_arr[..poles_n];
             let (fa, fb, fc, fd) =
-                assign_band_formants_ex(Some(c_slice), lpc_ord, 16000, &poles, &poles, clean_f0s[p]);
+                assign_band_formants_ex(Some(c_slice), lpc_ord, 16000, poles, poles, clean_f0s[p]);
             p_f1[p] = fa;
             p_f2[p] = fb;
             if fa > 0.0 {
