@@ -4,6 +4,33 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux**, **
 
 ---
 
+## [v2.1.1](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v2.1.1) — 2026-12-24
+
+### Critical Android Boot & JNI Fixes (Galaxy S25 Ultra / Android 15+ Verified)
+- **Fixed Immediate Startup Crash (`UnsatisfiedLinkError: cannot locate symbol "_ZNSt6__ndk113__hash_memoryEPKvm"`)**:
+  - Prebuilt `skia-bindings 0.157.0` (`libskia.a`, compiled with Android NDK r30 / Clang `r574158c`) references `std::__ndk1::__hash_memory`, which was missing from older NDK r29/r27 `libc++_static.a`. Upgraded Android builds, `scripts/setup_android_toolchain.sh`, `scripts/build_android_apk.sh`, and GitHub Actions CI/Release workflows to **Android NDK r30 (`30.0.16248370`)**.
+  - Added `-Wl,--no-undefined` to Android linker flags plus an unresolved C++/NDK dynamic-symbol guard in `crates/vga-qa/` so ABI mismatches fail immediately at link/QA time and can never ship in an APK again.
+- **Fixed Missing ART ClassLoader Registration for Java→Rust JNI Callbacks (`MainActivity.java`)**:
+  - Added `static { System.loadLibrary("vga_native"); }` to `MainActivity` so ART binds all 8 Java `native*` callbacks (`nativeOnUriSelected`, `nativeOnAudioBytes`, `nativeOnAudioPcm`, `nativeOnAudioError`, `nativeOnLivePcmChunk`, `nativeOnLiveError`, `nativeOnExportResult`, `nativeOnLifecyclePause`) on `MainActivity`'s `ClassLoader` (`NativeActivity.onCreate()` only opens the library via internal `dlopen` without ClassLoader binding).
+  - Added an Android `logcat` panic hook and startup error diagnostics (`__android_log_write`, tag `VGA`) in `crates/vga-android/src/lib.rs`, and updated Android 11–15+ display-cutout handling to `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS` on API 30+ (while keeping API 28–29 on `DEFAULT` so landscape camera cutouts never overlap content).
+- **Android Single-Instance Lifecycle, Background Battery & JNI Hardening**:
+  - Switched `MainActivity` from `launchMode="singleTop"` to `launchMode="singleTask"` (`android/AndroidManifest.xml`), preventing external `ACTION_VIEW` / `ACTION_SEND` intents from spawning a competing second `MainActivity` + `android_main` thread in the same process.
+  - Wired `slint::android::init_with_event_listener` to pause the `20 ms` / `100 ms` Slint timers and skip Welcome-wave rasterization when backgrounded or when the surface is destroyed (`MainEvent::Pause | Stop | TerminateWindow`), eliminating background CPU/battery drain and resuming immediately on `Resume | InitWindow`.
+  - Wrapped the borrowed `ANativeActivity` global reference in `std::mem::ManuallyDrop` inside `AndroidHost::new` (`crates/vga-android/src/bridge.rs`) to eliminate error-path `DeleteLocalRef` UB.
+
+### Cross-Platform UI, Audio & Accuracy Fixes (Single-Pass Codebase Audit)
+- **Eliminated Android Roboto Missing-Glyph Boxes (`▾`, `↻`) & Stretched Pill Buttons (`ui/*.slint`)**:
+  - Replaced all Unicode `▾` (`U+25BE`) and `↻` (`U+21BB`) UI characters with crisp 24×24 vector SVG paths (`chevron-down` and `cycle`) inside `StudioIcon` / `StudioButton`.
+  - Added `vertical-stretch: 0` to `StudioButton` and explicit height caps on the Onboarding language pill, Export popover `WAV Boost` pill, Help modal Close button, and Overview Coaching CTA button so pills never stretch vertically across mobile, CJK, or scaled desktop viewports.
+- **Linux Audio EOF Drain Fix (`crates/vga-app/src/audio_linux.rs`)**:
+  - Kept `AudioEngine::is_playing()` true through `PLAY_STATE_EOF` until `pa_simple_drain()` / `snd_pcm_drain()` completes and transitions to `PLAY_STATE_STOPPED`, preventing the UI poll timer from flushing/dropping the trailing ~40–52 ms of audio on natural playback completion.
+- **Positional Formant Column Alignment (`crates/vga-app/src/session.rs`)**:
+  - Preserved all 4 `F1/F2/F3/F4` positional slots (using `"--"` for unmeasured bands) in the Details 0.5 s segment table so missing interior/leading formants never shift higher formants into lower columns.
+- **Dynamic Version Derivation in `vga-qa`**:
+  - Derived expected Windows PE32+ `VS_FIXEDFILEINFO` and Android `versionCode`/`versionName` directly from `CARGO_PKG_VERSION` in `crates/vga-qa/src/main.rs`.
+
+---
+
 ## [v2.1.0](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v2.1.0) — 2026-12-24
 
 ### Unified Rust + Slint Architecture Across All 3 Platforms (Including Full Android Slint Port)

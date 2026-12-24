@@ -1562,10 +1562,10 @@ impl DesktopState {
         }
 
         let goal_pill = match self.prefs.identity.as_str() {
-            "female" => format!("● {}: {} ↻", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_FEMALE)),
-            "male" => format!("● {}: {} ↻", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_MALE)),
-            "nonbinary" => format!("● {}: {} ↻", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_NB)),
-            _ => format!("● {}: -- ↻", desk_str(li, DS_GOAL_LBL)),
+            "female" => format!("● {}: {}", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_FEMALE)),
+            "male" => format!("● {}: {}", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_MALE)),
+            "nonbinary" => format!("● {}: {}", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_NB)),
+            _ => format!("● {}: --", desk_str(li, DS_GOAL_LBL)),
         };
         ui.set_live_goal_pill(SharedString::from(goal_pill));
 

@@ -72,6 +72,7 @@ struct Elf64Info {
     has_rpath_or_runpath: bool,
     load_aligns: Vec<u64>,
     defined_dynsyms: HashSet<String>,
+    undef_strong_dynsyms: Vec<String>,
     max_glibc: Option<(u32, u32)>,
 }
 
@@ -139,6 +140,7 @@ fn parse_elf64(bytes: &[u8]) -> Result<Elf64Info, String> {
     let mut needed = Vec::new();
     let mut has_rpath_or_runpath = false;
     let mut defined_dynsyms = HashSet::new();
+    let mut undef_strong_dynsyms = Vec::new();
     let mut max_glibc: Option<(u32, u32)> = None;
 
     for s in &shdrs {
@@ -173,11 +175,18 @@ fn parse_elf64(bytes: &[u8]) -> Result<Elf64Info, String> {
                 let mut pos = 0usize;
                 while pos.checked_add(24).is_some_and(|e| e <= data.len()) {
                     let st_name = u32_le(data, pos).unwrap_or(0) as usize;
+                    let st_info = *data.get(pos + 4).unwrap_or(&0);
+                    let st_bind = st_info >> 4;
                     let st_shndx = u16_le(data, pos + 6).unwrap_or(0);
-                    if st_shndx != 0 && st_name != 0 {
+                    if st_name != 0 {
                         let name = cstr_at(strtab, st_name);
                         if !name.is_empty() {
-                            defined_dynsyms.insert(name);
+                            if st_shndx != 0 {
+                                defined_dynsyms.insert(name);
+                            } else if st_bind != 2 {
+                                // SHN_UNDEF and not STB_WEAK
+                                undef_strong_dynsyms.push(name);
+                            }
                         }
                     }
                     let Some(next) = pos.checked_add(esz) else {
@@ -243,8 +252,21 @@ fn parse_elf64(bytes: &[u8]) -> Result<Elf64Info, String> {
         has_rpath_or_runpath,
         load_aligns,
         defined_dynsyms,
+        undef_strong_dynsyms,
         max_glibc,
     })
+}
+
+fn pkg_version_parts() -> (u16, u16, u16) {
+    let raw = env!("CARGO_PKG_VERSION");
+    let mut it = raw
+        .split(['.', '-', '+'])
+        .filter_map(|p| p.parse::<u16>().ok());
+    (
+        it.next().unwrap_or(2),
+        it.next().unwrap_or(1),
+        it.next().unwrap_or(0),
+    )
 }
 
 // =========================================================================
@@ -749,17 +771,21 @@ fn verify_windows(root: &Path) -> Result<String, String> {
         return Err("Expected dwmapi.dll import for Windows DWM dark titlebar sync".into());
     }
 
-    // Verify VS_FIXEDFILEINFO == 2.1.0.0, UTF-16LE "2.1.0.0", PerMonitorV2 & 4-size PNG-in-ICO
+    // Verify VS_FIXEDFILEINFO & UTF-16LE version match CARGO_PKG_VERSION, PerMonitorV2 & 4-size PNG-in-ICO
+    let (vmaj, vmin, vpat) = pkg_version_parts();
+    let exp_ms = ((vmaj as u32) << 16) | (vmin as u32);
+    let exp_ls = (vpat as u32) << 16;
+    let ver_quad = format!("{vmaj}.{vmin}.{vpat}.0");
     let vs_sig = 0xFEEF_04BDu32.to_le_bytes();
     let vs_idx = find_subslice(&data, &vs_sig).ok_or("Missing VS_FIXEDFILEINFO")?;
     let fver_ms = u32_le(&data, vs_idx + 8).ok_or("bad file_ver_ms")?;
     let fver_ls = u32_le(&data, vs_idx + 12).ok_or("bad file_ver_ls")?;
-    if fver_ms != 0x0002_0001 || fver_ls != 0x0000_0000 {
-        return Err(format!("Unexpected PE version: 0x{fver_ms:08x} 0x{fver_ls:08x} (expected 2.1.0.0)"));
+    if fver_ms != exp_ms || fver_ls != exp_ls {
+        return Err(format!("Unexpected PE version: 0x{fver_ms:08x} 0x{fver_ls:08x} (expected {ver_quad})"));
     }
-    let utf16_ver: Vec<u8> = "2.1.0.0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let utf16_ver: Vec<u8> = ver_quad.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     if find_subslice(&data, &utf16_ver).is_none() {
-        return Err("Missing UTF-16LE 2.1.0.0 string in PE resources".into());
+        return Err(format!("Missing UTF-16LE {ver_quad} string in PE resources"));
     }
     let utf16_copy: Vec<u8> = "Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         .encode_utf16()
@@ -777,7 +803,7 @@ fn verify_windows(root: &Path) -> Result<String, String> {
     }
 
     Ok(format!(
-        "Windows PE32+ PASS ({:.2}s): 2.1.0.0, PerMonitorV2, {png_count} PNG icon frames, dwmapi.dll, 0 MinGW DLLs ({} OS DLLs)",
+        "Windows PE32+ PASS ({:.2}s): {ver_quad}, PerMonitorV2, {png_count} PNG icon frames, dwmapi.dll, 0 MinGW DLLs ({} OS DLLs)",
         t0.elapsed().as_secs_f64(),
         dlls.len()
     ))
@@ -814,8 +840,14 @@ fn verify_one_apk(apk: &Path, expected_abis: &[&str], bt_dir: &Path, jdk_bin: &P
             .output()
             .map_err(|e| e.to_string())?;
         let bs = String::from_utf8_lossy(&badg.stdout);
-        if !bs.contains("versionCode='210'") || !bs.contains("versionName='2.1.0'") {
-            return Err(format!("Unexpected APK versionCode/versionName in {}", apk.display()));
+        let (vmaj, vmin, vpat) = pkg_version_parts();
+        let exp_code = format!("versionCode='{}'", (vmaj as u32) * 100 + (vmin as u32) * 10 + (vpat as u32));
+        let exp_name = format!("versionName='{vmaj}.{vmin}.{vpat}'");
+        if !bs.contains(&exp_code) || !bs.contains(&exp_name) {
+            return Err(format!(
+                "Unexpected APK versionCode/versionName in {} (expected {exp_code} {exp_name})",
+                apk.display()
+            ));
         }
         sig_verified = true;
     }
@@ -920,6 +952,19 @@ fn verify_one_apk(apk: &Path, expected_abis: &[&str], bt_dir: &Path, jdk_bin: &P
                 for sym in required_syms {
                     if !elf.defined_dynsyms.contains(sym) {
                         return Err(format!("{name} missing required export: {sym}"));
+                    }
+                }
+                let has_libcxx_shared = elf.needed.iter().any(|d| d == "libc++_shared.so");
+                if !has_libcxx_shared {
+                    for sym in &elf.undef_strong_dynsyms {
+                        if sym.starts_with("_Z")
+                            || sym.contains("__ndk")
+                            || (sym.starts_with("__cxa_") && sym != "__cxa_atexit" && sym != "__cxa_finalize")
+                        {
+                            return Err(format!(
+                                "{name} has unresolved C++/NDK symbol '{sym}' without libc++_shared.so (NDK/Skia ABI mismatch!)"
+                            ));
+                        }
                     }
                 }
                 let abi = name

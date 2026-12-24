@@ -43,6 +43,12 @@ public class MainActivity extends NativeActivity {
     private volatile boolean activityPaused = false;
     private volatile boolean activityDestroyed = false;
 
+    // Ensure ART binds Java `native` methods on MainActivity's ClassLoader to libvga_native.so
+    // (NativeActivity.onCreate() loads it via internal dlopen without registering it on the ClassLoader).
+    static {
+        System.loadLibrary("vga_native");
+    }
+
     // Native Rust callbacks implemented in crates/vga-android/src/bridge.rs
     static native void nativeOnUriSelected(String uriStr);
     static native void nativeOnAudioBytes(String filename, String uriStr, byte[] bytes);
@@ -58,10 +64,10 @@ public class MainActivity extends NativeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        if (Build.VERSION.SDK_INT >= 28) {
+        if (Build.VERSION.SDK_INT >= 30) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
             lp.layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
             getWindow().setAttributes(lp);
         }
         // Capture incoming VIEW/SEND intent BEFORE super.onCreate spawns android_main,

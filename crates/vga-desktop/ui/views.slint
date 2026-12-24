@@ -169,7 +169,8 @@ export component HeaderBar inherits Rectangle {
                 StudioButton {
                     icon-kind: "export";
                     icon-sz: 14px * hdr-scale;
-                    label: icon-only ? "" : (s.export-btn + " ▾");
+                    label: icon-only ? "" : s.export-btn;
+                    has-chevron: !icon-only;
                     enabled: can-export;
                     bg: export-menu-open ? Theme.tab-act : Theme.sec-bg;
                     bdr: export-menu-open ? Theme.primary-bg : Theme.card-border;
@@ -183,7 +184,8 @@ export component HeaderBar inherits Rectangle {
                 StudioButton {
                     icon-kind: "globe";
                     icon-sz: 14px * hdr-scale;
-                    label: icon-only ? lang-code-upper : (lang-code-upper + " ▾");
+                    label: lang-code-upper;
+                    has-chevron: !icon-only;
                     bg: lang-menu-open ? Theme.tab-act : Theme.sec-bg;
                     bdr: lang-menu-open ? Theme.primary-bg : Theme.card-border;
                     min-height: is-mobile ? 36px : 32px * hdr-scale;
@@ -479,7 +481,8 @@ export component WelcomeView inherits Rectangle {
         if goal-pill-text != "": HorizontalLayout {
             alignment: center;
             StudioButton {
-                label: goal-pill-text + "  ▾";
+                label: goal-pill-text;
+                has-chevron: true;
                 bg: goal-mode == 1 ? Theme.female-bg : (goal-mode == 2 ? Theme.male-bg : Theme.purple-bg);
                 hov-bg: Theme.sec-hov;
                 fg: goal-mode == 1 ? Theme.female : (goal-mode == 2 ? Theme.male : Theme.purple-txt);
@@ -795,7 +798,8 @@ export component VerdictTransportCard inherits StudioCard {
                     clicked => { root.prev-take(); }
                 }
                 StudioButton {
-                    label: take-chip-label + " ▾";
+                    label: take-chip-label;
+                    has-chevron: true;
                     min-height: 24px * Theme.scale;
                     font-sz: 11px * Theme.scale;
                     bdr: Theme.card-border;
@@ -864,7 +868,8 @@ export component VerdictTransportCard inherits StudioCard {
                     clicked => { root.prev-take(); }
                 }
                 StudioButton {
-                    label: take-chip-label + " ▾";
+                    label: take-chip-label;
+                    has-chevron: true;
                     min-height: 28px * hdr-scale;
                     font-sz: 11px * hdr-scale;
                     bdr: Theme.card-border;
@@ -1223,14 +1228,19 @@ export component OverviewTab inherits VerticalLayout {
                         wrap: word-wrap;
                         horizontal-stretch: 1;
                     }
-                    StudioButton {
-                        label: coaching-cta-label;
-                        bg: Theme.primary-bg;
-                        hov-bg: Theme.primary-hov;
-                        fg: Theme.white;
-                        radius: 16px;
-                        min-height: 32px * Theme.scale;
-                        clicked => { root.open-coaching(); }
+                    VerticalLayout {
+                        alignment: center;
+                        StudioButton {
+                            label: coaching-cta-label;
+                            bg: Theme.primary-bg;
+                            hov-bg: Theme.primary-hov;
+                            fg: Theme.white;
+                            radius: 16px;
+                            min-height: 32px * Theme.scale;
+                            max-height: 32px * Theme.scale;
+                            vertical-stretch: 0;
+                            clicked => { root.open-coaching(); }
+                        }
                     }
                 }
             }
@@ -2016,7 +2026,8 @@ export component LiveStudioView inherits VerticalLayout {
                     spacing: 8px;
                     Text { text: s.prompt-mode; color: Theme.muted; font-size: 11.5px * Theme.scale; vertical-alignment: center; overflow: elide; }
                     StudioButton {
-                        label: prompt-title + "  ▾";
+                        label: prompt-title;
+                        has-chevron: true;
                         bdr: Theme.card-border;
                         font-sz: 11.5px * Theme.scale;
                         clicked => { root.toggle-prompt-menu(); }
@@ -2032,7 +2043,8 @@ export component LiveStudioView inherits VerticalLayout {
                     StudioButton {
                         horizontal-stretch: 1;
                         min-width: 0px;
-                        label: prompt-title + "  ▾";
+                        label: prompt-title;
+                        has-chevron: true;
                         bdr: Theme.card-border;
                         font-sz: 11px * min(Theme.scale, 1.2);
                         clicked => { root.toggle-prompt-menu(); }
@@ -2119,6 +2131,8 @@ export component LiveStudioView inherits VerticalLayout {
                 PillBadge { label: live-res-pill;   font-sz: 11px * pill-scale; height: 26px * pill-scale; bg: Theme.sec-bg; fg: Theme.mint; bdr: Theme.mint; }
                 StudioButton {
                     label: live-goal-pill;
+                    trailing-icon-kind: "cycle";
+                    icon-sz: 12px * pill-scale;
                     font-sz: 11px * pill-scale;
                     min-height: 26px * pill-scale;
                     radius: 13px;
@@ -2144,6 +2158,8 @@ export component LiveStudioView inherits VerticalLayout {
                     alignment: center;
                     StudioButton {
                         label: live-goal-pill;
+                        trailing-icon-kind: "cycle";
+                        icon-sz: 12px;
                         font-sz: 11px;
                         min-height: 28px;
                         radius: 14px;

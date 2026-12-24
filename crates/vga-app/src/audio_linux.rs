@@ -919,10 +919,8 @@ impl AudioEngine {
     }
 
     pub fn is_playing(&self) -> bool {
-        self.playback
-            .as_ref()
-            .map(|p| p.is_playing())
-            .unwrap_or(false)
+        self.playback.as_ref().is_some_and(|p| !p.is_stopped())
+            && self.play_thread.as_ref().is_some_and(|jh| !jh.is_finished())
     }
 
     pub fn playback_pos_sec(&self) -> Option<f64> {

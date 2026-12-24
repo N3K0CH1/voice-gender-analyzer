@@ -79,6 +79,14 @@ export component StudioIcon inherits Rectangle {
         width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24; fill: tint;
         commands: "M6,5h4.5v14H6V5z M13.5,5H18v14h-4.5V5z";
     }
+    if kind == "chevron-down": Path {
+        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24; fill: tint;
+        commands: "M7,9.5 L12,15 L17,9.5 Z";
+    }
+    if kind == "cycle": Path {
+        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24; fill: tint;
+        commands: "M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4.01,7.58 4.01,12 C4.01,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.83,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 L17.65,6.35 Z";
+    }
 }
 
 // Reusable Studio Card Container
@@ -121,6 +129,8 @@ export component StudioButton inherits Rectangle {
     in property <string> label: "";
     in property <string> icon-kind: "";
     in property <length> icon-sz: 14px * Theme.scale;
+    in property <bool> has-chevron: false;
+    in property <string> trailing-icon-kind: "";
     in property <color> bg: Theme.sec-bg;
     in property <color> hov-bg: Theme.sec-hov;
     in property <color> fg: Theme.text;
@@ -138,6 +148,7 @@ export component StudioButton inherits Rectangle {
     min-width: shrinkable ? 0px : max(min-btn-width, row-body.preferred-width + pad-x * 2);
     preferred-width: max(min-btn-width, row-body.preferred-width + pad-x * 2);
     horizontal-stretch: 0;
+    vertical-stretch: 0;
     border-radius: radius;
     border-width: bdr == transparent ? 0px : 1px;
     border-color: bdr;
@@ -149,7 +160,7 @@ export component StudioButton inherits Rectangle {
         width: parent.width - pad-x;
         height: parent.height;
         alignment: center;
-        spacing: (icon-kind != "" && label != "") ? 6px : 0px;
+        spacing: ((icon-kind != "" && label != "") || ((has-chevron || trailing-icon-kind != "") && (label != "" || icon-kind != ""))) ? 5px : 0px;
 
         if icon-kind != "": VerticalLayout {
             alignment: center;
@@ -167,6 +178,14 @@ export component StudioButton inherits Rectangle {
             horizontal-alignment: center;
             vertical-alignment: center;
             overflow: elide;
+        }
+        if has-chevron || trailing-icon-kind != "": VerticalLayout {
+            alignment: center;
+            StudioIcon {
+                kind: trailing-icon-kind != "" ? trailing-icon-kind : "chevron-down";
+                size: max(11px, icon-sz * 0.85);
+                tint: !enabled ? Theme.muted : fg;
+            }
         }
     }
 

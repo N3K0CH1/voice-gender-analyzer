@@ -178,10 +178,15 @@ export ANDROID_SDK_ROOT="$SDK_DIR"
 export PATH="$JAVA_HOME/bin:$CMDLINE_LATEST/bin:$PATH"
 SDKMANAGER="$CMDLINE_LATEST/bin/sdkmanager"
 
-# 3. Fast-path check if required SDK + NDK packages are already installed
+# 3. Fast-path check if required SDK + NDK r30+ packages are already installed
 EXISTING_NDK=""
 if [ -d "$SDK_DIR/ndk" ]; then
     EXISTING_NDK=$(find "$SDK_DIR/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1 || true)
+fi
+EXISTING_NDK_MAJ=0
+if [ -n "$EXISTING_NDK" ]; then
+    EXISTING_NDK_MAJ="$(basename "$EXISTING_NDK" | cut -d. -f1 | tr -cd '0-9')"
+    EXISTING_NDK_MAJ="${EXISTING_NDK_MAJ:-0}"
 fi
 
 if [ "${FORCE_SDK_UPDATE:-0}" != "1" ] \
@@ -189,6 +194,7 @@ if [ "${FORCE_SDK_UPDATE:-0}" != "1" ] \
     && [ -f "$SDK_DIR/platforms/android-35/android.jar" ] \
     && [ -x "$SDK_DIR/build-tools/35.0.0/aapt2" ] \
     && [ -n "$EXISTING_NDK" ] \
+    && [ "$EXISTING_NDK_MAJ" -ge 30 ] \
     && [ -x "$EXISTING_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]; then
     NDK_DIR="$EXISTING_NDK"
     echo "$NDK_DIR" > "$TOOLCHAIN_ROOT/ndk_path.txt"
@@ -199,21 +205,18 @@ else
     yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null
     set -o pipefail
 
-    # Prefer NDK r27 LTS if present, else fall back to NDK 29 or latest available NDK
+    # Prefer NDK r30 (matches prebuilt skia-bindings 0.157 libc++ ABI), else latest available NDK
     NDK_PKG=$("$SDKMANAGER" --sdk_root="$SDK_DIR" --list 2>/dev/null | python3 -c "
 import re, sys
 txt = sys.stdin.read()
 pkgs = sorted(set(re.findall(r'ndk;\d+\.\d+\.\d+', txt)), key=lambda s: [int(x) for x in s.split(';')[1].split('.')])
-r27 = [p for p in pkgs if p.startswith('ndk;27.')]
-r29 = [p for p in pkgs if p.startswith('ndk;29.')]
-if r27:
-    print(r27[-1])
-elif r29:
-    print(r29[-1])
+r30 = [p for p in pkgs if p.startswith('ndk;30.')]
+if r30:
+    print(r30[-1])
 elif pkgs:
     print(pkgs[-1])
 else:
-    print('ndk;29.0.14206865')
+    print('ndk;30.0.16248370')
 ")
 
     echo "=== Installing SDK packages: platform-tools, platforms;android-35, build-tools;35.0.0, $NDK_PKG ==="

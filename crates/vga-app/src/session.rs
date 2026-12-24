@@ -648,21 +648,24 @@ pub fn format_details_segments(
                 na.to_string()
             };
 
-            let mut f_parts = Vec::with_capacity(4);
-            if sg.f1.is_finite() && sg.f1 > 0.0 {
-                f_parts.push(format!("{:.0}", sg.f1));
-            }
-            if sg.f2.is_finite() && sg.f2 > 0.0 {
-                f_parts.push(format!("{:.0}", sg.f2));
-            }
-            if sg.f3.is_finite() && sg.f3 > 0.0 {
-                f_parts.push(format!("{:.0}", sg.f3));
-            }
-            if sg.f4.is_finite() && sg.f4 > 0.0 {
-                f_parts.push(format!("{:.0}", sg.f4));
-            }
-            let res_label = if !f_parts.is_empty() {
-                format!("{} Hz", f_parts.join("/"))
+            let has_fmt = [sg.f1, sg.f2, sg.f3, sg.f4]
+                .iter()
+                .any(|v| v.is_finite() && *v > 0.0);
+            let res_label = if has_fmt {
+                let slot = |v: f64| {
+                    if v.is_finite() && v > 0.0 {
+                        format!("{v:.0}")
+                    } else {
+                        "--".to_string()
+                    }
+                };
+                format!(
+                    "{}/{}/{}/{} Hz",
+                    slot(sg.f1),
+                    slot(sg.f2),
+                    slot(sg.f3),
+                    slot(sg.f4)
+                )
             } else {
                 na.to_string()
             };

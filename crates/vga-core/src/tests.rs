@@ -219,7 +219,7 @@ fn make_ogg_page(hdr_type: u8, serial: u32, seq: u32, segs: &[u8], payload: &[u8
 
 #[test]
 fn test_i18n_lang_routing_and_enums() {
-    assert_eq!(VGA_APP_VERSION, "v2.1.0");
+    assert_eq!(VGA_APP_VERSION, "v2.1.1");
     assert_eq!(VGA_NUM_LANGS, 16);
     assert_eq!(lang_idx("en"), 0);
     assert_eq!(lang_idx("de_DE.UTF-8"), 1);

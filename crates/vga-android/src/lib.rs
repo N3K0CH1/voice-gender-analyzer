@@ -12,13 +12,14 @@ slint::include_modules!();
 
 #[cfg(target_os = "android")]
 mod android_app {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::collections::VecDeque;
     use std::rc::Rc;
     use std::sync::atomic::Ordering;
     use std::sync::{mpsc, Arc};
     use std::time::{Duration, Instant};
 
+    use slint::android::android_activity::{MainEvent, PollEvent};
     use slint::android::AndroidApp;
     use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
     use vga_app::prefs::{capture_local_datetime, DesktopPrefs};
@@ -171,6 +172,7 @@ mod android_app {
 
         anim_phase: f64,
         anim_result_t: f64,
+        surface_visible: bool,
         toast_msg: String,
         toast_is_err: bool,
         toast_until: Option<Instant>,
@@ -233,6 +235,7 @@ mod android_app {
                 last_viewport: None,
                 anim_phase: 0.0,
                 anim_result_t: 1.0,
+                surface_visible: false,
                 toast_msg: String::new(),
                 toast_is_err: false,
                 toast_until: None,
@@ -1107,10 +1110,10 @@ mod android_app {
                 ui.set_live_res_pill(SharedString::from(format!("{res_lbl}: --")));
             }
             let goal_pill = match self.prefs.identity.as_str() {
-                "female" => format!("● {}: {} ↻", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_FEMALE)),
-                "male" => format!("● {}: {} ↻", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_MALE)),
-                "nonbinary" => format!("● {}: {} ↻", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_NB)),
-                _ => format!("● {}: -- ↻", desk_str(li, DS_GOAL_LBL)),
+                "female" => format!("● {}: {}", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_FEMALE)),
+                "male" => format!("● {}: {}", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_MALE)),
+                "nonbinary" => format!("● {}: {}", desk_str(li, DS_GOAL_LBL), desk_str(li, DS_ONB_NB)),
+                _ => format!("● {}: --", desk_str(li, DS_GOAL_LBL)),
             };
             ui.set_live_goal_pill(SharedString::from(goal_pill));
             self.sync_live_meter(ui);
@@ -1584,14 +1587,19 @@ mod android_app {
                 self.spawn_reanalyze_with_gate(ui);
             }
 
-            if self.mode == 0 && !ui.get_show_settings() && !ui.get_show_help() && !ui.get_show_onboarding() {
+            if self.surface_visible
+                && self.mode == 0
+                && !ui.get_show_settings()
+                && !ui.get_show_help()
+                && !ui.get_show_onboarding()
+            {
                 self.anim_phase += 0.045;
                 let scale = self.chart_scale(ui);
                 let wave = render_welcome_wave_scaled(560, 120, scale, self.prefs.dark, self.anim_phase);
                 ui.set_welcome_wave_image(rendered_to_slint_image(wave));
             }
 
-            if self.mode == 1 && self.anim_result_t < 1.0 {
+            if self.surface_visible && self.mode == 1 && self.anim_result_t < 1.0 {
                 self.anim_result_t = (self.anim_result_t + 0.08).min(1.0);
                 let ease = 1.0 - (1.0 - self.anim_result_t).powi(3);
                 if let Some(ref res) = self.result {
@@ -1707,9 +1715,36 @@ mod android_app {
         }
     }
 
+    fn log_android(prio: i32, msg: &str) {
+        unsafe extern "C" {
+            fn __android_log_write(
+                prio: std::ffi::c_int,
+                tag: *const std::ffi::c_char,
+                text: *const std::ffi::c_char,
+            ) -> std::ffi::c_int;
+        }
+        let sanitized = msg.replace('\0', " ");
+        if let Ok(c_msg) = std::ffi::CString::new(sanitized) {
+            unsafe {
+                __android_log_write(prio, c"VGA".as_ptr(), c_msg.as_ptr());
+            }
+        }
+    }
+
+    fn install_android_panic_hook() {
+        static HOOK_ONCE: std::sync::Once = std::sync::Once::new();
+        HOOK_ONCE.call_once(|| {
+            std::panic::set_hook(Box::new(|info| {
+                log_android(6, &format!("PANIC: {info}"));
+            }));
+        });
+    }
+
     #[unsafe(no_mangle)]
     pub fn android_main(app: AndroidApp) {
+        install_android_panic_hook();
         let Some(host) = AndroidHost::new(&app).map(Arc::new) else {
+            log_android(6, "AndroidHost::new failed; aborting android_main");
             return;
         };
         // Clear any stale process-global queues/buffers left over from a prior Activity instance
@@ -1718,11 +1753,52 @@ mod android_app {
         cap_init.active.store(false, Ordering::Release);
         cap_init.reset();
 
-        if slint::android::init(app).is_err() {
-            return;
+        let app_resumed = Rc::new(Cell::new(true));
+        let has_window = Rc::new(Cell::new(false));
+        let lifecycle_hook: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> = Rc::new(RefCell::new(None));
+        {
+            let resumed_c = Rc::clone(&app_resumed);
+            let window_c = Rc::clone(&has_window);
+            let hook_c = Rc::clone(&lifecycle_hook);
+            if let Err(e) = slint::android::init_with_event_listener(app, move |ev| {
+                let changed = match ev {
+                    PollEvent::Main(MainEvent::Resume { .. }) => {
+                        resumed_c.set(true);
+                        true
+                    }
+                    PollEvent::Main(MainEvent::Pause | MainEvent::Stop) => {
+                        resumed_c.set(false);
+                        true
+                    }
+                    PollEvent::Main(MainEvent::InitWindow { .. }) => {
+                        window_c.set(true);
+                        true
+                    }
+                    PollEvent::Main(MainEvent::TerminateWindow { .. }) => {
+                        window_c.set(false);
+                        true
+                    }
+                    _ => false,
+                };
+                if changed {
+                    let vis = resumed_c.get() && window_c.get();
+                    if let Ok(guard) = hook_c.try_borrow() {
+                        if let Some(ref f) = *guard {
+                            f(vis);
+                        }
+                    }
+                }
+            }) {
+                log_android(6, &format!("slint::android::init_with_event_listener failed: {e}"));
+                return;
+            }
         }
-        let Ok(ui) = AppWindow::new() else {
-            return;
+        let ui = match AppWindow::new() {
+            Ok(w) => w,
+            Err(e) => {
+                log_android(6, &format!("AppWindow::new failed: {e}"));
+                return;
+            }
         };
         ui.set_app_icon(studio_icon_image(96));
         ui.set_is_android(true);
@@ -2300,7 +2376,7 @@ mod android_app {
             });
         }
 
-        let timer_20 = Timer::default();
+        let timer_20 = Rc::new(Timer::default());
         {
             let st_rc = Rc::clone(&state);
             let ui_weak = ui.as_weak();
@@ -2311,7 +2387,7 @@ mod android_app {
             });
         }
 
-        let timer_100 = Timer::default();
+        let timer_100 = Rc::new(Timer::default());
         {
             let st_rc = Rc::clone(&state);
             let ui_weak = ui.as_weak();
@@ -2322,7 +2398,38 @@ mod android_app {
             });
         }
 
-        let _ = ui.run();
+        // Pause periodic timers when backgrounded or surface-destroyed to prevent 50 FPS
+        // background welcome-wave rasterization / battery drain, and resume immediately on foreground.
+        {
+            let st_rc = Rc::clone(&state);
+            let ui_weak = ui.as_weak();
+            let t20 = Rc::clone(&timer_20);
+            let t100 = Rc::clone(&timer_100);
+            *lifecycle_hook.borrow_mut() = Some(Box::new(move |vis: bool| {
+                if let Ok(mut st) = st_rc.try_borrow_mut() {
+                    st.surface_visible = vis;
+                    if let Some(ui) = ui_weak.upgrade() {
+                        // Drain queued lifecycle/picker events before pausing or right upon resuming
+                        st.tick_20ms(&ui);
+                    }
+                }
+                if vis {
+                    if !t20.running() {
+                        t20.restart();
+                    }
+                    if !t100.running() {
+                        t100.restart();
+                    }
+                } else {
+                    t20.stop();
+                    t100.stop();
+                }
+            }));
+        }
+
+        if let Err(e) = ui.run() {
+            log_android(6, &format!("AppWindow::run returned error: {e}"));
+        }
     }
 }
 

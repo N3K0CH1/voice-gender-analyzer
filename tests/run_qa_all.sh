@@ -26,7 +26,7 @@ cargo test --workspace
 if [ "$CORE_ONLY" -eq 1 ]; then
     echo ""
     echo "==================================================================="
-    echo " RUST WORKSPACE SUITE PASSED (--core-only, v2.1.0)"
+    echo " RUST WORKSPACE SUITE PASSED (--core-only, v2.1.1)"
     echo "==================================================================="
     exit 0
 fi
@@ -48,5 +48,5 @@ cargo run --quiet --release -p vga-qa -- "$ROOT_DIR"
 
 echo ""
 echo "==================================================================="
-echo " ALL 4 UNIFIED QA PHASES PASSED SUCCESSFULLY (v2.1.0)"
+echo " ALL 4 UNIFIED QA PHASES PASSED SUCCESSFULLY (v2.1.1)"
 echo "==================================================================="

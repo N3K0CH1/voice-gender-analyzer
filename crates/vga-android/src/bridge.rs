@@ -85,10 +85,8 @@ mod jni_impl {
             let res: jni::errors::Result<Global<JObject<'static>>> =
                 jvm.attach_current_thread(|env| {
                     let raw = app.activity_as_ptr().cast();
-                    let local = unsafe { JObject::from_raw(env, raw) };
-                    let global = env.new_global_ref(&local)?;
-                    // Do not delete local ref owned by NativeActivity
-                    std::mem::forget(local);
+                    let local = std::mem::ManuallyDrop::new(unsafe { JObject::from_raw(env, raw) });
+                    let global = env.new_global_ref(&*local)?;
                     Ok(global)
                 });
             res.ok().map(|activity| Self { jvm, activity })

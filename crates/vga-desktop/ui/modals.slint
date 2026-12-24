@@ -92,13 +92,17 @@ export component OnboardingModal inherits Rectangle {
 
             HorizontalLayout {
                 alignment: space-between;
+                vertical-stretch: 0;
                 StudioButton {
                     icon-kind: "globe";
-                    label: current-lang-name + "  ▾";
+                    label: current-lang-name;
+                    has-chevron: true;
                     bg: show-lang-menu ? Theme.tab-act : Theme.sec-bg;
                     bdr: show-lang-menu ? Theme.primary-bg : Theme.card-border;
-                    radius: 14px;
-                    min-height: is-mobile ? 38px : 30px * Theme.scale;
+                    radius: 16px;
+                    min-height: is-mobile ? 36px : 30px * Theme.scale;
+                    max-height: is-mobile ? 36px : 30px * Theme.scale;
+                    vertical-stretch: 0;
                     font-sz: 11.5px * Theme.scale;
                     clicked => { show-lang-menu = !show-lang-menu; }
                 }
@@ -1011,10 +1015,13 @@ export component HelpModal inherits Rectangle {
 
             HorizontalLayout {
                 alignment: center;
+                vertical-stretch: 0;
                 StudioButton {
                     label: s.close-lbl;
                     min-btn-width: 126px * Theme.scale;
                     min-height: is-mobile ? 42px : 32px * Theme.scale;
+                    max-height: is-mobile ? 42px : 32px * Theme.scale;
+                    vertical-stretch: 0;
                     bg: Theme.primary-bg;
                     hov-bg: Theme.primary-hov;
                     fg: Theme.white;
@@ -1102,17 +1109,22 @@ export component ExportPopover inherits Rectangle {
                             horizontal-stretch: 1;
                             overflow: elide;
                         }
-                        StudioButton {
-                            label: auto-boost ? s.boost-on : s.boost-off;
-                            min-height: 24px * Theme.scale;
-                            radius: 12px;
-                            bg: auto-boost ? Theme.green-bg : Theme.sec-bg;
-                            hov-bg: Theme.sec-hov;
-                            fg: auto-boost ? Theme.green : Theme.muted;
-                            bdr: auto-boost ? Theme.green : Theme.card-border;
-                            font-sz: 10.5px * Theme.scale;
-                            pad-x: 8px;
-                            clicked => { root.toggle-boost(); }
+                        VerticalLayout {
+                            alignment: center;
+                            StudioButton {
+                                label: auto-boost ? s.boost-on : s.boost-off;
+                                min-height: 26px * Theme.scale;
+                                max-height: 28px * Theme.scale;
+                                vertical-stretch: 0;
+                                radius: 13px;
+                                bg: auto-boost ? Theme.green-bg : Theme.sec-bg;
+                                hov-bg: Theme.sec-hov;
+                                fg: auto-boost ? Theme.green : Theme.muted;
+                                bdr: auto-boost ? Theme.green : Theme.card-border;
+                                font-sz: 10.5px * Theme.scale;
+                                pad-x: 8px;
+                                clicked => { root.toggle-boost(); }
+                            }
                         }
                     }
                 }

@@ -53,7 +53,19 @@ APKSIGNER="$BT_DIR/apksigner"
 KEYTOOL="$JDK_DIR/bin/keytool"
 
 NDK_DIR=""
-if [ -f "$TOOLCHAIN_ROOT/ndk_path.txt" ]; then
+if [ -n "${VGA_ANDROID_NDK_ROOT:-}" ] && [ -x "$VGA_ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]; then
+    NDK_DIR="$VGA_ANDROID_NDK_ROOT"
+fi
+if [ -z "$NDK_DIR" ] && [ -d "$SDK_DIR/ndk" ]; then
+    # Prefer the highest installed NDK under $SDK_DIR/ndk (e.g. NDK r30 matching prebuilt skia-bindings ABI)
+    while IFS= read -r CAND_NDK; do
+        if [ -x "$CAND_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]; then
+            NDK_DIR="$CAND_NDK"
+            break
+        fi
+    done < <(find "$SDK_DIR/ndk" -mindepth 1 -maxdepth 1 -type d | sort -Vr)
+fi
+if [ -z "$NDK_DIR" ] && [ -f "$TOOLCHAIN_ROOT/ndk_path.txt" ]; then
     CAND_NDK="$(cat "$TOOLCHAIN_ROOT/ndk_path.txt")"
     if [ -x "$CAND_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]; then
         NDK_DIR="$CAND_NDK"
@@ -64,14 +76,12 @@ for CAND_NDK in "${ANDROID_NDK_ROOT:-}" "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_L
         NDK_DIR="$CAND_NDK"
     fi
 done
-if [ -z "$NDK_DIR" ] && [ -d "$SDK_DIR/ndk" ]; then
-    NDK_DIR="$(find "$SDK_DIR/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-fi
 LLVM_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
 if [ -z "$NDK_DIR" ] || [ ! -x "$LLVM_BIN/aarch64-linux-android24-clang" ]; then
     echo "Android NDK not found under $SDK_DIR/ndk. Run bash scripts/setup_android_toolchain.sh first." >&2
     exit 1
 fi
+export ANDROID_NDK="$NDK_DIR"
 export ANDROID_NDK_ROOT="$NDK_DIR"
 STRIP_BIN="$LLVM_BIN/llvm-strip"
 
@@ -96,8 +106,9 @@ echo "=== Building Rust + Slint libvga_native.so (arm64-v8a, x86_64) ==="
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$LLVM_BIN/aarch64-linux-android24-clang"
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$LLVM_BIN/x86_64-linux-android24-clang"
 
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=android -C link-arg=-Wl,--build-id=none"
-export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=android -C link-arg=-Wl,--build-id=none"
+# Enforce -Wl,--no-undefined so any NDK / prebuilt Skia libc++ ABI mismatch fails immediately at link time
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,--no-undefined -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=android -C link-arg=-Wl,--build-id=none"
+export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,--no-undefined -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=android -C link-arg=-Wl,--build-id=none"
 
 export CC_aarch64_linux_android="$LLVM_BIN/aarch64-linux-android24-clang"
 export CC_x86_64_linux_android="$LLVM_BIN/x86_64-linux-android24-clang"

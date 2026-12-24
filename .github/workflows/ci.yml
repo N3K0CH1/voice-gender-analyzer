@@ -217,13 +217,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Ensure Android API 35 & Build-Tools 35.0.0
+      - name: Ensure Android API 35, Build-Tools 35.0.0 & NDK r30 (Skia ABI)
         run: |
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -f "$SDK/platforms/android-35/android.jar" ] || [ ! -x "$SDK/build-tools/35.0.0/aapt2" ]; then
+          PKGS=()
+          [ ! -f "$SDK/platforms/android-35/android.jar" ] && PKGS+=("platforms;android-35")
+          [ ! -x "$SDK/build-tools/35.0.0/aapt2" ] && PKGS+=("build-tools;35.0.0")
+          [ ! -x "$SDK/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ] && PKGS+=("ndk;30.0.16248370")
+          if [ "${#PKGS[@]}" -gt 0 ]; then
             yes | "$SDKMGR" --licenses >/dev/null || true
-            "$SDKMGR" "platforms;android-35" "build-tools;35.0.0"
+            "$SDKMGR" "${PKGS[@]}"
           fi
 
       - uses: dtolnay/rust-toolchain@stable

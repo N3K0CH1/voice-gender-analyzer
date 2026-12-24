@@ -14,7 +14,7 @@ fn main() {
 }
 
 fn parse_pkg_version_quad() -> (u16, u16, u16, u16) {
-    let raw = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "2.1.0".to_string());
+    let raw = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "2.1.1".to_string());
     let mut parts = raw
         .split(['.', '-', '+'])
         .filter_map(|p| p.parse::<u16>().ok());
