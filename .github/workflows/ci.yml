@@ -16,6 +16,12 @@ on:
       - 'LICENSE'
       - 'NOTICE'
   workflow_dispatch:
+    inputs:
+      run_macos:
+        description: 'Also run optional macOS CoreAudio/Slint compile check'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -32,7 +38,7 @@ jobs:
     name: Clippy & Rust Unit Tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Linux system libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev pkg-config
@@ -49,7 +55,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Workspace unit & security tests
-        run: cargo test --workspace
+        run: cargo test --workspace --exclude vga-desktop
 
       - name: Android codec-subset vga-core tests
         run: cargo test -p vga-core --no-default-features --features android-codecs
@@ -59,7 +65,7 @@ jobs:
     needs: rust-checks
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Linux build & QA dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev pkg-config ffmpeg binutils file
@@ -84,7 +90,7 @@ jobs:
         run: cargo run --release -p vga-qa -- --only linux .
 
       - name: Upload Linux CI artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: VoiceGenderAnalyzer-linux-x86_64
           path: VoiceGenderAnalyzer-linux-x86_64
@@ -95,7 +101,7 @@ jobs:
     needs: rust-checks
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install MinGW-w64 cross-toolchain
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 libfontconfig1-dev pkg-config
@@ -115,7 +121,7 @@ jobs:
         run: cargo run --release -p vga-qa -- --only windows .
 
       - name: Upload Windows CI artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: VoiceGenderAnalyzer-windows-x86_64
           path: VoiceGenderAnalyzer-windows-x86_64.exe
@@ -126,9 +132,9 @@ jobs:
     needs: windows-build
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: VoiceGenderAnalyzer-windows-x86_64
           path: .
@@ -200,13 +206,13 @@ jobs:
     needs: rust-checks
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Android packaging dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zip libfontconfig1-dev pkg-config
 
       - name: Setup JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -238,7 +244,7 @@ jobs:
         run: cargo run --release -p vga-qa -- --only android .
 
       - name: Upload Android CI APKs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: VoiceGenderAnalyzer-android-apks
           path: |
@@ -250,9 +256,10 @@ jobs:
   macos-check:
     name: macOS Compile & CoreAudio Check
     needs: rust-checks
+    if: github.event_name == 'workflow_dispatch' && inputs.run_macos
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:

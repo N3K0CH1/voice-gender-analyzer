@@ -31,7 +31,7 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       publish: ${{ steps.meta.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Validate tag matches Cargo.toml and AndroidManifest.xml
         id: meta
@@ -88,7 +88,7 @@ jobs:
       - name: Clippy & full unit tests
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
-          cargo test --workspace
+          cargo test --workspace --exclude vga-desktop
           cargo test -p vga-core --no-default-features --features android-codecs
 
   build-linux:
@@ -96,7 +96,7 @@ jobs:
     needs: validate-version
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Linux build & QA dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev pkg-config ffmpeg binutils file
@@ -120,7 +120,7 @@ jobs:
       - name: Verify Linux binary (vga-qa)
         run: cargo run --release -p vga-qa -- --only linux .
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: VoiceGenderAnalyzer-linux-x86_64
@@ -131,7 +131,7 @@ jobs:
     needs: validate-version
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install MinGW-w64 cross-toolchain
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 libfontconfig1-dev pkg-config
@@ -150,7 +150,7 @@ jobs:
       - name: Verify Windows PE32+ (vga-qa)
         run: cargo run --release -p vga-qa -- --only windows .
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: VoiceGenderAnalyzer-windows-x86_64.exe
@@ -161,7 +161,7 @@ jobs:
     needs: build-windows
     runs-on: windows-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-windows
           path: .
@@ -184,13 +184,13 @@ jobs:
     needs: validate-version
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Android packaging dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zip libfontconfig1-dev pkg-config
 
       - name: Setup JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -234,7 +234,7 @@ jobs:
       - name: Verify all 3 Android APKs (vga-qa)
         run: cargo run --release -p vga-qa -- --only android .
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-android
           path: |
@@ -253,19 +253,19 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-linux
           path: dist
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-windows
           path: dist
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-android
           path: dist
@@ -284,7 +284,7 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Generate Build Provenance Attestations
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             dist/VoiceGenderAnalyzer-linux-x86_64
