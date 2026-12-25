@@ -242,7 +242,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            set -euo pipefail
+            set -eu
             adb logcat -c
             adb install -r VoiceGenderAnalyzer-android-x86_64.apk
             adb shell am start -W -n com.n3k0ch1.voicegenderanalyzer/com.n3k0ch1.vga.MainActivity
