@@ -1,0 +1,68 @@
+name: Bug Report
+description: Report a bug, crash, UI glitch, or unexpected acoustic analysis result
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! **Privacy reminder:** please do not upload personal voice recordings unless you are comfortable sharing them publicly. For security vulnerabilities, please use our [Security Policy](https://github.com/N3K0CH1/voice-gender-analyzer/security/policy) instead.
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Linux (x86_64 — X11 / XWayland)
+        - Linux (x86_64 — Native Wayland)
+        - Windows (x86_64)
+        - Android (arm64-v8a)
+        - Android (x86_64)
+        - Android (Universal APK)
+        - Built from source (macOS / other)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: App Version
+      description: Output of `--version` or version shown in Help / About
+      placeholder: "v2.2.0"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: OS / Device & Audio Setup
+      description: Distro/DE, Windows build, or Android device + OS version (and mic/audio backend if relevant)
+      placeholder: "e.g., Ubuntu 24.04 (GNOME Wayland, PipeWire) or Galaxy S25 Ultra (Android 15)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open app / load audio format (WAV, MP3, M4A, OGG, Live Mic, ...)
+        2. Click '...'
+        3. Observe error / UI issue
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console Output, Logcat, or Screenshots
+      description: Paste any terminal output, Android `VgaNative` logcat lines, or attach screenshots if helpful.
+      render: text

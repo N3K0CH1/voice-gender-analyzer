@@ -1,0 +1,34 @@
+name: Feature Request / Translation
+description: Suggest a feature, UI/UX improvement, acoustic enhancement, or new language
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Acoustic Analysis / DSP
+        - UI / UX / Accessibility
+        - Live Microphone Studio
+        - Export / CLI / Automation
+        - New Language / Translation Fix
+        - Platform Support (Linux / Windows / Android / macOS)
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Goal
+      description: What workflow or need would this feature improve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe how you envision this working (remembering the app stays 100% offline and privacy-first).
+    validations:
+      required: true

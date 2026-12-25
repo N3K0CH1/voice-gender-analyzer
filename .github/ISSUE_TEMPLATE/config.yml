@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability Disclosure
+    url: https://github.com/N3K0CH1/voice-gender-analyzer/security/advisories/new
+    about: Report security vulnerabilities privately via GitHub Security Advisories
+  - name: Latest Prebuilt Releases (Linux, Windows, Android)
+    url: https://github.com/N3K0CH1/voice-gender-analyzer/releases/latest
+    about: Download official signed binaries and SHA-256 checksums
