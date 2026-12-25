@@ -16,7 +16,9 @@ all-features = false
 [advisories]
 yanked = "deny"
 unmaintained = "workspace"
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is also required transitively by i-slint-core 1.19.1; unmaintained notice only (no vulnerability)" },
+]
 
 [licenses]
 confidence-threshold = 0.8

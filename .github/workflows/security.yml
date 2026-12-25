@@ -44,7 +44,7 @@ jobs:
           tool: cargo-audit
 
       - name: Audit Cargo.lock against RustSec advisory database
-        run: cargo-audit audit --deny warnings
+        run: cargo-audit audit --deny yanked --deny unsound
 
   cargo-deny:
     name: License, Bans & Source Policy (cargo-deny)

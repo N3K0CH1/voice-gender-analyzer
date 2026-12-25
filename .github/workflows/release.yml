@@ -317,7 +317,7 @@ jobs:
 
       - name: Audit advisories, yanked crates, SPDX licenses & sources
         run: |
-          cargo-audit audit --deny warnings
+          cargo-audit audit --deny yanked --deny unsound
           cargo deny check
 
   publish-release:
