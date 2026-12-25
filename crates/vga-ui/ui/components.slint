@@ -324,7 +324,7 @@ export component KpiRow4 inherits VerticalLayout {
     }
 }
 
-// Pink -> Violet -> Blue Spectrum Gauge Bar with Animated Needle, Ghost Delta Wash & Goal Marker
+// Pink -> Violet -> Blue Spectrum Gauge Bar with Animated Needle, Ghost Delta Wash & Target Zone
 export component F2MBar inherits Rectangle {
     in property <float> needle-pos: 0.5;
     in property <bool> has-value: true;
@@ -334,17 +334,72 @@ export component F2MBar inherits Rectangle {
     in property <length> bar-h: 14px;
     in property <bool> large-needle: true;
 
+    private property <bool> show-goal: has-value && goal-mode > 0 && large-needle;
     private property <float> g-clamped: clamp(ghost-pos, 0.01, 0.99);
     private property <float> n-clamped: clamp(needle-pos, 0.01, 0.99);
     private property <float> wash-lo: min(g-clamped, n-clamped);
     private property <float> wash-hi: max(g-clamped, n-clamped);
 
-    height: bar-h + (large-needle ? 14px : 6px);
+    // Target bands match Live Studio's probability monitor:
+    // Female (1): 65–100% F -> x=0.00..0.35; Male (2): 65–100% M -> x=0.65..1.00; Nonbinary (3): 38–62% -> x=0.38..0.62
+    private property <float> zone-lo: goal-mode == 1 ? 0.00 : (goal-mode == 2 ? 0.65 : 0.38);
+    private property <float> zone-hi: goal-mode == 1 ? 0.35 : (goal-mode == 2 ? 1.00 : 0.62);
+    private property <float> zone-mid: (zone-lo + zone-hi) * 0.5;
+    private property <bool> in-goal: show-goal && needle-pos >= zone-lo && needle-pos <= zone-hi;
+    private property <color> goal-accent: in-goal
+        ? Theme.green
+        : (goal-mode == 1 ? Theme.female : (goal-mode == 2 ? Theme.male : Theme.purple-txt));
+    private property <color> goal-fill: in-goal
+        ? Theme.green-bg
+        : (goal-mode == 1 ? Theme.female-bg : (goal-mode == 2 ? Theme.male-bg : Theme.purple-bg));
+    private property <string> goal-range-txt: goal-mode == 3 ? "38–62%" : "65–100%";
+    private property <string> goal-tag: I18n.s.goal-short + ": " + goal-range-txt + (in-goal ? " ✓" : "");
+
+    private property <float> tag-scale: min(Theme.scale, 1.25);
+    private property <length> tag-h: 18px * tag-scale;
+    private property <length> bar-pad: large-needle ? 7px : 3px;
+    private property <length> bar-y: show-goal ? (tag-h + 6px + bar-pad) : bar-pad;
+
+    height: bar-y + bar-h + bar-pad;
     background: transparent;
 
+    // Labeled Voice Goal Target Tag + Connector Stem (cleanly above the needle, zero overlap)
+    if show-goal: Rectangle {
+        x: clamp(zone-mid * parent.width - self.width / 2, 0px, max(0px, parent.width - self.width));
+        y: 0px;
+        height: tag-h;
+        width: tag-row.preferred-width;
+        border-radius: tag-h / 2;
+        background: goal-fill;
+        border-width: 1px;
+        border-color: goal-accent;
+
+        tag-row := HorizontalLayout {
+            padding-left: 7px;
+            padding-right: 7px;
+            Text {
+                text: goal-tag;
+                color: goal-accent;
+                font-size: 9.5px * tag-scale;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    if show-goal: Rectangle {
+        x: clamp(zone-mid * parent.width - 0.75px, 6px, max(6px, parent.width - 7.5px));
+        y: tag-h;
+        width: 1.5px;
+        height: (bar-y - 3px) - tag-h;
+        background: goal-accent;
+        opacity: 0.75;
+    }
+
+    // Spectrum Gradient Track
     Rectangle {
         x: 0px;
-        y: (parent.height - bar-h) / 2;
+        y: bar-y;
         width: parent.width;
         height: bar-h;
         border-radius: bar-h / 2;
@@ -355,9 +410,10 @@ export component F2MBar inherits Rectangle {
         border-color: Theme.card-border;
     }
 
+    // Multi-Take Ghost Delta Wash
     if has-value && show-ghost && large-needle && (wash-hi - wash-lo) > 0.004: Rectangle {
         x: wash-lo * parent.width;
-        y: (parent.height - bar-h) / 2;
+        y: bar-y;
         width: max(4px, (wash-hi - wash-lo) * parent.width);
         height: bar-h;
         border-radius: 3px;
@@ -365,28 +421,33 @@ export component F2MBar inherits Rectangle {
         opacity: Theme.dark ? 0.28 : 0.34;
     }
 
+    // Framed Voice Goal Target Zone Rim hugging the target span of the bar
+    if show-goal: Rectangle {
+        x: zone-lo * parent.width;
+        y: bar-y - 3px;
+        width: max(12px, (zone-hi - zone-lo) * parent.width);
+        height: bar-h + 6px;
+        border-radius: goal-mode == 3 ? 6px : (bar-h + 6px) / 2;
+        background: transparent;
+        border-width: 1.5px;
+        border-color: goal-accent;
+        opacity: in-goal ? 0.92 : 0.80;
+    }
+
+    // Center 50% Reference Tick
     Rectangle {
         x: parent.width / 2 - 0.5px;
-        y: (parent.height - bar-h) / 2 - 2px;
+        y: bar-y - 2px;
         width: 1px;
         height: bar-h + 4px;
         background: Theme.muted;
         opacity: 0.7;
     }
 
-    if goal-mode > 0 && large-needle: Rectangle {
-        property <float> gx: goal-mode == 1 ? 0.14 : (goal-mode == 2 ? 0.86 : 0.50);
-        x: clamp(gx, 0.02, 0.98) * parent.width - 4px;
-        y: (parent.height - bar-h) / 2 - 6px;
-        width: 8px;
-        height: 4px;
-        border-radius: 2px;
-        background: goal-mode == 1 ? Theme.female : (goal-mode == 2 ? Theme.male : Theme.purple-txt);
-    }
-
+    // Previous-Take Ghost Reference Marker
     if has-value && show-ghost && large-needle: Rectangle {
         x: g-clamped * parent.width - 2px;
-        y: (parent.height - bar-h) / 2 - 2px;
+        y: bar-y - 2px;
         width: 4px;
         height: bar-h + 4px;
         border-radius: 2px;
@@ -394,12 +455,13 @@ export component F2MBar inherits Rectangle {
         opacity: 0.65;
     }
 
+    // Active Current-Score Needle
     if has-value: Rectangle {
         property <color> acc: needle-pos <= 0.42 ? Theme.female : (needle-pos >= 0.58 ? Theme.male : #8B5CF6);
         x: clamp(needle-pos, 0.008, 0.992) * parent.width - (large-needle ? 6px : 3px);
-        y: large-needle ? 2px : 1px;
+        y: bar-y - (large-needle ? 5px : 2px);
         width: large-needle ? 12px : 6px;
-        height: parent.height - (large-needle ? 4px : 2px);
+        height: bar-h + (large-needle ? 10px : 4px);
         border-radius: large-needle ? 6px : 3px;
         background: large-needle ? Theme.card-bg : Theme.needle;
         border-width: large-needle ? 2px : 0px;

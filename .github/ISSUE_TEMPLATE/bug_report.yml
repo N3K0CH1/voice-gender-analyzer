@@ -28,7 +28,7 @@ body:
     attributes:
       label: App Version
       description: Output of `--version` or version shown in Help / About
-      placeholder: "v2.2.0"
+      placeholder: "v2.2.1"
     validations:
       required: true
 

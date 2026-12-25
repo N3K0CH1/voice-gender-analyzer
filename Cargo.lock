@@ -5079,7 +5079,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vga-android"
-version = "2.2.0"
+version = "2.2.1"
 dependencies = [
  "jni 0.22.5",
  "slint",
@@ -5090,7 +5090,7 @@ dependencies = [
 
 [[package]]
 name = "vga-app"
-version = "2.2.0"
+version = "2.2.1"
 dependencies = [
  "chrono",
  "cpal",
@@ -5100,7 +5100,7 @@ dependencies = [
 
 [[package]]
 name = "vga-charts"
-version = "2.2.0"
+version = "2.2.1"
 dependencies = [
  "parley",
  "swash",
@@ -5111,7 +5111,7 @@ dependencies = [
 
 [[package]]
 name = "vga-core"
-version = "2.2.0"
+version = "2.2.1"
 dependencies = [
  "png",
  "realfft",
@@ -5121,7 +5121,7 @@ dependencies = [
 
 [[package]]
 name = "vga-desktop"
-version = "2.2.0"
+version = "2.2.1"
 dependencies = [
  "arboard",
  "rfd",
@@ -5135,14 +5135,14 @@ dependencies = [
 
 [[package]]
 name = "vga-icon"
-version = "2.2.0"
+version = "2.2.1"
 dependencies = [
  "png",
 ]
 
 [[package]]
 name = "vga-qa"
-version = "2.2.0"
+version = "2.2.1"
 dependencies = [
  "serde_json",
  "vga-core",
@@ -5150,7 +5150,7 @@ dependencies = [
 
 [[package]]
 name = "vga-ui"
-version = "2.2.0"
+version = "2.2.1"
 dependencies = [
  "slint",
  "slint-build",

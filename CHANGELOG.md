@@ -4,6 +4,16 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux**, **
 
 ---
 
+## [v2.2.1](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v2.2.1) — 2026-12-25
+
+### UI/UX Polish: Spectrum Bar Voice Goal Target Zone
+- **Redesigned `F2MBar` Voice Goal Target Indicator (`crates/vga-ui/ui/components.slint`)**:
+  - Replaced the unlabeled `8×4 px` floating goal dash (which could sit awkwardly against the needle around `86%`) with a clear, self-explanatory **framed target zone** hugging the active psychoacoustic goal band on the spectrum bar (`65–100%` Female, `65–100%` Male, or `38–62%` Balanced/Nonbinary — matching Live Studio's probability monitor).
+  - Added a localized labeled goal pill (`Goal: 65–100% ✓` / `Goal: 38–62%`) cleanly above the bar with a connector stem (zero needle overlap across desktop, compact, and mobile viewports) that switches to emerald green with a checkmark (`✓`) when your voice lands inside the target zone and uses the goal's signature color when outside it.
+  - Preserves a clean minimal bar with zero extra height when no Voice Goal is selected (`privacy-locked` mode).
+
+---
+
 ## [v2.2.0](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v2.2.0) — 2026-12-25
 
 ### Major Workspace Unification, Modular Architecture & Cross-Platform Parity
