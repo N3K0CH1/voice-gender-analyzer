@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to validate/publish (e.g. v2.1.2)'
+        description: 'Release tag to validate/publish (e.g. v2.2.0)'
         required: true
         type: string
       dry_run:
@@ -28,7 +28,7 @@ env:
 
 jobs:
   validate-version:
-    name: Validate Tag, Version Parity & Core Tests
+    name: Validate Tag, Version Parity, i18n & Unit Tests
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     outputs:
@@ -36,14 +36,18 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       publish: ${{ steps.meta.outputs.publish }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
 
-      - name: Validate tag matches Cargo.toml and AndroidManifest.xml
+      - name: Validate tag matches Cargo.toml, AndroidManifest.xml versionName & versionCode
         id: meta
         env:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
+          set -euo pipefail
           if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
             TAG="${GITHUB_REF_NAME}"
             PUBLISH="true"
@@ -56,46 +60,66 @@ jobs:
             fi
           fi
 
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
             echo "ERROR: Invalid release tag '$TAG' (expected vX.Y.Z)." >&2
             exit 1
           fi
           VER="${TAG#v}"
           BASE_VER="${VER%%-*}"
+          IFS='.' read -r VMAJ VMIN VPAT <<< "$BASE_VER"
+          EXP_CODE="$(( VMAJ * 10000 + VMIN * 100 + ${VPAT:-0} ))"
 
           CARGO_VER="$(awk -F'"' '/^version =/{print $2; exit}' Cargo.toml)"
           ANDROID_VER="$(grep -oE 'android:versionName="[^"]+"' android/AndroidManifest.xml | head -n1 | cut -d'"' -f2)"
+          ANDROID_CODE="$(grep -oE 'android:versionCode="[0-9]+"' android/AndroidManifest.xml | head -n1 | cut -d'"' -f2)"
 
-          echo "Tag:      $TAG (base $BASE_VER)"
-          echo "Cargo:    $CARGO_VER"
-          echo "Android:  $ANDROID_VER"
+          echo "Tag:          $TAG (base $BASE_VER, expected versionCode=$EXP_CODE)"
+          echo "Cargo:        $CARGO_VER"
+          echo "Android name: $ANDROID_VER"
+          echo "Android code: $ANDROID_CODE"
 
-          if [ "$CARGO_VER" != "$BASE_VER" ] || [ "$ANDROID_VER" != "$BASE_VER" ]; then
-            echo "ERROR: Version mismatch across Cargo.toml / AndroidManifest.xml!" >&2
+          if [ "$CARGO_VER" != "$VER" ] || [ "$ANDROID_VER" != "$VER" ] || [ "$ANDROID_CODE" != "$EXP_CODE" ]; then
+            echo "ERROR: Version or versionCode mismatch across Cargo.toml / AndroidManifest.xml!" >&2
             exit 1
+          fi
+
+          if [ "${GITHUB_EVENT_NAME}" != "push" ] && [ "$PUBLISH" = "true" ]; then
+            TAG_COMMIT="$(git rev-parse --verify "refs/tags/${TAG}^{commit}" 2>/dev/null || true)"
+            if [ -z "$TAG_COMMIT" ]; then
+              echo "ERROR: Tag '$TAG' does not exist in repository; create and push the tag before publishing!" >&2
+              exit 1
+            fi
+            if [ "$TAG_COMMIT" != "${GITHUB_SHA}" ]; then
+              echo "ERROR: Tag '$TAG' ($TAG_COMMIT) does not match checked-out commit (${GITHUB_SHA})!" >&2
+              exit 1
+            fi
           fi
 
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
 
+      - name: Verify i18n catalog codegen is up-to-date
+        run: python3 scripts/gen_i18n.py --check
+
       - name: Install Linux system libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev pkg-config
 
-      # Pin verified 1.100.1 for reproducible releases (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: ./.github/actions/setup-rust
         with:
           components: clippy
+          cache-key: release-checks
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: release-checks
-
-      - name: Clippy & full unit tests
+      - name: Clippy, full unit tests & feature matrix
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
-          cargo test --workspace --exclude vga-desktop
-          cargo test -p vga-core --no-default-features --features android-codecs
+          cargo test --workspace
+          cargo test -p vga-core --no-default-features
+          cargo test -p vga-core --no-default-features --features png-export
+          cargo test -p vga-charts --no-default-features
+          cargo test -p vga-app --no-default-features
+          cargo test -p vga-app --no-default-features --features desktop-audio
+          cargo test -p vga-icon --features png
 
   build-linux:
     name: Build Linux (GLIBC <= 2.28)
@@ -103,32 +127,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
 
       - name: Install Linux build & QA dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev pkg-config ffmpeg binutils file
 
       - name: Setup Zig 0.17.1
-        uses: mlugg/setup-zig@v2
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
           version: 0.17.1
 
-      # Pin verified 1.100.1 for reproducible releases (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: ./.github/actions/setup-rust
         with:
           targets: x86_64-unknown-linux-gnu
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: linux-release
+          cache-key: linux-release
 
       - name: Build Linux ELF64 binary
         run: bash scripts/build_linux.sh
 
       - name: Verify Linux binary (vga-qa)
-        run: cargo run --release -p vga-qa -- --only linux .
+        run: cargo run --profile qa -p vga-qa -- --only linux .
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-linux
           path: VoiceGenderAnalyzer-linux-x86_64
@@ -140,27 +163,30 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
 
       - name: Install MinGW-w64 cross-toolchain
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 libfontconfig1-dev pkg-config
 
-      # Pin verified 1.100.1 for reproducible releases (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: ./.github/actions/setup-rust
         with:
           targets: x86_64-pc-windows-gnu
+          components: clippy
+          cache-key: windows-release
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: windows-release
+      - name: Clippy vga-desktop for x86_64-pc-windows-gnu
+        run: cargo clippy --target x86_64-pc-windows-gnu -p vga-desktop --all-targets -- -D warnings
 
       - name: Build Windows PE32+ executable
         run: bash scripts/build_windows.sh
 
       - name: Verify Windows PE32+ (vga-qa)
-        run: cargo run --release -p vga-qa -- --only windows .
+        run: cargo run --profile qa -p vga-qa -- --only windows .
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-windows
           path: VoiceGenderAnalyzer-windows-x86_64.exe
@@ -168,27 +194,21 @@ jobs:
 
   verify-windows-runtime:
     name: Verify Windows Binary on windows-latest
-    needs: build-windows
+    needs: [validate-version, build-windows]
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-windows
           path: .
 
-      - name: Smoke-test Windows release .exe
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $exe = Join-Path (Get-Location) 'VoiceGenderAnalyzer-windows-x86_64.exe'
-          $ver = (& $exe --version 2>&1 | Out-String)
-          if ($LASTEXITCODE -ne 0) { throw "--version failed with exit $LASTEXITCODE" }
-          Write-Host $ver
-          $shots = Join-Path $env:RUNNER_TEMP 'win_rel_shots'
-          $st = (& $exe --self-test-gui --dump-screenshots $shots 2>&1 | Out-String)
-          if ($LASTEXITCODE -ne 0) { throw "--self-test-gui failed with exit $LASTEXITCODE`: $st" }
-          Write-Host $st
+      - uses: ./.github/actions/test-windows-binary
 
   build-android:
     name: Build & Sign 3 Android APKs (16 KB)
@@ -196,38 +216,30 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
 
       - name: Install Android packaging dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zip libfontconfig1-dev pkg-config
 
-      - name: Setup JDK 17
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '17'
+      - uses: ./.github/actions/setup-android-sdk
 
-      - name: Ensure Android API 35, Build-Tools 35.0.0 & NDK r30 (Skia ABI)
-        run: |
-          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          PKGS=()
-          [ ! -f "$SDK/platforms/android-35/android.jar" ] && PKGS+=("platforms;android-35")
-          [ ! -x "$SDK/build-tools/35.0.0/aapt2" ] && PKGS+=("build-tools;35.0.0")
-          [ ! -x "$SDK/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ] && PKGS+=("ndk;30.0.16248370")
-          if [ "${#PKGS[@]}" -gt 0 ]; then
-            yes | "$SDKMGR" --licenses >/dev/null || true
-            "$SDKMGR" "${PKGS[@]}"
-          fi
-
-      # Pin verified 1.100.1 for reproducible releases (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: ./.github/actions/setup-rust
         with:
           targets: aarch64-linux-android,x86_64-linux-android
+          components: clippy
+          cache-key: android-release
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: android-release
+      - name: Clippy vga-android for aarch64-linux-android (-D warnings)
+        run: |
+          LLVM_BIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$LLVM_BIN/aarch64-linux-android24-clang"
+          export CC_aarch64_linux_android="$LLVM_BIN/aarch64-linux-android24-clang"
+          export CXX_aarch64_linux_android="$LLVM_BIN/aarch64-linux-android24-clang++"
+          export AR_aarch64_linux_android="$LLVM_BIN/llvm-ar"
+          cargo clippy --target aarch64-linux-android -p vga-android -- -D warnings
 
       - name: Decode release signing keystore & build 3 APKs
         env:
@@ -249,9 +261,9 @@ jobs:
           bash scripts/build_android_apk.sh
 
       - name: Verify all 3 Android APKs (vga-qa)
-        run: cargo run --release -p vga-qa -- --only android .
+        run: cargo run --profile qa -p vga-qa -- --only android .
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-android
           path: |
@@ -260,9 +272,57 @@ jobs:
             VoiceGenderAnalyzer-android-universal.apk
           retention-days: 3
 
+  macos-check:
+    name: macOS Release Compile & CoreAudio Check
+    needs: validate-version
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - uses: ./.github/actions/setup-rust
+        with:
+          components: clippy
+          cache-key: macos-check
+
+      - name: Clippy vga-app, vga-ui & vga-desktop on macOS
+        run: cargo clippy -p vga-app -p vga-ui -p vga-desktop --all-targets -- -D warnings
+
+      - name: Run vga-app & vga-desktop tests on macOS
+        run: cargo test -p vga-app -p vga-desktop
+
+  security-audit:
+    name: RustSec & License Audit (Release Gate)
+    needs: validate-version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - uses: ./.github/actions/setup-rust
+        with:
+          components: ''
+          cache-key: release-security
+
+      - name: Install prebuilt cargo-audit & cargo-deny
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
+        with:
+          tool: cargo-audit,cargo-deny
+
+      - name: Audit advisories, yanked crates, SPDX licenses & sources
+        run: |
+          cargo-audit audit --deny warnings
+          cargo deny check
+
   publish-release:
     name: Attest & Publish GitHub Release
-    needs: [validate-version, build-linux, build-windows, verify-windows-runtime, build-android]
+    needs: [validate-version, build-linux, build-windows, verify-windows-runtime, build-android, macos-check, security-audit]
     if: needs.validate-version.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -271,19 +331,22 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-linux
           path: dist
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-windows
           path: dist
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-android
           path: dist
@@ -302,7 +365,7 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Generate Build Provenance Attestations
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: |
             dist/VoiceGenderAnalyzer-linux-x86_64
@@ -341,8 +404,13 @@ jobs:
               dist/SHA256SUMS.txt
             gh release edit "$TAG" --notes-file "$RUNNER_TEMP/release_notes.md"
           else
+            EXTRA_ARGS=()
+            if [[ "$TAG" == *-* ]]; then
+              EXTRA_ARGS+=(--prerelease)
+            fi
             gh release create "$TAG" \
               --verify-tag \
+              "${EXTRA_ARGS[@]}" \
               --title "Voice Gender & Acoustic Analyzer $TAG" \
               --notes-file "$RUNNER_TEMP/release_notes.md" \
               dist/VoiceGenderAnalyzer-linux-x86_64 \

@@ -1,0 +1,263 @@
+// Tab 0: Overview (Warning, Depth-Aware Summary + Radar, 5 Pillar Cards + Observations)
+
+import { Theme } from "../theme.slint";
+import { PillarItem } from "../types.slint";
+import { I18n, LayoutState, PrefsState, ResultState, AppActions } from "../globals.slint";
+import { StudioCard, StudioButton, PillarCard, InteractiveChartBox } from "../components.slint";
+
+export component OverviewTab inherits VerticalLayout {
+    in property <string> quality-warning;
+    in property <string> summary-text;
+    in property <string> coaching-cta-label;
+    in property <image> radar-image;
+    in property <[PillarItem]> pillars;
+    in property <string> observations-text;
+
+    private property <bool> compact: LayoutState.compact-layout;
+    private property <bool> show-summary-prose: PrefsState.expl-mode != "expert";
+    private property <bool> show-norms: PrefsState.expl-mode != "beginner";
+
+    spacing: 14px;
+
+    if quality-warning != "": Rectangle {
+        border-radius: 10px;
+        background: Theme.warn-bg;
+        border-width: 1px;
+        border-color: Theme.warn-border;
+        VerticalLayout {
+            padding: 12px;
+            Text {
+                text: "⚠  " + quality-warning;
+                color: Theme.warn-txt;
+                font-size: 12px * Theme.scale;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    if !compact: HorizontalLayout {
+        spacing: 14px;
+
+        StudioCard {
+            horizontal-stretch: 1;
+            bg: show-summary-prose ? Theme.sum-bg : Theme.card-bg;
+            bdr: show-summary-prose ? Theme.sum-border : Theme.card-border;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: 8px;
+                    Text {
+                        text: show-summary-prose ? I18n.s.summary-title : I18n.s.set-expl;
+                        color: Theme.text;
+                        font-size: 14.5px * Theme.scale;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        for item in [
+                            { id: "beginner", lbl: I18n.s.expl-beg },
+                            { id: "combined", lbl: I18n.s.expl-comb },
+                            { id: "expert",   lbl: I18n.s.expl-exp },
+                        ]: StudioButton {
+                            label: item.lbl;
+                            min-height: 26px * Theme.scale;
+                            pad-x: 9px;
+                            font-sz: 11px * Theme.scale;
+                            bg: PrefsState.expl-mode == item.id ? Theme.primary-bg : Theme.sec-bg;
+                            hov-bg: PrefsState.expl-mode == item.id ? Theme.primary-hov : Theme.sec-hov;
+                            fg: PrefsState.expl-mode == item.id ? Theme.white : Theme.muted;
+                            clicked => { AppActions.set-expl(item.id); }
+                        }
+                    }
+                }
+
+                if show-summary-prose: Text {
+                    text: summary-text;
+                    color: Theme.text;
+                    font-size: 12.5px * Theme.scale;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+                if !show-summary-prose: Rectangle { vertical-stretch: 1; }
+
+                Rectangle { height: 1px; background: show-summary-prose ? Theme.sum-border : Theme.card-border; opacity: 0.6; }
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: 10px;
+                    Text {
+                        text: "★  " + I18n.s.coach-callout;
+                        color: Theme.text;
+                        font-size: 12px * Theme.scale;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        StudioButton {
+                            label: coaching-cta-label;
+                            bg: Theme.primary-bg;
+                            hov-bg: Theme.primary-hov;
+                            fg: Theme.white;
+                            radius: 16px;
+                            min-height: 32px * Theme.scale;
+                            max-height: 32px * Theme.scale;
+                            vertical-stretch: 0;
+                            clicked => { AppActions.select-tab(1); }
+                        }
+                    }
+                }
+            }
+        }
+
+        InteractiveChartBox {
+            property <float> r-scale: min(Theme.scale, 1.35);
+            width: 316px * r-scale;
+            height: 274px * r-scale;
+            chart-image: radar-image;
+            clickable: true;
+            hovered(nx, ny, inside) => { AppActions.radar-hover(nx, ny, inside); }
+            clicked-at(nx, ny) => { AppActions.radar-click(nx, ny); }
+        }
+    }
+
+    if compact: VerticalLayout {
+        spacing: 14px;
+
+        StudioCard {
+            bg: show-summary-prose ? Theme.sum-bg : Theme.card-bg;
+            bdr: show-summary-prose ? Theme.sum-border : Theme.card-border;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+                Text {
+                    text: show-summary-prose ? I18n.s.summary-title : I18n.s.set-expl;
+                    color: Theme.text;
+                    font-size: 14px * Theme.scale;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for item in [
+                        { id: "beginner", lbl: I18n.s.expl-beg },
+                        { id: "combined", lbl: I18n.s.expl-comb },
+                        { id: "expert",   lbl: I18n.s.expl-exp },
+                    ]: StudioButton {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        label: item.lbl;
+                        min-height: LayoutState.mobile-layout ? 40px : 30px * min(Theme.scale, 1.3);
+                        pad-x: 6px;
+                        font-sz: 11px * min(Theme.scale, 1.3);
+                        bg: PrefsState.expl-mode == item.id ? Theme.primary-bg : Theme.sec-bg;
+                        hov-bg: PrefsState.expl-mode == item.id ? Theme.primary-hov : Theme.sec-hov;
+                        fg: PrefsState.expl-mode == item.id ? Theme.white : Theme.muted;
+                        clicked => { AppActions.set-expl(item.id); }
+                    }
+                }
+                if show-summary-prose: Text {
+                    text: summary-text;
+                    color: Theme.text;
+                    font-size: 12.5px * Theme.scale;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: 1px; background: show-summary-prose ? Theme.sum-border : Theme.card-border; opacity: 0.6; }
+                Text {
+                    text: "★  " + I18n.s.coach-callout;
+                    color: Theme.text;
+                    font-size: 12px * Theme.scale;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+                StudioButton {
+                    label: coaching-cta-label;
+                    bg: Theme.primary-bg;
+                    hov-bg: Theme.primary-hov;
+                    fg: Theme.white;
+                    radius: 16px;
+                    min-width: 0px;
+                    min-height: 36px * min(Theme.scale, 1.25);
+                    font-sz: 12px * min(Theme.scale, 1.25);
+                    clicked => { AppActions.select-tab(1); }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            InteractiveChartBox {
+                property <float> r-scale: min(Theme.scale, 1.25);
+                width: min(root.width, 324px * r-scale);
+                height: min(root.width * 0.85, 276px * r-scale);
+                chart-image: radar-image;
+                clickable: true;
+                hovered(nx, ny, inside) => { AppActions.radar-hover(nx, ny, inside); }
+                clicked-at(nx, ny) => { AppActions.radar-click(nx, ny); }
+            }
+        }
+    }
+
+    if !compact: VerticalLayout {
+        spacing: 14px;
+        for row in 3: HorizontalLayout {
+            spacing: 14px;
+            if (row * 2) < pillars.length: PillarCard {
+                horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                p: pillars[row * 2];
+                show-norms: root.show-norms;
+                anim-t: ResultState.pillar-anim-t;
+                compact: false;
+                clicked => { AppActions.select-tab(pillars[row * 2].target-tab); }
+            }
+            if (row * 2 + 1) < pillars.length: PillarCard {
+                horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                p: pillars[row * 2 + 1];
+                show-norms: root.show-norms;
+                anim-t: ResultState.pillar-anim-t;
+                compact: false;
+                clicked => { AppActions.select-tab(pillars[row * 2 + 1].target-tab); }
+            }
+            if row == 2: StudioCard {
+                horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                accent-top: Theme.mint;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 8px;
+                    Text { text: I18n.s.obs-title; color: Theme.text; font-size: 13.5px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                    Text { text: observations-text; color: Theme.muted; font-size: 12px * Theme.scale; wrap: word-wrap; }
+                }
+            }
+        }
+    }
+
+    if compact: VerticalLayout {
+        spacing: 12px;
+        for p in pillars: PillarCard {
+            p: p;
+            show-norms: root.show-norms;
+            anim-t: ResultState.pillar-anim-t;
+            compact: true;
+            clicked => { AppActions.select-tab(p.target-tab); }
+        }
+        StudioCard {
+            accent-top: Theme.mint;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                Text { text: I18n.s.obs-title; color: Theme.text; font-size: 13.5px * min(Theme.scale, 1.4); font-weight: 700; wrap: word-wrap; }
+                Text { text: observations-text; color: Theme.muted; font-size: 12px * min(Theme.scale, 1.4); wrap: word-wrap; }
+            }
+        }
+    }
+}

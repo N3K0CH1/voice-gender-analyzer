@@ -1,0 +1,21 @@
+[package]
+name = "vga-icon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Zero-dependency procedural glossy SDF studio app icon renderer (Desktop, Windows ICO, Android Adaptive)"
+
+[features]
+default = []
+png = ["dep:png"]
+
+[dependencies]
+png = { workspace = true, optional = true }
+
+[[bin]]
+name = "vga-gen-android-icons"
+path = "src/bin/gen_android_icons.rs"
+required-features = ["png"]

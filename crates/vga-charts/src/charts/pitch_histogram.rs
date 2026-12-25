@@ -1,0 +1,232 @@
+//! Pitch Distribution Histogram chart (cached static base + hover tooltip overlay).
+
+use tiny_skia::{Paint, PathBuilder, Pixmap, Stroke};
+use vga_core::{
+    desk_str, fmt_c_template, hz_to_note, lang_idx, ui_str, FmtArg, VgaResult, DS_HIST_FRAMES_FMT,
+    U_CHART_HIST, U_TYP_FEMALE, U_TYP_MALE,
+};
+use crate::palette::{Canvas, Rgb, ThemePalette};
+use crate::text::{draw_text_c, draw_tooltip_c, measure_text_width, TextAlign};
+use super::{fin_hover, new_scaled_pixmap, RenderedImage};
+
+#[derive(Clone)]
+pub struct PitchHistogramBase {
+    pub pixmap: Pixmap,
+    pub scale: f32,
+    pub px0: f32,
+    pub py0: f32,
+    pub pw: f32,
+    pub ph: f32,
+    pub bins: [usize; 32],
+    pub max_bin: usize,
+    pub total_v: usize,
+    pub pal: ThemePalette,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_pitch_histogram_static(
+    c: &mut Canvas<'_>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    res: &VgaResult,
+    lang: &str,
+    pal: ThemePalette,
+) -> (f32, f32, f32, f32, [usize; 32], usize, usize) {
+    let li = lang_idx(lang);
+    let ml = 54.0f32;
+    let mr = 22.0f32;
+    let mt = 30.0f32;
+    let mb = 30.0f32;
+    let px0 = x + ml;
+    let py0 = y + mt;
+    let pw = (w - ml - mr).max(40.0);
+    let ph = (h - mt - mb).max(40.0);
+
+    let title = ui_str(li, U_CHART_HIST);
+    let p10 = if res.f0_p10.is_finite() { res.f0_p10 } else { 0.0 };
+    let p90 = if res.f0_p90.is_finite() { res.f0_p90 } else { 0.0 };
+    let p10_90 = format!("P10–P90: {p10:.0}–{p90:.0} Hz");
+    let p10_w = measure_text_width(&p10_90, 10.5, false);
+    let title_max = (w - 28.0 - p10_w - 12.0).max(80.0);
+    let title_fs = if measure_text_width(title, 12.5, true) > title_max {
+        if measure_text_width(title, 11.0, true) > title_max { 10.0 } else { 11.0 }
+    } else {
+        12.5
+    };
+    draw_text_c(c, title, x + 14.0, y + 8.0, title_max, title_fs, true, pal.text, TextAlign::Left);
+    draw_text_c(c, &p10_90, x + 14.0, y + 9.0, (w - 28.0).max(40.0), 10.5, false, pal.muted, TextAlign::Right);
+
+    c.fill_round_rect(px0, py0, pw, ph, 5.0, pal.chart_bg.opaque());
+    c.stroke_round_rect(px0, py0, pw, ph, 5.0, pal.grid.opaque(), 1.0);
+
+    let f_lo = 60.0f64;
+    let f_hi = 320.0f64;
+    let x_of = |hz: f64| -> f32 {
+        px0 + (((hz - f_lo) / (f_hi - f_lo)).clamp(0.0, 1.0) as f32) * pw
+    };
+
+    for hz in [80, 120, 160, 200, 240, 280, 320] {
+        let gx = x_of(hz as f64);
+        c.draw_line(gx, py0 + 1.0, gx, py0 + ph - 1.0, pal.grid.color(110), 1.0);
+        draw_text_c(c, &format!("{hz}"), gx - 16.0, py0 + ph + 5.0, 32.0, 10.0, false, pal.muted, TextAlign::Center);
+    }
+
+    const N_BINS: usize = 32;
+    let bin_w_hz = (f_hi - f_lo) / N_BINS as f64;
+    let mut bins = [0usize; N_BINS];
+    for &f in &res.modal_f0_values {
+        if f.is_finite() && f >= f_lo && f <= f_hi {
+            let bi = (((f - f_lo) / bin_w_hz) as usize).min(N_BINS - 1);
+            bins[bi] += 1;
+        }
+    }
+    let max_bin = bins.iter().copied().max().unwrap_or(1).max(1);
+    let total_v = res.modal_f0_values.len().max(1);
+
+    let bar_slot = pw / N_BINS as f32;
+    for (b, &cnt) in bins.iter().enumerate() {
+        if cnt == 0 {
+            continue;
+        }
+        let center_hz = f_lo + (b as f64 + 0.5) * bin_w_hz;
+        let col = pal.chart_bg.blend(pal.pitch_zone_color(center_hz), 0.56);
+        let bh = (cnt as f32 / max_bin as f32) * (ph * 0.85);
+        let bx = px0 + b as f32 * bar_slot + 1.0;
+        let bw = (bar_slot - 2.0).max(2.0);
+        c.fill_round_rect(bx, py0 + ph - 1.0 - bh, bw, bh, 3.0, col.opaque());
+    }
+
+    let xf = c.xform();
+    let draw_gauss = |c: &mut Canvas<'_>, mu: f64, sigma: f64, col: Rgb, label: &str| {
+        let mut pb = PathBuilder::new();
+        let steps = 120usize;
+        for s in 0..=steps {
+            let hz = f_lo + (s as f64 / steps as f64) * (f_hi - f_lo);
+            let z = (hz - mu) / sigma;
+            let g = (-0.5 * z * z).exp();
+            let gx = x_of(hz);
+            let gy = py0 + ph - 1.0 - (g as f32) * (ph * 0.82);
+            if s == 0 {
+                pb.move_to(gx, gy);
+            } else {
+                pb.line_to(gx, gy);
+            }
+        }
+        if let Some(path) = pb.finish() {
+            let mut paint = Paint { anti_alias: true, ..Paint::default() };
+            paint.set_color(col.opaque());
+            c.pm.stroke_path(&path, &paint, &Stroke { width: 1.9, ..Stroke::default() }, xf, None);
+        }
+        let lx = x_of(mu);
+        draw_text_c(c, label, lx - 55.0, py0 + 6.0, 110.0, 10.0, true, col, TextAlign::Center);
+    };
+    draw_gauss(c, 120.0, 18.0, pal.male, ui_str(li, U_TYP_MALE));
+    draw_gauss(c, 212.0, 22.0, pal.female, ui_str(li, U_TYP_FEMALE));
+
+    if res.f0_median.is_finite() && res.f0_median >= f_lo && res.f0_median <= f_hi {
+        let mx = x_of(res.f0_median);
+        c.draw_line(mx, py0 + 2.0, mx, py0 + ph - 2.0, pal.needle.opaque(), 2.0);
+    }
+
+    (px0, py0, pw, ph, bins, max_bin, total_v)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_pitch_histogram_base(
+    res: &VgaResult,
+    lang: &str,
+    dark: bool,
+    w: u32,
+    h: u32,
+    scale: f32,
+    draw_card_frame: bool,
+) -> PitchHistogramBase {
+    let pal = ThemePalette::for_mode(dark);
+    let (mut pm, wf, hf, s) = new_scaled_pixmap(w, h, scale, pal.card_bg);
+    let mut c = Canvas::new(&mut pm, s);
+    if draw_card_frame {
+        c.draw_studio_card(pal, 0.0, 0.0, wf, hf, 6.0, pal.card_bg, pal.card_border);
+    }
+    let (px0, py0, pw, ph, bins, max_bin, total_v) =
+        draw_pitch_histogram_static(&mut c, 0.0, 0.0, wf, hf, res, lang, pal);
+    PitchHistogramBase {
+        pixmap: pm,
+        scale: s,
+        px0,
+        py0,
+        pw,
+        ph,
+        bins,
+        max_bin,
+        total_v,
+        pal,
+    }
+}
+
+pub fn composite_pitch_histogram_overlay(
+    base: &PitchHistogramBase,
+    lang: &str,
+    hover_xy: Option<(f32, f32)>,
+) -> RenderedImage {
+    let mut pm = base.pixmap.clone();
+    if let Some((mx, my)) = fin_hover(hover_xy) {
+        if mx >= base.px0 && mx <= base.px0 + base.pw && my >= base.py0 && my <= base.py0 + base.ph {
+            let mut c = Canvas::new(&mut pm, base.scale);
+            let li = lang_idx(lang);
+            const N_BINS: usize = 32;
+            let f_lo = 60.0f64;
+            let f_hi = 320.0f64;
+            let bin_w_hz = (f_hi - f_lo) / N_BINS as f64;
+            let b = (((mx - base.px0) / base.pw * N_BINS as f32) as usize).min(N_BINS - 1);
+            let cnt = base.bins[b];
+            if cnt > 0 {
+                let center_hz = f_lo + (b as f64 + 0.5) * bin_w_hz;
+                let col = base.pal.chart_bg.blend(base.pal.pitch_zone_color(center_hz), 0.90);
+                let bar_slot = base.pw / N_BINS as f32;
+                let bh = (cnt as f32 / base.max_bin as f32) * (base.ph * 0.85);
+                let bx = base.px0 + b as f32 * bar_slot + 1.0;
+                let bw = (bar_slot - 2.0).max(2.0);
+                c.fill_round_rect(bx, base.py0 + base.ph - 1.0 - bh, bw, bh, 3.0, col.opaque());
+            }
+            let b0 = f_lo + b as f64 * bin_w_hz;
+            let b1 = b0 + bin_w_hz;
+            let pct = 100.0 * (cnt as f64) / (base.total_v as f64);
+            let l1 = format!("{b0:.0}–{b1:.0} Hz ({})", hz_to_note(0.5 * (b0 + b1)));
+            let l2 = fmt_c_template(
+                desk_str(li, DS_HIST_FRAMES_FMT),
+                &[FmtArg::Int(cnt as i64), FmtArg::Float(pct)],
+            );
+            draw_tooltip_c(&mut c, base.pal, mx, my, base.px0, base.py0, base.px0 + base.pw, base.py0 + base.ph, &l1, &l2);
+        }
+    }
+    RenderedImage::from_pixmap(pm)
+}
+
+/// Pitch Distribution Histogram into an arbitrary sub-rect for Report Card export.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_pitch_histogram_into(
+    c: &mut Canvas<'_>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    res: &VgaResult,
+    lang: &str,
+    pal: ThemePalette,
+) {
+    let _ = draw_pitch_histogram_static(c, x, y, w, h, res, lang, pal);
+}
+
+pub fn render_pitch_histogram(
+    res: &VgaResult,
+    lang: &str,
+    dark: bool,
+    w: u32,
+    h: u32,
+    hover_xy: Option<(f32, f32)>,
+) -> RenderedImage {
+    let base = render_pitch_histogram_base(res, lang, dark, w, h, 1.0, true);
+    composite_pitch_histogram_overlay(&base, lang, hover_xy)
+}

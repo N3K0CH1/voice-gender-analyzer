@@ -7,11 +7,15 @@ default: linux
 		echo "[Hint] Skipping Windows build (install mingw-w64 / x86_64-w64-mingw32-gcc to also build Windows PE32+)."; \
 	fi
 	@TC="$${VGA_ANDROID_TOOLCHAIN:-$$HOME/.local/vga-android-toolchain}"; \
-	if [ -x "$$TC/jdk-17/bin/javac" ] && [ -x "$$TC/sdk/build-tools/35.0.0/aapt2" ] && \
+	SDK_OK=0; \
+	if [ -d "$$TC/sdk/build-tools" ] || [ -d "$${ANDROID_HOME:-/nonexistent}/build-tools" ] || [ -d "$${ANDROID_SDK_ROOT:-/nonexistent}/build-tools" ]; then SDK_OK=1; fi; \
+	JDK_OK=0; \
+	if [ -x "$$TC/jdk-17/bin/javac" ] || [ -x "$${JAVA_HOME:-/nonexistent}/bin/javac" ] || command -v javac >/dev/null 2>&1; then JDK_OK=1; fi; \
+	if [ "$$SDK_OK" = "1" ] && [ "$$JDK_OK" = "1" ] && \
 	   { [ -n "$${VGA_ANDROID_KEY_PASS:-}" ] || [ -n "$${VGA_ANDROID_KEY_PASS_FILE:-}" ] || [ -r "$$HOME/.config/vga-release-signing.pass" ]; }; then \
 		$(MAKE) android; \
 	else \
-		echo "[Hint] Run 'make toolchain && VGA_ANDROID_KEY_PASS=... make android' to also build the Android Universal APK."; \
+		echo "[Hint] Run 'make toolchain && VGA_ANDROID_KEY_PASS=... make android' to also build the Android APKs."; \
 	fi
 
 all: linux windows android
@@ -38,9 +42,9 @@ test-core:
 	bash tests/run_qa_all.sh --core-only
 
 clean:
-	rm -rf android/build build tests/build target
+	rm -rf android/build build tests/build target scripts/__pycache__
 
 distclean: clean
 	rm -f VoiceGenderAnalyzer-linux-x86_64 VoiceGenderAnalyzer-windows-x86_64.exe \
 	      VoiceGenderAnalyzer-android-arm64-v8a.apk VoiceGenderAnalyzer-android-x86_64.apk \
-	      VoiceGenderAnalyzer-android-universal.apk
+	      VoiceGenderAnalyzer-android-universal.apk SHA256SUMS.txt

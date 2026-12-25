@@ -1,3 +1,4 @@
+// Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0 (+ Section 7(b)/(c) Attribution Notice)
 package com.n3k0ch1.vga;
 
 import android.content.Context;
@@ -13,21 +14,42 @@ import android.media.audiofx.NoiseSuppressor;
 import android.os.Build;
 import android.os.Looper;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Hardened Android Audio I/O engine backing the Rust + Slint UI:
- * - LiveRecorder: real-time AudioRecord capture streaming PCM16 chunks directly to Rust LiveCaptureShared
- * - AudioPlayer: deep-buffered AudioTrack with AudioFocusRequest, lock-free seek, and live raw<->boost swap
+ * - Offloads blocking AudioRecord/AudioTrack joins onto a dedicated single-thread control executor
+ *   so Android's Main UI thread (onPause/onStop/onDestroy) never stalls.
+ * - LiveRecorder reports whether OS NoiseSuppressor attached (`osDenoised`) so Rust avoids double-denoising.
+ * - AudioPlayer caches both raw and boosted PCM16 buffers in Java ONCE per clip (zero JNI copy on play/boost).
  */
 public final class AudioEngine {
+    private static final ExecutorService CTL_EXEC = Executors.newSingleThreadExecutor(new ThreadFactory() {
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "VgaAudioCtl");
+            t.setDaemon(true);
+            return t;
+        }
+    });
+
     private AudioEngine() {}
+
+    static void runCtlAsync(Runnable r) {
+        try {
+            CTL_EXEC.execute(r);
+        } catch (Throwable ignored) {}
+    }
 
     public static final class LiveRecorder {
         public interface ChunkSink {
+            void onStarted(boolean osDenoised);
             void onPcmChunk(short[] samples, int count, int sampleRate);
-            void onError(String message);
+            void onErrorCode(String code, int errNum, String detail);
         }
 
         private final AtomicBoolean active = new AtomicBoolean(false);
@@ -38,21 +60,48 @@ public final class AudioEngine {
         private volatile Thread thread;
 
         public void setPaused(boolean paused) {
+            final AudioRecord oldRec;
+            final Thread oldThread;
             synchronized (this) {
                 pausedFlag = paused;
                 if (paused) {
                     sessionGen.incrementAndGet();
                     active.set(false);
+                    oldThread = thread;
+                    thread = null;
+                    synchronized (recordLock) {
+                        oldRec = activeRecord;
+                        activeRecord = null;
+                    }
+                } else {
+                    oldRec = null;
+                    oldThread = null;
                 }
             }
             if (paused) {
-                joinThread();
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    runCtlAsync(new Runnable() {
+                        @Override public void run() { joinThread(oldRec, oldThread); }
+                    });
+                } else {
+                    joinThread(oldRec, oldThread);
+                }
             }
         }
 
         public boolean start(final int micMode, final ChunkSink sink) {
-            if (pausedFlag || active.get()) return false;
-            joinThread();
+            final AudioRecord prevRec;
+            final Thread prevThread;
+            synchronized (this) {
+                if (pausedFlag || active.get()) return false;
+                prevThread = thread;
+                thread = null;
+                synchronized (recordLock) {
+                    prevRec = activeRecord;
+                    activeRecord = null;
+                }
+            }
+            joinThread(prevRec, prevThread);
             if (pausedFlag) return false;
             final int startGen = sessionGen.get();
 
@@ -98,13 +147,14 @@ public final class AudioEngine {
             }
 
             if (ar == null) {
-                if (sink != null) sink.onError("Could not initialize Android microphone.");
+                if (sink != null) sink.onErrorCode("mic_init", 0, "");
                 return false;
             }
 
             final AudioRecord rec = ar;
             NoiseSuppressor localNs = null;
             AcousticEchoCanceler localAec = null;
+            boolean osDenoised = false;
             if (micMode == 0) {
                 try {
                     int sid = rec.getAudioSessionId();
@@ -112,7 +162,9 @@ public final class AudioEngine {
                         if (NoiseSuppressor.isAvailable()) {
                             NoiseSuppressor ns = NoiseSuppressor.create(sid);
                             if (ns != null) {
-                                ns.setEnabled(true);
+                                if (ns.setEnabled(true) == 0 && ns.getEnabled()) {
+                                    osDenoised = true;
+                                }
                                 localNs = ns;
                             }
                         }
@@ -129,6 +181,7 @@ public final class AudioEngine {
 
             final NoiseSuppressor sessionNs = localNs;
             final AcousticEchoCanceler sessionAec = localAec;
+            final boolean reportedOsDenoised = osDenoised;
             final int sr = chosenSr;
             final int readChunk = Math.max(512, sr / 40); // ~25 ms low-latency chunks
             final int myGen;
@@ -163,9 +216,12 @@ public final class AudioEngine {
                                 if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                                     if (sessionGen.get() == myGen) {
                                         active.set(false);
-                                        if (sink != null) sink.onError("Could not start microphone capture.");
+                                        if (sink != null) sink.onErrorCode("mic_start", 0, "");
                                     }
                                     return;
+                                }
+                                if (sessionGen.get() == myGen && active.get() && sink != null) {
+                                    sink.onStarted(reportedOsDenoised);
                                 }
                                 while (active.get() && sessionGen.get() == myGen) {
                                     int n = rec.read(chunk, 0, chunk.length);
@@ -174,14 +230,15 @@ public final class AudioEngine {
                                         if (sink != null) sink.onPcmChunk(chunk, n, sr);
                                     } else if (n < 0) {
                                         if (sessionGen.get() == myGen && active.compareAndSet(true, false) && sink != null) {
-                                            sink.onError("Microphone read error (" + n + ").");
+                                            sink.onErrorCode("mic_read", n, "");
                                         }
                                         break;
                                     }
                                 }
                             } catch (Throwable t) {
                                 if (sessionGen.get() == myGen && active.compareAndSet(true, false) && sink != null) {
-                                    sink.onError("Live recording error: " + t.getMessage());
+                                    String msg = (t.getMessage() != null) ? t.getMessage() : "";
+                                    sink.onErrorCode("mic_start", 0, msg);
                                 }
                             } finally {
                                 if (sessionGen.get() == myGen) {
@@ -218,23 +275,16 @@ public final class AudioEngine {
             return true;
         }
 
-        private void stopActiveRecordNow() {
-            synchronized (recordLock) {
-                if (activeRecord != null) {
-                    try { activeRecord.stop(); } catch (Throwable ignored) {}
+        private void joinThread(final AudioRecord recToStop, final Thread capT) {
+            if (recToStop != null) {
+                synchronized (recordLock) {
+                    if (capT == null || capT.isAlive()) {
+                        try { recToStop.stop(); } catch (Throwable ignored) {}
+                    }
                 }
             }
-        }
-
-        private void joinThread() {
-            Thread capT;
-            synchronized (this) {
-                capT = thread;
-            }
-            stopActiveRecordNow();
             if (capT != null && capT != Thread.currentThread()) {
-                long waitMs = (Looper.myLooper() == Looper.getMainLooper()) ? 100L : 250L;
-                try { capT.join(waitMs); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                try { capT.join(250L); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
             }
             synchronized (this) {
                 if (thread == capT && (capT == null || !capT.isAlive())) thread = null;
@@ -242,11 +292,25 @@ public final class AudioEngine {
         }
 
         public void stop() {
+            final AudioRecord oldRec;
+            final Thread oldThread;
             synchronized (this) {
                 sessionGen.incrementAndGet();
                 active.set(false);
+                oldThread = thread;
+                thread = null;
+                synchronized (recordLock) {
+                    oldRec = activeRecord;
+                    activeRecord = null;
+                }
             }
-            joinThread();
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                runCtlAsync(new Runnable() {
+                    @Override public void run() { joinThread(oldRec, oldThread); }
+                });
+            } else {
+                joinThread(oldRec, oldThread);
+            }
         }
 
         public boolean isRecording() {
@@ -262,6 +326,9 @@ public final class AudioEngine {
         private final AtomicInteger pendingSeekSample = new AtomicInteger(-1);
         private volatile boolean pausedFlag = false;
         private volatile AudioTrack activeTrack;
+        private volatile short[] cachedRaw;
+        private volatile short[] cachedBoost;
+        private volatile boolean cachedUseBoost = true;
         private volatile short[] activePcm;
         private volatile int activeSr = 44100;
         private volatile int totalSamples = 0;
@@ -270,14 +337,58 @@ public final class AudioEngine {
         private volatile long fallbackAnchorNs = 0L;
         private volatile Thread thread;
 
-        public void updatePcmSource(short[] pcm) {
-            if (pcm != null && pcm.length == totalSamples) {
-                double curSec = getCurrentPositionSec();
-                activePcm = pcm;
-                if (playing.get()) {
-                    seekToSec(curSec);
+        /** Cache both raw & boosted PCM16 arrays once per loaded clip (zero JNI copy on play/boost). */
+        public void setBuffers(short[] raw, short[] boost, int sampleRate, boolean useBoost) {
+            stop();
+            synchronized (lifecycleLock) {
+                cachedRaw = raw;
+                cachedBoost = (boost != null && raw != null && boost.length == raw.length) ? boost : raw;
+                cachedUseBoost = useBoost;
+                activeSr = (sampleRate > 0) ? sampleRate : 44100;
+                activePcm = useBoost ? cachedBoost : cachedRaw;
+                totalSamples = (activePcm != null) ? activePcm.length : 0;
+                anchorSample = 0;
+                pendingSeekSample.set(-1);
+            }
+        }
+
+        public void setBoost(boolean useBoost) {
+            boolean shouldSeek = false;
+            double curSec = 0.0;
+            synchronized (lifecycleLock) {
+                cachedUseBoost = useBoost;
+                short[] next = useBoost ? cachedBoost : cachedRaw;
+                if (next != null && next.length == totalSamples) {
+                    curSec = getCurrentPositionSec();
+                    activePcm = next;
+                    shouldSeek = playing.get();
                 }
             }
+            if (shouldSeek) {
+                seekToSec(curSec);
+            }
+        }
+
+        public void clearBuffers() {
+            stop();
+            synchronized (lifecycleLock) {
+                cachedRaw = null;
+                cachedBoost = null;
+                activePcm = null;
+                totalSamples = 0;
+                anchorSample = 0;
+            }
+        }
+
+        public boolean playCachedFrom(final Context ctx, final double startSec) {
+            final short[] src;
+            final int sr;
+            synchronized (lifecycleLock) {
+                src = cachedUseBoost ? cachedBoost : cachedRaw;
+                sr = activeSr;
+            }
+            if (src == null || src.length == 0 || sr <= 0) return false;
+            return playFrom(ctx, src, sr, startSec);
         }
 
         private int computeCurrentPlayedSample(AudioTrack t, int n, int sr) {
@@ -318,33 +429,38 @@ public final class AudioEngine {
             return Math.max(0.0, Math.min((double) n / (double) sr, (double) anchorSample / (double) sr));
         }
 
-        public void seekToSec(double targetSec) {
+        public boolean seekToSec(double targetSec) {
             int n = totalSamples;
             int sr = activeSr;
-            if (n <= 0 || sr <= 0) return;
+            if (n <= 0 || sr <= 0 || activePcm == null) return false;
             int sIdx = (int) Math.round(targetSec * sr);
             if (sIdx < 0) sIdx = 0;
             if (sIdx >= n) sIdx = n - 1;
             if (!playing.get()) {
                 anchorSample = sIdx;
-                return;
+                return false;
             }
             pendingSeekSample.set(sIdx);
             synchronized (trackLock) {
                 trackLock.notifyAll();
             }
+            return true;
         }
 
         public void setPaused(boolean paused) {
-            Thread t = null;
+            final Thread t;
             synchronized (lifecycleLock) {
                 pausedFlag = paused;
-                if (paused) {
-                    t = stopLocked();
-                }
+                t = paused ? stopLocked() : null;
             }
             if (t != null) {
-                joinPlayThread(t);
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    runCtlAsync(new Runnable() {
+                        @Override public void run() { joinPlayThread(t); }
+                    });
+                } else {
+                    joinPlayThread(t);
+                }
             }
         }
 
@@ -373,214 +489,210 @@ public final class AudioEngine {
                 playing.set(true);
 
                 playThread = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
-                    } catch (Throwable ignored) {}
+                    @Override
+                    public void run() {
+                        try {
+                            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
+                        } catch (Throwable ignored) {}
 
-                    AudioTrack track = null;
-                    boolean naturalEnd = false;
-                    AudioManager am = (ctx != null)
-                        ? (AudioManager) ctx.getApplicationContext().getSystemService(Context.AUDIO_SERVICE)
-                        : null;
-                    AudioFocusRequest focusReq = null;
-                    boolean focusGranted = false;
-                    final AudioManager.OnAudioFocusChangeListener focusListener = new AudioManager.OnAudioFocusChangeListener() {
-                        @Override
-                        public void onAudioFocusChange(int focusChange) {
-                            if ((focusChange == AudioManager.AUDIOFOCUS_LOSS
-                                    || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
-                                    && mySession == sessionSeq.get()) {
-                                synchronized (trackLock) {
-                                    AudioTrack t = activeTrack;
-                                    if (t != null && pcmLen > 0) {
-                                        anchorSample = computeCurrentPlayedSample(t, pcmLen, sampleRate);
+                        AudioTrack track = null;
+                        boolean naturalEnd = false;
+                        AudioManager am = (ctx != null)
+                            ? (AudioManager) ctx.getApplicationContext().getSystemService(Context.AUDIO_SERVICE)
+                            : null;
+                        AudioFocusRequest focusReq = null;
+                        boolean focusGranted = false;
+                        final AudioManager.OnAudioFocusChangeListener focusListener = new AudioManager.OnAudioFocusChangeListener() {
+                            @Override
+                            public void onAudioFocusChange(int focusChange) {
+                                if ((focusChange == AudioManager.AUDIOFOCUS_LOSS
+                                        || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+                                        && mySession == sessionSeq.get()) {
+                                    synchronized (trackLock) {
+                                        AudioTrack t = activeTrack;
+                                        if (t != null && pcmLen > 0) {
+                                            anchorSample = computeCurrentPlayedSample(t, pcmLen, sampleRate);
+                                        }
+                                        playing.set(false);
+                                        trackLock.notifyAll();
                                     }
-                                    playing.set(false);
-                                    trackLock.notifyAll();
                                 }
                             }
-                        }
-                    };
-                    try {
-                        int minB = AudioTrack.getMinBufferSize(
-                            sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
-                        );
-                        if (minB <= 0) minB = 8192;
-                        int targetB = ((sampleRate * 80) / 100) * 2;
-                        int bufB = Math.max(minB * 6, Math.max(65536, targetB));
-                        bufB = (bufB + 1) & ~1;
-                        final int bufSamples = bufB / 2;
+                        };
+                        try {
+                            int minB = AudioTrack.getMinBufferSize(
+                                sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
+                            );
+                            if (minB <= 0) minB = 8192;
+                            int targetB = ((sampleRate * 80) / 100) * 2;
+                            int bufB = Math.max(minB * 6, Math.max(65536, targetB));
+                            bufB = (bufB + 1) & ~1;
+                            final int bufSamples = bufB / 2;
 
-                        AudioAttributes attrs = new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build();
-                        AudioFormat af = new AudioFormat.Builder()
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .build();
-                        track = new AudioTrack(
-                            attrs, af, bufB, AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE
-                        );
-                        if (track.getState() != AudioTrack.STATE_INITIALIZED) return;
-                        if (!playing.get() || mySession != sessionSeq.get()) return;
-
-                        if (am != null) {
-                            try {
-                                if (Build.VERSION.SDK_INT >= 26) {
-                                    focusReq = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                                        .setAudioAttributes(attrs)
-                                        .setOnAudioFocusChangeListener(focusListener)
-                                        .build();
-                                    focusGranted = (am.requestAudioFocus(focusReq) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
-                                } else {
-                                    focusGranted = (am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC,
-                                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
-                                }
-                            } catch (Exception ignored) {}
-                        }
-
-                        int off = startOff;
-                        final int chunkSamples = 4096;
-                        synchronized (trackLock) {
+                            AudioAttributes attrs = new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build();
+                            AudioFormat af = new AudioFormat.Builder()
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .build();
+                            track = new AudioTrack(
+                                attrs, af, bufB, AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE
+                            );
+                            if (track.getState() != AudioTrack.STATE_INITIALIZED) return;
                             if (!playing.get() || mySession != sessionSeq.get()) return;
-                            activeTrack = track;
-                            anchorSample = off;
-                            headBaseFrames = track.getPlaybackHeadPosition() & 0xFFFFFFFFL;
-                            int primeGoal = Math.min(bufSamples, pcmLen - off);
-                            int primed = 0;
-                            short[] initSrc = activePcm;
-                            while (primed < primeGoal && off < pcmLen && initSrc != null && initSrc.length >= pcmLen) {
-                                int pc = Math.min(chunkSamples, Math.min(primeGoal - primed, pcmLen - off));
-                                int pw = track.write(initSrc, off, pc, AudioTrack.WRITE_NON_BLOCKING);
-                                if (pw <= 0) break;
-                                off += pw;
-                                primed += pw;
-                            }
-                            fallbackAnchorNs = System.nanoTime();
-                            if (playing.get() && mySession == sessionSeq.get()) {
-                                track.play();
-                            }
-                        }
 
-                        final long maxDrainMs = Math.max(1200L, (bufSamples * 1000L) / Math.max(1, sampleRate) + 400L);
-                        while (playing.get() && mySession == sessionSeq.get()) {
-                            int seek = pendingSeekSample.get();
-                            if (seek >= 0) {
-                                try { track.pause(); } catch (Exception ignored) {}
-                                try { track.flush(); } catch (Exception ignored) {}
-                                off = Math.max(0, Math.min(pcmLen - 1, seek));
-                                synchronized (trackLock) {
-                                    if (!playing.get() || mySession != sessionSeq.get()) break;
-                                    anchorSample = off;
-                                    headBaseFrames = track.getPlaybackHeadPosition() & 0xFFFFFFFFL;
-                                    fallbackAnchorNs = System.nanoTime();
-                                    pendingSeekSample.compareAndSet(seek, -1);
-                                }
+                            if (am != null) {
+                                try {
+                                    if (Build.VERSION.SDK_INT >= 26) {
+                                        focusReq = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                                            .setAudioAttributes(attrs)
+                                            .setOnAudioFocusChangeListener(focusListener)
+                                            .build();
+                                        focusGranted = (am.requestAudioFocus(focusReq) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+                                    } else {
+                                        focusGranted = (am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC,
+                                            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+                                    }
+                                } catch (Exception ignored) {}
+                            }
+
+                            int off = startOff;
+                            final int chunkSamples = 4096;
+                            synchronized (trackLock) {
+                                if (!playing.get() || mySession != sessionSeq.get()) return;
+                                activeTrack = track;
+                                anchorSample = off;
+                                headBaseFrames = track.getPlaybackHeadPosition() & 0xFFFFFFFFL;
                                 int primeGoal = Math.min(bufSamples, pcmLen - off);
                                 int primed = 0;
-                                short[] sSrc = activePcm;
-                                while (primed < primeGoal && off < pcmLen && sSrc != null && sSrc.length >= pcmLen) {
+                                short[] initSrc = activePcm;
+                                while (primed < primeGoal && off < pcmLen && initSrc != null && initSrc.length >= pcmLen) {
                                     int pc = Math.min(chunkSamples, Math.min(primeGoal - primed, pcmLen - off));
-                                    int pw = track.write(sSrc, off, pc, AudioTrack.WRITE_NON_BLOCKING);
+                                    int pw = track.write(initSrc, off, pc, AudioTrack.WRITE_NON_BLOCKING);
                                     if (pw <= 0) break;
                                     off += pw;
                                     primed += pw;
                                 }
+                                fallbackAnchorNs = System.nanoTime();
                                 if (playing.get() && mySession == sessionSeq.get()) {
-                                    try { track.play(); } catch (Exception ignored) {}
+                                    track.play();
                                 }
-                                continue;
                             }
 
-                            if (off >= pcmLen) {
-                                long drainStartMs = System.currentTimeMillis();
-                                boolean seekedDuringDrain = false;
-                                while (playing.get() && mySession == sessionSeq.get()) {
-                                    if (pendingSeekSample.get() >= 0) {
-                                        seekedDuringDrain = true;
-                                        break;
+                            final long maxDrainMs = Math.max(1200L, (bufSamples * 1000L) / Math.max(1, sampleRate) + 400L);
+                            while (playing.get() && mySession == sessionSeq.get()) {
+                                int seek = pendingSeekSample.get();
+                                if (seek >= 0) {
+                                    try { track.pause(); } catch (Exception ignored) {}
+                                    try { track.flush(); } catch (Exception ignored) {}
+                                    off = Math.max(0, Math.min(pcmLen - 1, seek));
+                                    synchronized (trackLock) {
+                                        if (!playing.get() || mySession != sessionSeq.get()) break;
+                                        anchorSample = off;
+                                        headBaseFrames = track.getPlaybackHeadPosition() & 0xFFFFFFFFL;
+                                        fallbackAnchorNs = System.nanoTime();
+                                        pendingSeekSample.compareAndSet(seek, -1);
                                     }
-                                    long head = 0L;
-                                    try { head = track.getPlaybackHeadPosition() & 0xFFFFFFFFL; } catch (Exception ignored) {}
-                                    long played = (long) anchorSample + Math.max(0L, head - headBaseFrames);
-                                    if (played >= pcmLen) break;
-                                    if (System.currentTimeMillis() - drainStartMs >= maxDrainMs) break;
+                                    int primeGoal = Math.min(bufSamples, pcmLen - off);
+                                    int primed = 0;
+                                    short[] sSrc = activePcm;
+                                    while (primed < primeGoal && off < pcmLen && sSrc != null && sSrc.length >= pcmLen) {
+                                        int pc = Math.min(chunkSamples, Math.min(primeGoal - primed, pcmLen - off));
+                                        int pw = track.write(sSrc, off, pc, AudioTrack.WRITE_NON_BLOCKING);
+                                        if (pw <= 0) break;
+                                        off += pw;
+                                        primed += pw;
+                                    }
+                                    if (playing.get() && mySession == sessionSeq.get()) {
+                                        try { track.play(); } catch (Exception ignored) {}
+                                    }
+                                    continue;
+                                }
+
+                                if (off >= pcmLen) {
+                                    long drainStartMs = System.currentTimeMillis();
+                                    boolean seekedDuringDrain = false;
+                                    while (playing.get() && mySession == sessionSeq.get()) {
+                                        if (pendingSeekSample.get() >= 0) {
+                                            seekedDuringDrain = true;
+                                            break;
+                                        }
+                                        long head = 0L;
+                                        try { head = track.getPlaybackHeadPosition() & 0xFFFFFFFFL; } catch (Exception ignored) {}
+                                        long played = (long) anchorSample + Math.max(0L, head - headBaseFrames);
+                                        if (played >= pcmLen) break;
+                                        if (System.currentTimeMillis() - drainStartMs >= maxDrainMs) break;
+                                        synchronized (trackLock) {
+                                            if (!playing.get() || mySession != sessionSeq.get() || pendingSeekSample.get() >= 0) continue;
+                                            try { trackLock.wait(15L); } catch (InterruptedException ie) { break; }
+                                        }
+                                    }
+                                    if (seekedDuringDrain) continue;
+                                    naturalEnd = playing.get() && (mySession == sessionSeq.get());
+                                    break;
+                                }
+
+                                short[] src = activePcm;
+                                if (src == null || src.length < pcmLen) break;
+                                int cnt = Math.min(chunkSamples, pcmLen - off);
+                                int written = track.write(src, off, cnt, AudioTrack.WRITE_NON_BLOCKING);
+                                if (written > 0) {
+                                    off += written;
+                                } else if (written < 0) {
+                                    break;
+                                } else if (pendingSeekSample.get() >= 0) {
+                                    continue;
+                                } else if (!playing.get() || mySession != sessionSeq.get()) {
+                                    break;
+                                } else {
                                     synchronized (trackLock) {
                                         if (!playing.get() || mySession != sessionSeq.get() || pendingSeekSample.get() >= 0) continue;
-                                        try { trackLock.wait(15L); } catch (InterruptedException ie) { break; }
+                                        try { trackLock.wait(10L); } catch (InterruptedException ie) { break; }
                                     }
                                 }
-                                if (seekedDuringDrain) continue;
-                                naturalEnd = playing.get() && (mySession == sessionSeq.get());
-                                break;
                             }
-
-                            short[] src = activePcm;
-                            if (src == null || src.length < pcmLen) break;
-                            int cnt = Math.min(chunkSamples, pcmLen - off);
-                            int written = track.write(src, off, cnt, AudioTrack.WRITE_NON_BLOCKING);
-                            if (written > 0) {
-                                off += written;
-                            } else if (written < 0) {
-                                break;
-                            } else if (pendingSeekSample.get() >= 0) {
-                                continue;
-                            } else if (!playing.get() || mySession != sessionSeq.get()) {
-                                break;
-                            } else {
-                                synchronized (trackLock) {
-                                    if (!playing.get() || mySession != sessionSeq.get() || pendingSeekSample.get() >= 0) continue;
-                                    try { trackLock.wait(10L); } catch (InterruptedException ie) { break; }
+                        } catch (Throwable ignored) {
+                        } finally {
+                            synchronized (trackLock) {
+                                if (track != null && !naturalEnd && mySession == sessionSeq.get() && pcmLen > 0 && playing.get()) {
+                                    anchorSample = computeCurrentPlayedSample(track, pcmLen, sampleRate);
+                                }
+                                if (activeTrack == track) {
+                                    activeTrack = null;
+                                }
+                                if (track != null) {
+                                    try { track.pause(); } catch (Exception ignored) {}
+                                    try { track.flush(); } catch (Exception ignored) {}
+                                    try { track.release(); } catch (Exception ignored) {}
                                 }
                             }
-                        }
-                    } catch (Throwable ignored) {
-                    } finally {
-                        synchronized (trackLock) {
-                            if (track != null && !naturalEnd && mySession == sessionSeq.get() && pcmLen > 0 && playing.get()) {
-                                anchorSample = computeCurrentPlayedSample(track, pcmLen, sampleRate);
+                            if (mySession == sessionSeq.get()) {
+                                if (naturalEnd) anchorSample = 0;
+                                fallbackAnchorNs = 0L;
+                                playing.set(false);
                             }
-                            if (activeTrack == track) {
-                                activeTrack = null;
+                            if (am != null && focusGranted) {
+                                try {
+                                    if (Build.VERSION.SDK_INT >= 26 && focusReq != null) {
+                                        am.abandonAudioFocusRequest(focusReq);
+                                    } else {
+                                        am.abandonAudioFocus(focusListener);
+                                    }
+                                } catch (Exception ignored) {}
                             }
-                            if (track != null) {
-                                try { track.pause(); } catch (Exception ignored) {}
-                                try { track.flush(); } catch (Exception ignored) {}
-                                try { track.release(); } catch (Exception ignored) {}
-                            }
-                        }
-                        if (mySession == sessionSeq.get()) {
-                            if (naturalEnd) anchorSample = 0;
-                            fallbackAnchorNs = 0L;
-                            playing.set(false);
-                        }
-                        if (am != null && focusGranted) {
-                            try {
-                                if (Build.VERSION.SDK_INT >= 26 && focusReq != null) {
-                                    am.abandonAudioFocusRequest(focusReq);
-                                } else {
-                                    am.abandonAudioFocus(focusListener);
-                                }
-                            } catch (Exception ignored) {}
                         }
                     }
-                }
-            }, "VgaAudioPlayer");
+                }, "VgaAudioPlayer");
 
                 try {
-                    synchronized (this) {
-                        thread = playThread;
-                    }
+                    thread = playThread;
                     playThread.start();
                 } catch (Throwable t) {
                     playing.set(false);
-                    synchronized (this) {
-                        if (thread == playThread) thread = null;
-                    }
+                    if (thread == playThread) thread = null;
                     return false;
                 }
             }
@@ -592,11 +704,7 @@ public final class AudioEngine {
             int n = totalSamples;
             if (sr > 0 && n > 0 && playing.get()) {
                 AudioTrack tr = activeTrack;
-                int curSample = computeCurrentPlayedSample(tr, n, sr);
-                // Update anchorSample BEFORE clearing playing so concurrent getCurrentPositionSec()
-                // never observes playing == false alongside a stale anchorSample.
-                pendingSeekSample.set(curSample);
-                anchorSample = curSample;
+                anchorSample = computeCurrentPlayedSample(tr, n, sr);
             }
             sessionSeq.incrementAndGet();
             playing.set(false);
@@ -604,27 +712,30 @@ public final class AudioEngine {
             synchronized (trackLock) {
                 trackLock.notifyAll();
             }
-            synchronized (this) {
-                return thread;
-            }
+            return thread;
         }
 
         private void joinPlayThread(Thread t) {
             if (t != null && t != Thread.currentThread()) {
-                long waitMs = (Looper.myLooper() == Looper.getMainLooper()) ? 100L : 200L;
-                try { t.join(waitMs); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                try { t.join(200L); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
             }
-            synchronized (this) {
+            synchronized (lifecycleLock) {
                 if (thread == t && (t == null || !t.isAlive())) thread = null;
             }
         }
 
         public void stop() {
-            Thread t;
+            final Thread t;
             synchronized (lifecycleLock) {
                 t = stopLocked();
             }
-            joinPlayThread(t);
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                runCtlAsync(new Runnable() {
+                    @Override public void run() { joinPlayThread(t); }
+                });
+            } else {
+                joinPlayThread(t);
+            }
         }
 
         public boolean isPlaying() {

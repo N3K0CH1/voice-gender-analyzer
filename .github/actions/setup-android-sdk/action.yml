@@ -1,0 +1,35 @@
+name: Setup Android SDK, JDK 17 & NDK r30
+description: Configures Temurin JDK 17 and ensures Android API 35, Build-Tools 35.0.0, and NDK 30.0.16248370 (Skia ABI).
+
+runs:
+  using: composite
+  steps:
+    - name: Setup JDK 17
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+      with:
+        distribution: temurin
+        java-version: '17'
+
+    - name: Ensure Android API 35, Build-Tools 35.0.0 & NDK r30 (Skia ABI)
+      shell: bash
+      run: |
+        set -euo pipefail
+        SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+        SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+        NDK_VER="30.0.16248370"
+        NDK_DIR="$SDK/ndk/$NDK_VER"
+        PKGS=()
+        [ ! -f "$SDK/platforms/android-35/android.jar" ] && PKGS+=("platforms;android-35")
+        [ ! -x "$SDK/build-tools/35.0.0/aapt2" ] && PKGS+=("build-tools;35.0.0")
+        [ ! -x "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ] && PKGS+=("ndk;$NDK_VER")
+        if [ "${#PKGS[@]}" -gt 0 ]; then
+          set +o pipefail
+          yes | "$SDKMGR" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMGR" "${PKGS[@]}"
+        fi
+        {
+          echo "ANDROID_NDK=$NDK_DIR"
+          echo "ANDROID_NDK_ROOT=$NDK_DIR"
+          echo "VGA_ANDROID_NDK_ROOT=$NDK_DIR"
+        } >> "$GITHUB_ENV"

@@ -1,3 +1,4 @@
+// Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0 (+ Section 7(b)/(c) Attribution Notice)
 package com.n3k0ch1.vga;
 
 import android.content.ContentProvider;

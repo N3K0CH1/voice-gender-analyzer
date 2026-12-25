@@ -1,0 +1,173 @@
+// Tab 1: Voice Coach (Privacy-Gated Goal Picker + Guided Drills)
+
+import { Theme } from "../theme.slint";
+import { CoachCardItem } from "../types.slint";
+import { I18n, LayoutState, PrefsState, AppActions } from "../globals.slint";
+import { StudioCard, StudioButton, PillBadge } from "../components.slint";
+
+export component CoachingTab inherits VerticalLayout {
+    in property <string> goal-heading;
+    in property <[CoachCardItem]> items;
+
+    private property <bool> compact: LayoutState.compact-layout;
+
+    spacing: 14px;
+
+    StudioCard {
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Text { text: I18n.s.coach-title; color: Theme.text; font-size: 15px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+            Text { text: I18n.s.coach-desc; color: Theme.muted; font-size: 12px * Theme.scale; wrap: word-wrap; }
+
+            HorizontalLayout {
+                spacing: 8px;
+                StudioButton {
+                    horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                    min-height: LayoutState.mobile-layout ? 42px : 32px * Theme.scale;
+                    label: I18n.s.id-f;
+                    bg: PrefsState.identity == "female" ? Theme.female : Theme.sec-bg;
+                    hov-bg: PrefsState.identity == "female" ? Theme.female : Theme.sec-hov;
+                    fg: PrefsState.identity == "female" ? Theme.white : Theme.text;
+                    bdr: PrefsState.identity == "female" ? Theme.female : Theme.card-border;
+                    clicked => { AppActions.set-identity("female"); }
+                }
+                StudioButton {
+                    horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                    min-height: LayoutState.mobile-layout ? 42px : 32px * Theme.scale;
+                    label: I18n.s.id-m;
+                    bg: PrefsState.identity == "male" ? Theme.male : Theme.sec-bg;
+                    hov-bg: PrefsState.identity == "male" ? Theme.male : Theme.sec-hov;
+                    fg: PrefsState.identity == "male" ? Theme.white : Theme.text;
+                    bdr: PrefsState.identity == "male" ? Theme.male : Theme.card-border;
+                    clicked => { AppActions.set-identity("male"); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                StudioButton {
+                    horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                    min-height: LayoutState.mobile-layout ? 42px : 32px * Theme.scale;
+                    label: I18n.s.id-nb;
+                    bg: PrefsState.identity == "nonbinary" ? Theme.nb-btn : Theme.sec-bg;
+                    hov-bg: PrefsState.identity == "nonbinary" ? Theme.nb-btn-hov : Theme.sec-hov;
+                    fg: PrefsState.identity == "nonbinary" ? Theme.white : Theme.text;
+                    bdr: PrefsState.identity == "nonbinary" ? Theme.nb-btn : Theme.card-border;
+                    clicked => { AppActions.set-identity("nonbinary"); }
+                }
+                StudioButton {
+                    horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                    min-height: LayoutState.mobile-layout ? 42px : 32px * Theme.scale;
+                    label: I18n.s.hide-tips;
+                    bg: Theme.sec-bg; hov-bg: Theme.sec-hov; fg: Theme.muted; bdr: Theme.card-border;
+                    clicked => { AppActions.set-identity(""); }
+                }
+            }
+        }
+    }
+
+    if PrefsState.identity == "": StudioCard {
+        VerticalLayout {
+            padding: 28px;
+            alignment: center;
+            Text {
+                text: "🔒  " + I18n.s.locked-msg;
+                color: Theme.muted;
+                font-size: 13px * Theme.scale;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    if PrefsState.identity != "": Text {
+        text: goal-heading;
+        color: Theme.text;
+        font-size: 14.5px * Theme.scale;
+        font-weight: 700;
+        wrap: word-wrap;
+    }
+
+    if PrefsState.identity != "": VerticalLayout {
+        spacing: 12px;
+        for c in items: StudioCard {
+            accent-top: c.badge-kind == 0 ? Theme.coral : (c.badge-kind == 1 ? Theme.overlap : Theme.green);
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    PillBadge {
+                        label: c.badge-text;
+                        bg: c.badge-kind == 0 ? Theme.coral-bg : (c.badge-kind == 1 ? Theme.overlap-bg : Theme.green-bg);
+                        fg: c.badge-kind == 0 ? Theme.coral : (c.badge-kind == 1 ? Theme.overlap : Theme.green);
+                        bdr: c.badge-kind == 0 ? Theme.coral : (c.badge-kind == 1 ? Theme.overlap : Theme.green);
+                    }
+                    Text {
+                        text: c.title;
+                        color: Theme.text;
+                        font-size: 14px * Theme.scale;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                    }
+                }
+
+                if !compact: HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    if c.current-label != "": PillBadge { label: c.current-label; bg: Theme.sec-bg; fg: Theme.text; bdr: Theme.card-border; }
+                    if c.target-label != "": PillBadge { label: "→  " + c.target-label; bg: Theme.green-bg; fg: Theme.green; bdr: Theme.green; }
+                }
+                if compact: VerticalLayout {
+                    spacing: 6px;
+                    if c.current-label != "": Rectangle {
+                        border-radius: 8px; background: Theme.sec-bg; border-width: 1px; border-color: Theme.card-border;
+                        VerticalLayout {
+                            padding-left: 10px; padding-right: 10px; padding-top: 5px; padding-bottom: 5px;
+                            Text { text: c.current-label; color: Theme.text; font-size: 11px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                        }
+                    }
+                    if c.target-label != "": Rectangle {
+                        border-radius: 8px; background: Theme.green-bg; border-width: 1px; border-color: Theme.green;
+                        VerticalLayout {
+                            padding-left: 10px; padding-right: 10px; padding-top: 5px; padding-bottom: 5px;
+                            Text { text: "→  " + c.target-label; color: Theme.green; font-size: 11px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                        }
+                    }
+                }
+
+                Text { text: c.advice; color: Theme.muted; font-size: 12px * Theme.scale; wrap: word-wrap; }
+
+                if c.drill-body != "": Rectangle {
+                    border-radius: 10px;
+                    background: Theme.win-bg;
+                    border-width: 1px;
+                    border-color: Theme.card-border;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        Text { text: I18n.s.drill-lbl + ": " + c.drill-title; color: Theme.mint; font-size: 12px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                        Text { text: c.drill-body; color: Theme.text; font-size: 11.5px * Theme.scale; wrap: word-wrap; }
+                        HorizontalLayout {
+                            alignment: compact ? stretch : end;
+                            StudioButton {
+                                horizontal-stretch: compact ? 1 : 0;
+                                icon-kind: "mic";
+                                label: I18n.s.practice-live;
+                                bg: Theme.primary-bg;
+                                hov-bg: Theme.primary-hov;
+                                fg: Theme.white;
+                                min-height: compact ? 36px : 30px * Theme.scale;
+                                font-sz: 11.5px * Theme.scale;
+                                clicked => { AppActions.practice-drill(c.index); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

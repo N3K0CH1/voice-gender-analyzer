@@ -37,25 +37,6 @@ pub fn encode_wav_pcm16_mem(pcm: &[i16], sr: u32) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-/// Encode packed `0xAARRGGBB` pixels into an opaque 24-bit RGB PNG.
-#[cfg(feature = "png-export")]
-pub fn encode_png_bgra_mem(bgra: &[u32], width: u32, height: u32) -> Option<Vec<u8>> {
-    if width == 0 || height == 0 || width > 16384 || height > 16384 {
-        return None;
-    }
-    let expected = (width as usize).checked_mul(height as usize)?;
-    if bgra.len() < expected {
-        return None;
-    }
-    let mut rgb = Vec::with_capacity(expected.checked_mul(3)?);
-    for &p in &bgra[..expected] {
-        rgb.push(((p >> 16) & 0xFF) as u8);
-        rgb.push(((p >> 8) & 0xFF) as u8);
-        rgb.push((p & 0xFF) as u8);
-    }
-    encode_png_rgb_mem(&rgb, width, height)
-}
-
 /// Encode tightly packed straight RGBA8 pixels into a true 32-bit RGBA PNG (preserving alpha transparency).
 #[cfg(feature = "png-export")]
 pub fn encode_png_rgba_mem(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {

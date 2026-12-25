@@ -29,13 +29,52 @@ fn parse_dialog_stdout_path(stdout: &[u8]) -> Option<PathBuf> {
     Some(PathBuf::from(OsStr::from_bytes(&stdout[..end])))
 }
 
+fn sanitize_filename_component(default_name: &str) -> String {
+    let mut s = String::with_capacity(default_name.len().min(128));
+    for ch in default_name.chars() {
+        if ch.is_control()
+            || matches!(
+                ch,
+                '\u{200E}'
+                    | '\u{200F}'
+                    | '\u{061C}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2066}'..='\u{2069}'
+            )
+        {
+            continue;
+        }
+        if matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+            s.push('_');
+        } else {
+            s.push(ch);
+        }
+    }
+    while s.contains("..") {
+        s = s.replace("..", "_");
+    }
+    let trimmed = s.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    if trimmed.is_empty() {
+        "voice_export".to_string()
+    } else {
+        trimmed.chars().take(128).collect()
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn safe_linux_default_name(default_name: &str) -> String {
-    if default_name.starts_with('-') {
-        format!("./{default_name}")
+    let clean = sanitize_filename_component(default_name);
+    if clean.starts_with('-') {
+        format!("./{clean}")
     } else {
-        default_name.to_string()
+        clean
     }
+}
+
+#[cfg(target_os = "linux")]
+fn safe_kdialog_default_name(default_name: &str) -> String {
+    let clean = sanitize_filename_component(default_name);
+    format!("./{clean}")
 }
 
 #[cfg(target_os = "linux")]
@@ -146,8 +185,9 @@ fn linux_pick_save_file(title: &str, default_name: &str, filter_name: &str, ext:
         }
     }
 
+    let kdialog_name = safe_kdialog_default_name(default_name);
     if let Ok(out) = Command::new("kdialog")
-        .args([&title_arg, "--getsavefilename", "--", &safe_name, &kfilter])
+        .args([&title_arg, "--getsavefilename", "--", &kdialog_name, &kfilter])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
@@ -195,8 +235,54 @@ fn linux_pick_save_file(title: &str, default_name: &str, filter_name: &str, ext:
 fn ensure_ext(mut p: PathBuf, ext: &str) -> PathBuf {
     if !ext.is_empty() && p.extension().is_none() {
         p.set_extension(ext);
+        if p.exists() {
+            return disambiguate_existing_path(p);
+        }
     }
     p
+}
+
+fn disambiguate_existing_path(path: PathBuf) -> PathBuf {
+    if !path.exists() {
+        return path;
+    }
+    let parent = path.parent().map(PathBuf::from).unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("voice_export")
+        .to_string();
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(str::to_string);
+    for idx in 1u32..=9999 {
+        let candidate_name = match ext {
+            Some(ref e) if !e.is_empty() => format!("{stem}_{idx}.{e}"),
+            _ => format!("{stem}_{idx}"),
+        };
+        let cand = parent.join(candidate_name);
+        if !cand.exists() {
+            return cand;
+        }
+    }
+    path
+}
+
+/// Non-overwriting fallback save destination when no desktop file dialog is available.
+pub fn fallback_save_path(default_name: &str) -> PathBuf {
+    let clean = sanitize_filename_component(default_name);
+    let base_dir = std::env::var_os("XDG_DOWNLOAD_DIR")
+        .map(PathBuf::from)
+        .filter(|d| d.is_dir())
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(|h| PathBuf::from(h).join("Downloads"))
+                .filter(|d| d.is_dir())
+        })
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from).filter(|d| d.is_dir()))
+        .unwrap_or_else(|| PathBuf::from("."));
+    disambiguate_existing_path(base_dir.join(clean))
 }
 
 pub fn spawn_open_audio_dialog(title: String) -> mpsc::Receiver<DialogOutcome> {
@@ -313,61 +399,91 @@ pub fn copy_to_clipboard(text: &str) -> bool {
     }
     drop(guard);
 
-    // Linux fallback for GNOME Wayland / minimal sessions where arboard cannot grab selection
+    // Linux fallback for GNOME Wayland / minimal sessions where arboard cannot grab selection.
+    // Offload subprocess I/O onto a background thread so Slint's UI thread never stalls or deadlocks.
     #[cfg(target_os = "linux")]
     {
         use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
         use std::process::{Command, Stdio};
         use std::time::{Duration, Instant};
 
+        fn find_in_path(bin: &str) -> bool {
+            let Some(path_var) = std::env::var_os("PATH") else {
+                return false;
+            };
+            for dir in std::env::split_paths(&path_var) {
+                let cand = dir.join(bin);
+                if let Ok(meta) = std::fs::metadata(&cand) {
+                    if meta.is_file() && (meta.permissions().mode() & 0o111) != 0 {
+                        return true;
+                    }
+                }
+            }
+            false
+        }
+
         let has_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
         let has_x11 = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
-        let mut candidates: Vec<(&str, &[&str])> = Vec::with_capacity(3);
-        if has_wayland {
+        let mut candidates: Vec<(&'static str, &'static [&'static str])> = Vec::with_capacity(3);
+        if has_wayland && find_in_path("wl-copy") {
             candidates.push(("wl-copy", &[]));
         }
         if has_x11 {
-            candidates.push(("xclip", &["-selection", "clipboard"]));
-            candidates.push(("xsel", &["--clipboard", "--input"]));
+            if find_in_path("xclip") {
+                candidates.push(("xclip", &["-selection", "clipboard"]));
+            }
+            if find_in_path("xsel") {
+                candidates.push(("xsel", &["--clipboard", "--input"]));
+            }
         }
-        for (bin, args) in candidates {
-            if let Ok(mut child) = Command::new(bin)
-                .args(args)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-            {
-                if let Some(mut stdin) = child.stdin.take() {
-                    let _ = stdin.write_all(text.as_bytes());
-                }
-                let deadline = Instant::now() + Duration::from_millis(1500);
-                let mut ok = false;
-                loop {
-                    match child.try_wait() {
-                        Ok(Some(st)) => {
-                            ok = st.success();
-                            break;
+        if !candidates.is_empty() {
+            let owned = text.as_bytes().to_vec();
+            std::thread::spawn(move || {
+                for (bin, args) in candidates {
+                    if let Ok(mut child) = Command::new(bin)
+                        .args(args)
+                        .stdin(Stdio::piped())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn()
+                    {
+                        if let Some(mut stdin) = child.stdin.take() {
+                            let bytes = owned.clone();
+                            let _ = std::thread::spawn(move || {
+                                let _ = stdin.write_all(&bytes);
+                            });
                         }
-                        Ok(None) => {
-                            if Instant::now() >= deadline {
-                                let _ = child.kill();
-                                let _ = child.wait();
-                                break;
+                        let deadline = Instant::now() + Duration::from_millis(1500);
+                        let mut ok = false;
+                        loop {
+                            match child.try_wait() {
+                                Ok(Some(st)) => {
+                                    ok = st.success();
+                                    break;
+                                }
+                                Ok(None) => {
+                                    if Instant::now() >= deadline {
+                                        let _ = child.kill();
+                                        let _ = child.wait();
+                                        break;
+                                    }
+                                    std::thread::sleep(Duration::from_millis(15));
+                                }
+                                Err(_) => {
+                                    let _ = child.kill();
+                                    let _ = child.wait();
+                                    break;
+                                }
                             }
-                            std::thread::sleep(Duration::from_millis(15));
                         }
-                        Err(_) => {
-                            let _ = child.kill();
-                            let _ = child.wait();
+                        if ok {
                             break;
                         }
                     }
                 }
-                if ok {
-                    return true;
-                }
-            }
+            });
+            return true;
         }
     }
     false
@@ -408,7 +524,7 @@ pub fn attach_parent_console() {
                 let h = GetStdHandle(std_id);
                 if h == 0 || h == INVALID_HANDLE_VALUE {
                     let con = CreateFileA(
-                        b"CONOUT$\0".as_ptr(),
+                        c"CONOUT$".as_ptr().cast(),
                         GENERIC_WRITE,
                         FILE_SHARE_READ | FILE_SHARE_WRITE,
                         core::ptr::null_mut(),
@@ -416,10 +532,11 @@ pub fn attach_parent_console() {
                         0,
                         0,
                     );
-                    if con != 0 && con != INVALID_HANDLE_VALUE {
-                        if SetStdHandle(std_id, con) == 0 {
-                            let _ = CloseHandle(con);
-                        }
+                    if con != 0
+                        && con != INVALID_HANDLE_VALUE
+                        && SetStdHandle(std_id, con) == 0
+                    {
+                        let _ = CloseHandle(con);
                     }
                 }
             }
@@ -483,4 +600,42 @@ pub fn sync_windows_dark_titlebar(window: &slint::Window, dark: bool) -> bool {
 #[cfg(not(target_os = "windows"))]
 pub fn sync_windows_dark_titlebar(_window: &slint::Window, _dark: bool) -> bool {
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_ensure_ext_appends_only_when_missing() {
+        assert_eq!(
+            ensure_ext(PathBuf::from("/tmp/voice_report"), "md"),
+            PathBuf::from("/tmp/voice_report.md")
+        );
+        assert_eq!(
+            ensure_ext(PathBuf::from("/tmp/voice_report.json"), "md"),
+            PathBuf::from("/tmp/voice_report.json")
+        );
+        assert_eq!(
+            ensure_ext(PathBuf::from("/tmp/raw"), ""),
+            PathBuf::from("/tmp/raw")
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_linux_dialog_stdout_and_safe_default_name() {
+        assert_eq!(
+            parse_dialog_stdout_path(b"/home/user/my clip.wav\r\n"),
+            Some(PathBuf::from("/home/user/my clip.wav"))
+        );
+        assert_eq!(parse_dialog_stdout_path(b"\n\r"), None);
+        assert_eq!(parse_dialog_stdout_path(b""), None);
+        assert_eq!(safe_linux_default_name("-evil.wav"), "./-evil.wav");
+        assert_eq!(safe_linux_default_name("clip.wav"), "clip.wav");
+        let sanitized = safe_linux_default_name("../../http:evil.wav");
+        assert!(!sanitized.contains('/') && !sanitized.contains("..") && !sanitized.contains(':'));
+        assert!(sanitized.ends_with("http_evil.wav"));
+        assert_eq!(safe_kdialog_default_name("clip.wav"), "./clip.wav");
+    }
 }

@@ -2,21 +2,23 @@
 name = "vga-app"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
-description = "Shared Slint-free application logic, session state, preferences, CLI, and audio I/O for Desktop and Android"
+publish.workspace = true
+description = "Shared Slint-free application logic, session state, preferences, media decode fallback, and audio I/O for Desktop and Android"
 
 [features]
 default = ["desktop"]
-desktop = ["vga-core/full-codecs", "vga-core/png-export", "desktop-audio"]
-desktop-audio = ["dep:cpal"]
+desktop = ["vga-core/full-codecs", "desktop-audio"]
+desktop-audio = ["dep:cpal", "dep:libc"]
 
 [dependencies]
-vga-core = { path = "../vga-core", default-features = false }
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+vga-core = { workspace = true }
+chrono = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc = { workspace = true, optional = true }
 
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-cpal = { version = "0.15", optional = true }
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+cpal = { workspace = true, optional = true }

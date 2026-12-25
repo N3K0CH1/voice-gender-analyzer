@@ -1,8 +1,11 @@
+// Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0 (+ Section 7(b)/(c) Attribution Notice)
 package com.n3k0ch1.vga;
 
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.content.pm.ProviderInfo;
 import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.media.AudioFormat;
@@ -13,9 +16,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.system.ErrnoException;
+import android.system.Os;
 import android.system.OsConstants;
 
 import java.io.BufferedInputStream;
@@ -33,12 +38,33 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Locale;
 
+/**
+ * Android URI security validation, zero-copy detached FD handoff to Rust,
+ * MediaCodec fallback decoder (native sample rate -> Rust windowed-sinc resampling),
+ * and buffered SAF / MediaStore export writers.
+ */
 public final class AudioMediaHelper {
-    public static final int IO_BUFFER_BYTES = 131072; // 128 KB buffered I/O (>= 64 KB)
+    public static final int IO_BUFFER_BYTES = 131072; // 128 KB buffered I/O
     private static final int MAX_FILE_BYTES = 80 * 1024 * 1024;
     private static final int MAX_ANALYZE_SECONDS = 90;
     private static final int PCM_24BIT_PACKED = 21;
     private static final int PCM_32BIT = 22;
+
+    public static final class ShortDecodeException extends IOException {
+        public ShortDecodeException(String msg) { super(msg); }
+    }
+
+    public static final class DetachedFd {
+        public final int fd;
+        public final long offset;
+        public final long length;
+
+        public DetachedFd(int fd, long offset, long length) {
+            this.fd = fd;
+            this.offset = offset;
+            this.length = length;
+        }
+    }
 
     public static final class DecodedPcm {
         public final float[] pcm;
@@ -61,6 +87,8 @@ public final class AudioMediaHelper {
         }
     }
 
+    private AudioMediaHelper() {}
+
     private static String codecNameFromMime(String mime) {
         if (mime == null) return "audio";
         if ("audio/mp4a-latm".equalsIgnoreCase(mime)) return "aac";
@@ -72,18 +100,6 @@ public final class AudioMediaHelper {
         if ("audio/vorbis".equalsIgnoreCase(mime)) return "vorbis";
         if ("audio/raw".equalsIgnoreCase(mime)) return "pcm";
         return mime.replace("audio/", "");
-    }
-
-    /** Non-IPC immediate label safe to call on the UI thread before background ContentResolver query. */
-    public static String quickUriLabel(Uri uri) {
-        if (uri == null) return "audio";
-        String seg = uri.getLastPathSegment();
-        if (seg == null || seg.isEmpty()) return "audio";
-        int slash = Math.max(seg.lastIndexOf('/'), seg.lastIndexOf('\\'));
-        if (slash >= 0 && slash + 1 < seg.length()) seg = seg.substring(slash + 1);
-        int colon = seg.lastIndexOf(':');
-        if (colon >= 0 && colon + 1 < seg.length()) seg = seg.substring(colon + 1);
-        return seg.isEmpty() ? "audio" : seg;
     }
 
     public static String resolveDisplayName(Context ctx, Uri uri) {
@@ -115,7 +131,19 @@ public final class AudioMediaHelper {
         if (name == null || name.isEmpty()) return "audio";
         int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
         if (slash >= 0 && slash + 1 < name.length()) name = name.substring(slash + 1);
-        return name.isEmpty() ? "audio" : name;
+        StringBuilder clean = new StringBuilder(Math.min(name.length(), 128));
+        for (int i = 0; i < name.length() && clean.length() < 128; ++i) {
+            char ch = name.charAt(i);
+            if (ch < 0x20 || ch == 0x7F
+                    || ch == '\u200E' || ch == '\u200F' || ch == '\u061C'
+                    || (ch >= '\u202A' && ch <= '\u202E')
+                    || (ch >= '\u2066' && ch <= '\u2069')) {
+                continue;
+            }
+            clean.append(ch);
+        }
+        String safe = clean.toString().trim();
+        return safe.isEmpty() ? "audio" : safe;
     }
 
     public static boolean isPermissionDeniedError(Throwable t) {
@@ -158,16 +186,17 @@ public final class AudioMediaHelper {
         return (t instanceof FileNotFoundException) && !isPermissionDeniedError(t);
     }
 
-    public static String formatUriErrorForUser(Throwable t) {
-        if (isPermissionDeniedError(t)) {
-            return "Android blocked direct access to this file path. Please use Open Audio to pick it.";
-        }
-        if (isFileMissingError(t)) {
-            return "Audio file could not be found or opened.";
-        }
+    public static String classifyUriErrorCode(Throwable t) {
+        if (t instanceof ShortDecodeException) return "short";
+        if (isPermissionDeniedError(t)) return "perm";
+        if (isFileMissingError(t)) return "missing";
+        return "io";
+    }
+
+    public static String formatUriErrorDetail(Throwable t) {
         String msg = (t != null) ? t.getMessage() : null;
         if (msg == null || msg.trim().isEmpty() || "null".equalsIgnoreCase(msg.trim())) {
-            return "Audio file could not be read.";
+            return "";
         }
         return msg.trim();
     }
@@ -195,13 +224,41 @@ public final class AudioMediaHelper {
         return path.equals(dir) || path.startsWith(dir + File.separator);
     }
 
+    @SuppressWarnings("deprecation")
+    private static ProviderInfo resolveProviderCompat(PackageManager pm, String authority) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return pm.resolveContentProvider(authority, PackageManager.ComponentInfoFlags.of(0L));
+        }
+        return pm.resolveContentProvider(authority, 0);
+    }
+
     /** Enforce strict URI confinement against confused-deputy reads of app-private files or own provider. */
     private static void validateReadableUri(Context ctx, Uri uri) throws IOException {
         if (uri == null) throw new FileNotFoundException("Empty audio URI.");
+        String rawStr = uri.toString();
+        if (rawStr != null && rawStr.indexOf('\0') >= 0) {
+            throw new SecurityException("Null byte in URI is not allowed.");
+        }
         String scheme = uri.getScheme();
         if ("content".equalsIgnoreCase(scheme)) {
-            if (isInternalAuthority(ctx, uri.getAuthority()) || isInternalAuthority(ctx, uri.getHost())) {
+            String auth = uri.getAuthority();
+            if (isInternalAuthority(ctx, auth) || isInternalAuthority(ctx, uri.getHost())) {
                 throw new SecurityException("Access to internal app provider URI is not allowed.");
+            }
+            if (ctx != null && auth != null && !auth.isEmpty()) {
+                int at = auth.lastIndexOf('@');
+                String bareAuth = (at >= 0) ? auth.substring(at + 1) : auth;
+                try {
+                    PackageManager pm = ctx.getPackageManager();
+                    if (pm != null) {
+                        ProviderInfo pi = resolveProviderCompat(pm, bareAuth);
+                        if (pi != null && ctx.getPackageName().equals(pi.packageName)) {
+                            throw new SecurityException("Access to own package content provider is not allowed.");
+                        }
+                    }
+                } catch (SecurityException se) {
+                    throw se;
+                } catch (Throwable ignored) {}
             }
             return;
         }
@@ -210,6 +267,9 @@ public final class AudioMediaHelper {
             if (path == null || path.trim().isEmpty()) {
                 throw new FileNotFoundException("Empty file URI path.");
             }
+            if (path.indexOf('\0') >= 0) {
+                throw new SecurityException("Null byte in file URI path is not allowed.");
+            }
             File canon = new File(path).getCanonicalFile();
             String cp = canon.getPath();
             if (isPathEqualOrUnder(cp, "/proc")
@@ -217,7 +277,6 @@ public final class AudioMediaHelper {
                     || isPathEqualOrUnder(cp, "/dev")) {
                 throw new SecurityException("Access to system pseudo-filesystem path is not allowed.");
             }
-            // Reject all Android app-private sandbox trees including Android 11+ bind-mount aliases
             if (isPathEqualOrUnder(cp, "/data/data")
                     || isPathEqualOrUnder(cp, "/data/user")
                     || isPathEqualOrUnder(cp, "/data/user_de")
@@ -241,7 +300,25 @@ public final class AudioMediaHelper {
                         if (deDir != null && isPathEqualOrUnder(cp, deDir.getCanonicalFile().getPath())) {
                             throw new SecurityException("Access to app-private sandbox file is not allowed.");
                         }
+                    } catch (SecurityException se) {
+                        throw se;
                     } catch (Throwable ignored) {}
+                }
+                File[] extFiles = ctx.getExternalFilesDirs(null);
+                if (extFiles != null) {
+                    for (File ef : extFiles) {
+                        if (ef != null && isPathEqualOrUnder(cp, ef.getCanonicalFile().getPath())) {
+                            throw new SecurityException("Access to app-private external files is not allowed.");
+                        }
+                    }
+                }
+                File[] extCaches = ctx.getExternalCacheDirs();
+                if (extCaches != null) {
+                    for (File ec : extCaches) {
+                        if (ec != null && isPathEqualOrUnder(cp, ec.getCanonicalFile().getPath())) {
+                            throw new SecurityException("Access to app-private external cache is not allowed.");
+                        }
+                    }
                 }
             }
             return;
@@ -257,7 +334,6 @@ public final class AudioMediaHelper {
         }
         File f = new File(path).getCanonicalFile();
         if (!f.exists()) {
-            // Throw explicit EACCES if existing parent directory cannot be traversed under Scoped Storage
             File parent = f.getParentFile();
             if (parent != null && parent.exists() && (!parent.canExecute() && !parent.canRead())) {
                 throw new SecurityException("EACCES: Direct file path blocked by Android Scoped Storage");
@@ -303,41 +379,75 @@ public final class AudioMediaHelper {
         throw new IOException("Unsupported URI scheme: " + scheme);
     }
 
-    private static long queryUriExactLength(Context ctx, Uri uri) {
-        if (uri == null) return -1L;
-        try {
-            validateReadableUri(ctx, uri);
-        } catch (Throwable ignored) {
-            return -1L;
-        }
+    /**
+     * Opens a seekable kernel FD for direct zero-Java-heap handoff to Rust (`File::from_raw_fd`).
+     * Returns `null` only for non-seekable/pipe content providers so callers can fall back to `readUriBytes`.
+     * Throws immediately on security or missing-file errors.
+     */
+    public static DetachedFd openDetachedAudioFd(Context ctx, Uri uri) throws IOException {
+        validateReadableUri(ctx, uri);
         String scheme = uri.getScheme();
-        if ("file".equalsIgnoreCase(scheme) || scheme == null) {
-            String p = uri.getPath();
-            if (p != null) {
-                long len = new File(p).length();
-                if (len > 0L) return len;
-            }
-        } else if ("content".equalsIgnoreCase(scheme)) {
-            try (AssetFileDescriptor afd = ctx.getContentResolver().openAssetFileDescriptor(uri, "r")) {
-                if (afd != null && afd.getLength() > 0L) {
-                    return afd.getLength();
-                }
-            } catch (Throwable ignored) {}
-            try (Cursor c = ctx.getContentResolver().query(
-                    uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
-                if (c != null && c.moveToFirst()) {
-                    int idx = c.getColumnIndex(OpenableColumns.SIZE);
-                    if (idx >= 0 && !c.isNull(idx)) {
-                        long sz = c.getLong(idx);
-                        if (sz > 0L) return sz;
-                    }
-                }
-            } catch (Throwable ignored) {}
+        if ("file".equalsIgnoreCase(scheme) || (scheme == null && uri.getPath() != null && uri.getPath().startsWith("/"))) {
+            File f = resolveLocalFileUri(ctx, uri);
+            ParcelFileDescriptor pfd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
+            int fd = pfd.detachFd();
+            return new DetachedFd(fd, 0L, f.length());
         }
-        return -1L;
+        if ("content".equalsIgnoreCase(scheme)) {
+            AssetFileDescriptor afd;
+            try {
+                afd = ctx.getContentResolver().openAssetFileDescriptor(uri, "r");
+            } catch (Throwable t) {
+                if (isPermissionDeniedError(t)) {
+                    if (t instanceof SecurityException) throw (SecurityException) t;
+                    if (t instanceof IOException) throw (IOException) t;
+                    throw new SecurityException(t.getMessage(), t);
+                }
+                // Virtual SAF providers may reject openAssetFileDescriptor; fall back to readUriBytes.
+                return null;
+            }
+            if (afd == null) {
+                return null;
+            }
+            try {
+                ParcelFileDescriptor pfd = afd.getParcelFileDescriptor();
+                if (pfd == null) {
+                    afd.close();
+                    return null;
+                }
+                // Verify kernel FD is genuinely seekable (reject pipes / sockets cleanly).
+                try {
+                    Os.lseek(pfd.getFileDescriptor(), 0L, OsConstants.SEEK_CUR);
+                } catch (ErrnoException nonSeekable) {
+                    afd.close();
+                    return null;
+                }
+                long declLen = afd.getDeclaredLength();
+                long statLen = pfd.getStatSize();
+                // Pipes / virtual streams report statSize < 0 and declaredLength < 0
+                if (declLen < 0L && statLen < 0L) {
+                    afd.close();
+                    return null;
+                }
+                long off = Math.max(0L, afd.getStartOffset());
+                long len = (declLen >= 0L) ? declLen : Math.max(0L, statLen - off);
+                int fd = pfd.detachFd();
+                // Note: pfd.detachFd() transfers ownership of the underlying native FD to Rust;
+                // do NOT call afd.close() afterwards because AssetFileDescriptor owns pfd.
+                return new DetachedFd(fd, off, len);
+            } catch (Throwable t) {
+                try { afd.close(); } catch (Throwable ignored) {}
+                if (isPermissionDeniedError(t)) {
+                    if (t instanceof SecurityException) throw (SecurityException) t;
+                    if (t instanceof IOException) throw (IOException) t;
+                    throw new SecurityException(t.getMessage(), t);
+                }
+                return null;
+            }
+        }
+        throw new IOException("Unsupported URI scheme: " + scheme);
     }
 
-    /** Writes an entire byte[] payload using a >= 64 KB BufferedOutputStream in 64 KB chunks. */
     public static void writeBytesBuffered(OutputStream rawOut, byte[] data) throws IOException {
         if (rawOut == null) throw new IOException("Null output stream");
         if (data == null) return;
@@ -360,27 +470,16 @@ public final class AudioMediaHelper {
             parent.mkdirs();
         }
         File tmp = File.createTempFile("vga_exp_", ".tmp", parent);
-        boolean renamed = false;
         try {
             try (FileOutputStream fos = new FileOutputStream(tmp);
                  BufferedOutputStream bos = new BufferedOutputStream(fos, IO_BUFFER_BYTES)) {
                 writeBytesBuffered(bos, data);
             }
-            if (outFile.exists() && !outFile.delete()) {
-                // Fallback direct overwrite if delete blocked
+            // Atomic POSIX rename replaces outFile without an empty/missing window
+            if (!tmp.renameTo(outFile)) {
                 try (FileOutputStream fos = new FileOutputStream(outFile);
                      BufferedOutputStream bos = new BufferedOutputStream(fos, IO_BUFFER_BYTES)) {
                     writeBytesBuffered(bos, data);
-                }
-                renamed = true;
-            } else {
-                renamed = tmp.renameTo(outFile);
-                if (!renamed) {
-                    try (FileOutputStream fos = new FileOutputStream(outFile);
-                         BufferedOutputStream bos = new BufferedOutputStream(fos, IO_BUFFER_BYTES)) {
-                        writeBytesBuffered(bos, data);
-                    }
-                    renamed = true;
                 }
             }
         } finally {
@@ -410,7 +509,6 @@ public final class AudioMediaHelper {
         }
     }
 
-    /** Permissionless Android 10+ (API 29+) MediaStore Downloads fallback when SAF picker is absent. */
     public static Uri saveToDownloadsMediaStore(Context ctx, String displayName, String mimeType, byte[] data) throws IOException {
         if (Build.VERSION.SDK_INT < 29) {
             throw new IOException("MediaStore.Downloads requires Android 10+.");
@@ -441,74 +539,11 @@ public final class AudioMediaHelper {
         }
     }
 
-    private static boolean containsAscii(byte[] buf, int len, String needle) {
-        int nLen = needle.length();
-        if (len < nLen) return false;
-        for (int i = 0; i <= len - nLen; ++i) {
-            boolean match = true;
-            for (int j = 0; j < nLen; ++j) {
-                if ((buf[i + j] & 0xFF) != (needle.charAt(j) & 0xFF)) {
-                    match = false;
-                    break;
-                }
-            }
-            if (match) return true;
-        }
-        return false;
-    }
-
-    /**
-     * Sniffs the first 128 header bytes without loading the whole file into memory.
-     * Throws IOException/SecurityException immediately if the URI itself cannot be opened (e.g. EACCES).
-     */
-    public static boolean probeNativeContainer(Context ctx, Uri uri) throws IOException {
-        try (InputStream is = openUriInputStream(ctx, uri)) {
-            byte[] hdr = new byte[128];
-            int off = 0;
-            while (off < hdr.length) {
-                int r = is.read(hdr, off, hdr.length - off);
-                if (r <= 0) break;
-                off += r;
-            }
-            if (off >= 12 && hdr[0] == 'R' && hdr[1] == 'I' && hdr[2] == 'F' && hdr[3] == 'F'
-                    && hdr[8] == 'W' && hdr[9] == 'A' && hdr[10] == 'V' && hdr[11] == 'E') {
-                return true;
-            }
-            if (off >= 4 && hdr[0] == 'f' && hdr[1] == 'L' && hdr[2] == 'a' && hdr[3] == 'C') {
-                return true;
-            }
-            if (off >= 4 && hdr[0] == 'O' && hdr[1] == 'g' && hdr[2] == 'g' && hdr[3] == 'S') {
-                if (containsAscii(hdr, off, "OpusHead")) return false;
-                return containsAscii(hdr, off, "vorbis");
-            }
-            if (off >= 3 && hdr[0] == 'I' && hdr[1] == 'D' && hdr[2] == '3') {
-                return off >= 10 && (hdr[3] == 2 || hdr[3] == 3 || hdr[3] == 4);
-            }
-            if (off >= 4 && (hdr[0] & 0xFF) == 0xFF && (hdr[1] & 0xE0) == 0xE0) {
-                int ver = (hdr[1] >> 3) & 0x03;
-                int lyr = (hdr[1] >> 1) & 0x03;
-                int br  = (hdr[2] >> 4) & 0x0F;
-                int sri = (hdr[2] >> 2) & 0x03;
-                if (ver != 1 && lyr != 0 && br != 0 && br != 15 && sri != 3) {
-                    return true;
-                }
-            }
-            return false;
-        }
-    }
-
     public static byte[] readUriBytes(Context ctx, Uri uri) throws IOException {
         validateReadableUri(ctx, uri);
-        long exactLen = queryUriExactLength(ctx, uri);
-        if (exactLen > MAX_FILE_BYTES) {
-            throw new IOException("Audio file is larger than 80 MB limit.");
-        }
-        int sizeHint = (exactLen > 0L)
-            ? (int) Math.max(65536L, Math.min((long) MAX_FILE_BYTES, exactLen))
-            : 131072;
         try (InputStream raw = openUriInputStream(ctx, uri);
              BufferedInputStream bis = new BufferedInputStream(raw, IO_BUFFER_BYTES)) {
-            ByteArrayOutputStream bos = new ByteArrayOutputStream(sizeHint);
+            ByteArrayOutputStream bos = new ByteArrayOutputStream(131072);
             byte[] buf = new byte[IO_BUFFER_BYTES];
             int total = 0;
             int n;
@@ -523,7 +558,11 @@ public final class AudioMediaHelper {
         }
     }
 
-    public static DecodedPcm decodeWithMediaCodec(Context ctx, Uri uri, String extHint, String langCode) throws Exception {
+    /**
+     * Decodes container audio via Android MediaCodec at its native sample rate (no unfiltered
+     * boxcar decimation!) so Rust `vga-core` performs anti-aliased windowed-sinc resampling.
+     */
+    public static DecodedPcm decodeWithMediaCodec(Context ctx, Uri uri, String extHint) throws Exception {
         validateReadableUri(ctx, uri);
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec codec = null;
@@ -536,11 +575,8 @@ public final class AudioMediaHelper {
                 if (afd == null) {
                     throw new FileNotFoundException("Cannot open asset descriptor for media decode.");
                 }
-                if (afd.getDeclaredLength() < 0L) {
-                    extractor.setDataSource(afd.getFileDescriptor());
-                } else {
-                    extractor.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getDeclaredLength());
-                }
+                // API 24+ native overload preserves startOffset even when declaredLength < 0
+                extractor.setDataSource(afd);
             } else {
                 pfd = openUriFileDescriptor(ctx, uri);
                 extractor.setDataSource(pfd.getFileDescriptor());
@@ -570,7 +606,7 @@ public final class AudioMediaHelper {
                     sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
                 }
             } catch (Throwable ignored) {}
-            sampleRate = Math.max(4000, Math.min(384000, sampleRate));
+            sampleRate = Math.max(4000, Math.min(192000, sampleRate));
             int channels = 1;
             try {
                 if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
@@ -596,22 +632,18 @@ public final class AudioMediaHelper {
             codec.configure(format, null, null, 0);
             codec.start();
 
-            int decim = (sampleRate > 48000) ? ((sampleRate + 47999) / 48000) : 1;
-            int effSr = Math.max(4000, (int) Math.round((double) sampleRate / (double) decim));
-            int maxSamples = Math.max(44100, effSr * MAX_ANALYZE_SECONDS);
-            float[] out = new float[Math.min(maxSamples, Math.min(effSr * 16, 44100 * 16))];
+            int maxSamples = Math.max(44100, sampleRate * MAX_ANALYZE_SECONDS);
+            float[] out = new float[Math.min(maxSamples, Math.min(sampleRate * 16, 48000 * 16))];
             int outLen = 0;
-            double decimAcc = 0.0;
-            int decimCount = 0;
             int pcmEncoding = AudioFormat.ENCODING_PCM_16BIT;
             boolean sawInputEos = false;
             boolean sawOutputEos = false;
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            long startMs = System.currentTimeMillis();
+            long startMs = SystemClock.elapsedRealtime();
             int idleIters = 0;
 
             while (!sawOutputEos && outLen < maxSamples) {
-                if (System.currentTimeMillis() - startMs > 25000L) {
+                if (SystemClock.elapsedRealtime() - startMs > 25000L) {
                     break;
                 }
                 if (!sawInputEos) {
@@ -639,12 +671,10 @@ public final class AudioMediaHelper {
                     idleIters = 0;
                     MediaFormat of = codec.getOutputFormat();
                     if (outLen == 0 && of.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                        sampleRate = Math.max(4000, Math.min(384000, of.getInteger(MediaFormat.KEY_SAMPLE_RATE)));
-                        decim = (sampleRate > 48000) ? ((sampleRate + 47999) / 48000) : 1;
-                        effSr = Math.max(4000, (int) Math.round((double) sampleRate / (double) decim));
-                        maxSamples = Math.max(44100, effSr * MAX_ANALYZE_SECONDS);
-                        decimAcc = 0.0;
-                        decimCount = 0;
+                        try {
+                            sampleRate = Math.max(4000, Math.min(192000, of.getInteger(MediaFormat.KEY_SAMPLE_RATE)));
+                            maxSamples = Math.max(44100, sampleRate * MAX_ANALYZE_SECONDS);
+                        } catch (Throwable ignored) {}
                     }
                     if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                         try {
@@ -661,7 +691,8 @@ public final class AudioMediaHelper {
                     if (idleIters > 200) break;
                 } else {
                     idleIters = 0;
-                    ByteBuffer outBuf = codec.getOutputBuffer(outIdx);
+                    boolean isCodecConfig = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
+                    ByteBuffer outBuf = isCodecConfig ? null : codec.getOutputBuffer(outIdx);
                     if (outBuf != null && info.size > 0 && info.offset >= 0 && info.offset <= outBuf.capacity()) {
                         long endLim = (long) info.offset + (long) info.size;
                         int safeLimit = (int) Math.min((long) outBuf.capacity(), endLim);
@@ -684,18 +715,18 @@ public final class AudioMediaHelper {
                         }
                         int frameBytes = bytesPerSample * ch;
                         int frames = dup.remaining() / frameBytes;
-                        int maxEmit = (decim <= 1) ? frames : ((decimCount + frames) / decim);
-                        int toEmit = Math.min(maxEmit, maxSamples - outLen);
+                        int toEmit = Math.min(frames, maxSamples - outLen);
                         if (toEmit > 0 && outLen + toEmit > out.length) {
                             int newCap = Math.min(maxSamples, Math.max(outLen + toEmit, out.length * 2));
                             out = Arrays.copyOf(out, Math.max(newCap, outLen + toEmit));
                         }
-                        for (int f = 0; f < frames && outLen < maxSamples; ++f) {
+                        for (int f = 0; f < toEmit; ++f) {
                             if (dup.remaining() < frameBytes) break;
                             double acc = 0.0;
                             for (int c = 0; c < ch; ++c) {
                                 if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
-                                    acc += dup.getFloat();
+                                    float fv = dup.getFloat();
+                                    acc += Float.isFinite(fv) ? fv : 0.0;
                                 } else if (pcmEncoding == AudioFormat.ENCODING_PCM_8BIT) {
                                     acc += ((dup.get() & 0xFF) - 128) / 128.0;
                                 } else if (pcmEncoding == PCM_24BIT_PACKED) {
@@ -710,18 +741,7 @@ public final class AudioMediaHelper {
                                     acc += dup.getShort() / 32768.0;
                                 }
                             }
-                            double mono = acc / ch;
-                            if (decim <= 1) {
-                                out[outLen++] = (float) mono;
-                            } else {
-                                decimAcc += mono;
-                                decimCount++;
-                                if (decimCount >= decim) {
-                                    out[outLen++] = (float) (decimAcc / decimCount);
-                                    decimAcc = 0.0;
-                                    decimCount = 0;
-                                }
-                            }
+                            out[outLen++] = (float) (acc / ch);
                         }
                     }
                     codec.releaseOutputBuffer(outIdx, false);
@@ -731,13 +751,14 @@ public final class AudioMediaHelper {
                 }
             }
 
-            if (outLen < effSr / 4) {
-                throw new IOException("Audio clip is too short or silent to decode.");
+            if (outLen < sampleRate / 4) {
+                throw new ShortDecodeException("Audio clip is too short or silent to decode.");
             }
             String fmtName = (extHint != null && !extHint.isEmpty()) ? extHint : codecName;
-            double durOut = (totalDurS > 0.0) ? totalDurS : ((double) outLen / (double) effSr);
+            double durOut = (totalDurS > 0.0) ? totalDurS : ((double) outLen / (double) sampleRate);
+            float[] finalPcm = (outLen == out.length) ? out : Arrays.copyOf(out, outLen);
             return new DecodedPcm(
-                Arrays.copyOf(out, outLen), effSr, channels, bitRate, durOut, fmtName, codecName
+                finalPcm, sampleRate, channels, bitRate, durOut, fmtName, codecName
             );
         } finally {
             if (codec != null) {
@@ -749,5 +770,4 @@ public final class AudioMediaHelper {
             if (pfd != null) { try { pfd.close(); } catch (Exception ignored) {} }
         }
     }
-
 }

@@ -8,9 +8,8 @@ CMDLINE_LATEST="$SDK_DIR/cmdline-tools/latest"
 
 mkdir -p "$TOOLCHAIN_ROOT" "$SDK_DIR"
 
-# Sweep any stale temp staging dirs from interrupted runs, then create a same-FS temp workspace
-# so final directory moves into $JDK_DIR / $CMDLINE_LATEST are instant atomic renames.
-rm -rf "$TOOLCHAIN_ROOT"/.tmp_setup.* 2>/dev/null || true
+# Create a same-FS temp workspace so final directory moves into $JDK_DIR / $CMDLINE_LATEST
+# are instant atomic renames (without clobbering any concurrent setup run's temp workspace).
 TMP_WORK="$(mktemp -d "$TOOLCHAIN_ROOT/.tmp_setup.XXXXXX")"
 JDK_PID=""
 CMD_PID=""
@@ -28,7 +27,7 @@ echo "=== Toolchain target: $TOOLCHAIN_ROOT ==="
 install_jdk17() {
     echo "=== [JDK 17] Resolving Adoptium Temurin JDK 17 LTS ==="
     local jdk_meta jdk_url jdk_sha256
-    jdk_meta=$(curl -fsSL --compressed --retry 3 --retry-delay 1 --connect-timeout 15 \
+    jdk_meta=$(curl -fsSL --proto '=https' --tlsv1.2 --compressed --retry 3 --retry-delay 1 --connect-timeout 15 \
         "https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jdk&os=linux&vendor=eclipse" | python3 -c "
 import json, sys
 for item in json.load(sys.stdin):
@@ -48,7 +47,7 @@ for item in json.load(sys.stdin):
     local tmp_jdk="$TMP_WORK/jdk"
     mkdir -p "$tmp_jdk/unpack"
     echo "=== [JDK 17] Downloading $jdk_url ==="
-    curl -fSL --retry 3 --retry-delay 1 --connect-timeout 20 \
+    curl -fSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 1 --connect-timeout 20 \
         -o "$tmp_jdk/jdk17.tar.gz" "$jdk_url"
 
     echo "=== [JDK 17] Verifying SHA-256 checksum ==="
@@ -77,7 +76,7 @@ for item in json.load(sys.stdin):
 install_cmdline_tools() {
     echo "=== [Cmdline-Tools] Resolving Google Android Command Line Tools ==="
     local cmdline_meta cmdline_zip cmdline_sha1
-    cmdline_meta=$(curl -fsSL --compressed --retry 3 --retry-delay 1 --connect-timeout 15 \
+    cmdline_meta=$(curl -fsSL --proto '=https' --tlsv1.2 --compressed --retry 3 --retry-delay 1 --connect-timeout 15 \
         "https://dl.google.com/android/repository/repository2-3.xml" | python3 -c "
 import re, sys, xml.etree.ElementTree as ET
 root = ET.fromstring(sys.stdin.read())
@@ -109,7 +108,7 @@ if cands:
     local tmp_cmd="$TMP_WORK/cmdline"
     mkdir -p "$tmp_cmd/unpack"
     echo "=== [Cmdline-Tools] Downloading $cmdline_url ==="
-    curl -fSL --retry 3 --retry-delay 1 --connect-timeout 20 \
+    curl -fSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 1 --connect-timeout 20 \
         -o "$tmp_cmd/cmdline.zip" "$cmdline_url"
 
     echo "=== [Cmdline-Tools] Verifying checksum ==="
@@ -163,9 +162,11 @@ fi
 DL_FAIL=0
 if [ -n "$JDK_PID" ]; then
     wait "$JDK_PID" || DL_FAIL=1
+    JDK_PID=""
 fi
 if [ -n "$CMD_PID" ]; then
     wait "$CMD_PID" || DL_FAIL=1
+    CMD_PID=""
 fi
 if [ "$DL_FAIL" -ne 0 ]; then
     echo "ERROR: Parallel toolchain download/setup failed." >&2
@@ -178,53 +179,32 @@ export ANDROID_SDK_ROOT="$SDK_DIR"
 export PATH="$JAVA_HOME/bin:$CMDLINE_LATEST/bin:$PATH"
 SDKMANAGER="$CMDLINE_LATEST/bin/sdkmanager"
 
-# 3. Fast-path check if required SDK + NDK r30+ packages are already installed
-EXISTING_NDK=""
-if [ -d "$SDK_DIR/ndk" ]; then
-    EXISTING_NDK=$(find "$SDK_DIR/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1 || true)
-fi
-EXISTING_NDK_MAJ=0
-if [ -n "$EXISTING_NDK" ]; then
-    EXISTING_NDK_MAJ="$(basename "$EXISTING_NDK" | cut -d. -f1 | tr -cd '0-9')"
-    EXISTING_NDK_MAJ="${EXISTING_NDK_MAJ:-0}"
-fi
+# 3. Fast-path check if required SDK + pinned NDK r30 version are already installed
+NDK_VER="${VGA_ANDROID_NDK_VER:-30.0.16248370}"
+PINNED_NDK="$SDK_DIR/ndk/$NDK_VER"
 
 if [ "${FORCE_SDK_UPDATE:-0}" != "1" ] \
     && [ -x "$SDK_DIR/platform-tools/adb" ] \
     && [ -f "$SDK_DIR/platforms/android-35/android.jar" ] \
     && [ -x "$SDK_DIR/build-tools/35.0.0/aapt2" ] \
-    && [ -n "$EXISTING_NDK" ] \
-    && [ "$EXISTING_NDK_MAJ" -ge 30 ] \
-    && [ -x "$EXISTING_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]; then
-    NDK_DIR="$EXISTING_NDK"
+    && [ -x "$PINNED_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]; then
+    NDK_DIR="$PINNED_NDK"
     echo "$NDK_DIR" > "$TOOLCHAIN_ROOT/ndk_path.txt"
-    echo "SDK & NDK packages already installed: $NDK_DIR"
+    echo "SDK & pinned NDK ($NDK_VER) already installed: $NDK_DIR"
 else
     echo "=== Accepting Android SDK licenses ==="
     set +o pipefail
     yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null
     set -o pipefail
 
-    # Prefer NDK r30 (matches prebuilt skia-bindings 0.157 libc++ ABI), else latest available NDK
-    NDK_PKG=$("$SDKMANAGER" --sdk_root="$SDK_DIR" --list 2>/dev/null | python3 -c "
-import re, sys
-txt = sys.stdin.read()
-pkgs = sorted(set(re.findall(r'ndk;\d+\.\d+\.\d+', txt)), key=lambda s: [int(x) for x in s.split(';')[1].split('.')])
-r30 = [p for p in pkgs if p.startswith('ndk;30.')]
-if r30:
-    print(r30[-1])
-elif pkgs:
-    print(pkgs[-1])
-else:
-    print('ndk;30.0.16248370')
-")
+    # Use the pinned NDK r30 version matching prebuilt skia-bindings 0.157 & CI/Release (overridable)
+    NDK_PKG="ndk;${NDK_VER}"
 
     echo "=== Installing SDK packages: platform-tools, platforms;android-35, build-tools;35.0.0, $NDK_PKG ==="
     "$SDKMANAGER" --sdk_root="$SDK_DIR" --install \
         "platform-tools" "platforms;android-35" "build-tools;35.0.0" "$NDK_PKG"
 
-    NDK_VER="${NDK_PKG#ndk;}"
-    NDK_DIR="$SDK_DIR/ndk/$NDK_VER"
+    NDK_DIR="$PINNED_NDK"
     echo "$NDK_DIR" > "$TOOLCHAIN_ROOT/ndk_path.txt"
 fi
 

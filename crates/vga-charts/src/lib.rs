@@ -1,9 +1,9 @@
 //! Shared high-DPI `tiny-skia` + `parley`/`swash` chart engine and `1400x1540` PNG Report Card renderer.
+//! Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0 (+ Section 7(b)/(c) Attribution Notice)
 //! Used by both `vga-desktop` and `vga-android` (Slint) for live interactive charts, animated welcome stage,
 //! waveform scrubber, procedural glossy studio app icon, and offscreen PNG export.
 
 pub mod charts;
-pub mod icon;
 pub mod palette;
 #[cfg(feature = "png-export")]
 pub mod report_card;
@@ -20,7 +20,7 @@ pub use charts::{
     render_welcome_wave_scaled, LiveHistoryPoint, PitchHistogramBase, PitchTimelineBase, RadarBase,
     RenderedImage, VowelSpaceBase, VtlLadderBase, WaveformScrubberBase,
 };
-pub use icon::render_studio_icon_rgba;
+pub use vga_icon::render_studio_icon_rgba;
 pub use palette::{Canvas, Rgb, ThemePalette};
 #[cfg(feature = "png-export")]
 pub use report_card::render_report_card_png;
@@ -152,8 +152,8 @@ mod tests {
 
         let tiny_wave = render_welcome_wave(0, 0, true, f64::NAN);
         assert_eq!((tiny_wave.width, tiny_wave.height), (16, 16));
-        let tiny_icon = render_studio_icon_rgba(0);
-        assert_eq!(tiny_icon.len(), 16 * 16 * 4);
+        assert!(render_studio_icon_rgba(0).is_empty());
+        assert_eq!(render_studio_icon_rgba(8).len(), 8 * 8 * 4);
         let huge_icon = render_studio_icon_rgba(999_999);
         assert_eq!(huge_icon.len(), 1024 * 1024 * 4);
 
@@ -197,5 +197,56 @@ mod tests {
         assert!(palette::rounded_rect_path(0.0, 0.0, 10.0, 10.0, f32::INFINITY).is_some());
         assert_eq!(text::measure_text_width("test", f32::NAN, false), 0.0);
         assert_eq!(text::measure_text_width("test", -5.0, false), 0.0);
+    }
+
+    #[test]
+    fn test_charts_text_rasterization_overlays_empty_data_and_profile_modes() {
+        let res = sample_result();
+
+        // 1. Verify text rasterizer produces non-empty pixels (not silently blank)
+        let mut pm = tiny_skia::Pixmap::new(220, 48).unwrap();
+        pm.fill(tiny_skia::Color::from_rgba8(10, 12, 22, 255));
+        let before = pm.data().to_vec();
+        text::draw_text(&mut pm, "Voice 215 Hz", 8.0, 12.0, 200.0, 14.0, true, Rgb::new(255, 255, 255), text::TextAlign::Left);
+        let changed_px = pm
+            .data()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(before.as_chunks::<4>().0.iter())
+            .filter(|(a, b)| a != b)
+            .count();
+        assert!(changed_px > 40, "Expected rasterized text pixels, got only {changed_px}");
+
+        // 2. Verify overlays mutate base pixmaps on hover/playhead
+        let rbase = render_radar_base(res, "female", "en", true, 340, 290, 1.0, true);
+        let (r_idle, h0) = composite_radar_overlay(&rbase, res, "en", None, 1.0);
+        let (r_hov, h1) = composite_radar_overlay(&rbase, res, "en", Some((rbase.cx, rbase.cy - rbase.rad * 0.6)), 1.0);
+        assert!(h0.is_none() && h1 == Some(0));
+        assert_ne!(r_idle.rgba, r_hov.rgba);
+
+        let tbase = render_pitch_timeline_base(res, "en", true, 640, 260, 1.0, 2.2, true);
+        let t0 = composite_pitch_timeline_overlay(&tbase, res, "en", 0.0, false, None);
+        let t1 = composite_pitch_timeline_overlay(&tbase, res, "en", 1.1, true, Some((240.0, 120.0)));
+        assert_ne!(t0.rgba, t1.rgba);
+
+        // 3. Empty data rendering safety across all charts
+        let empty = vga_core::VgaResult::default();
+        assert_eq!(render_radar(&empty, "", "en", true, 320, 260, None).0.width, 320);
+        assert_eq!(render_pitch_timeline(&empty, "en", true, 540, 240, 0.0, 0.0, false, None).0.width, 540);
+        assert_eq!(render_pitch_histogram(&empty, "en", true, 480, 240, None).width, 480);
+        assert_eq!(render_vowel_space(&empty, "en", true, 480, 320, None).width, 480);
+        assert_eq!(render_vtl_ladder(&empty, "en", true, 480, 320, None).width, 480);
+
+        // 4. effective_profile_mode branches (explicit goal + auto fallback)
+        assert_eq!(effective_profile_mode(&empty, "female"), 0);
+        assert_eq!(effective_profile_mode(&empty, "male"), 1);
+        assert_eq!(effective_profile_mode(&empty, "nonbinary"), 2);
+        assert_eq!(effective_profile_mode(&empty, ""), 2); // 50/50 -> Neutral
+        assert_eq!(effective_profile_mode(res, ""), 0); // female sample -> Female
+        let mut male_res = vga_core::VgaResult::default();
+        male_res.summary.female_pct = 15.0;
+        male_res.summary.male_pct = 85.0;
+        assert_eq!(effective_profile_mode(&male_res, ""), 1);
     }
 }

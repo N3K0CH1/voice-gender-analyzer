@@ -2,17 +2,13 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Launch Voice Gender Analyzer (Linux)",
-      "type": "cppdbg",
+      "name": "Debug Voice Gender Analyzer (Linux)",
+      "type": "lldb",
       "request": "launch",
-      "program": "${workspaceFolder}/VoiceGenderAnalyzer-linux-x86_64",
+      "program": "${workspaceFolder}/target/debug/voice-gender-analyzer",
       "args": [],
-      "stopAtEntry": false,
       "cwd": "${workspaceFolder}",
-      "environment": [],
-      "externalConsole": false,
-      "MIMode": "gdb",
-      "preLaunchTask": "Build Linux Binary"
+      "preLaunchTask": "Build Linux Debug Binary"
     }
   ]
 }

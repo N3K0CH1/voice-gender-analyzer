@@ -14,7 +14,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::audio_core::{
-    AudioDeviceList, LiveCaptureShared, PlaybackShared, LIVE_SR, PLAY_STATE_EOF, PLAY_STATE_STOPPED,
+    AudioDeviceList, AudioEngineBackend, LiveCaptureShared, PlaybackShared, LIVE_SR,
+    PLAY_STATE_EOF, PLAY_STATE_STOPPED,
 };
 
 const PA_SAMPLE_FLOAT32LE: c_int = 5;
@@ -143,18 +144,38 @@ struct AlsaLib {
     pcm_prepare: unsafe extern "C" fn(*mut c_void) -> c_int,
     pcm_drop: unsafe extern "C" fn(*mut c_void) -> c_int,
     pcm_drain: unsafe extern "C" fn(*mut c_void) -> c_int,
+    pcm_state: unsafe extern "C" fn(*mut c_void) -> c_int,
 }
+
+const SND_PCM_STATE_DRAINING: c_int = 5;
 
 unsafe impl Send for AlsaLib {}
 unsafe impl Sync for AlsaLib {}
 
-unsafe fn load_sym<T>(handle: *mut c_void, name: &[u8]) -> Option<T> {
+unsafe fn load_sym<T: Copy>(handle: *mut c_void, name: &[u8]) -> Option<T> {
+    const {
+        assert!(std::mem::size_of::<T>() == std::mem::size_of::<*mut c_void>());
+        assert!(std::mem::align_of::<T>() == std::mem::align_of::<*mut c_void>());
+    }
     let ptr = unsafe { libc::dlsym(handle, name.as_ptr() as *const c_char) };
     if ptr.is_null() {
         None
     } else {
         Some(unsafe { std::mem::transmute_copy(&ptr) })
     }
+}
+
+// SAFETY: ALSA's `snd_lib_error_handler_t` is variadic (`..., const char *fmt, ...`).
+// On Linux SysV ABI (x86_64/aarch64), the caller cleans the stack and a non-variadic callee
+// that ignores trailing varargs has an identical calling convention for the fixed prefix.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+extern "C" fn alsa_silent_error_handler(
+    _file: *const c_char,
+    _line: c_int,
+    _func: *const c_char,
+    _err: c_int,
+    _fmt: *const c_char,
+) {
 }
 
 fn pulse_lib() -> Option<&'static PulseLib> {
@@ -232,10 +253,19 @@ fn alsa_lib() -> Option<&'static AlsaLib> {
                 pcm_prepare: load_sym(h, b"snd_pcm_prepare\0")?,
                 pcm_drop: load_sym(h, b"snd_pcm_drop\0")?,
                 pcm_drain: load_sym(h, b"snd_pcm_drain\0")?,
+                pcm_state: load_sym(h, b"snd_pcm_state\0")?,
             })
         })();
         if loaded.is_none() {
             libc::dlclose(h);
+        } else {
+            #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+            if let Some(set_err) = load_sym::<unsafe extern "C" fn(*const c_void) -> c_int>(
+                h,
+                b"snd_lib_error_set_handler\0",
+            ) {
+                let _ = set_err(alsa_silent_error_handler as *const c_void);
+            }
         }
         loaded
     })
@@ -459,6 +489,7 @@ unsafe impl Send for SendPtr {}
 pub struct AudioEngine {
     capture_stop: Arc<AtomicBool>,
     capture_thread: Option<JoinHandle<()>>,
+    capture_detached: bool,
     pub capture: Arc<LiveCaptureShared>,
     play_thread: Option<JoinHandle<()>>,
     pub playback: Option<Arc<PlaybackShared>>,
@@ -482,6 +513,7 @@ impl AudioEngine {
         Self {
             capture_stop: Arc::new(AtomicBool::new(false)),
             capture_thread: None,
+            capture_detached: false,
             capture: Arc::new(LiveCaptureShared::new()),
             play_thread: None,
             playback: None,
@@ -490,7 +522,14 @@ impl AudioEngine {
 
     pub fn start_capture(&mut self, device_id: Option<&str>) -> Result<(), String> {
         self.stop_capture();
-        self.capture.reset();
+        if self.capture_detached {
+            // Allocate a fresh SPSC ring whenever a previous producer timed out during teardown so
+            // any stalled thread can never race with the new session's single-producer atomics.
+            self.capture = Arc::new(LiveCaptureShared::new());
+            self.capture_detached = false;
+        } else {
+            self.capture.reset();
+        }
         self.capture_stop = Arc::new(AtomicBool::new(false));
         self.capture.active.store(true, Ordering::Release);
 
@@ -613,7 +652,7 @@ impl AudioEngine {
                                     raw_i16.len() as libc::c_ulong,
                                 )
                             };
-                            if n == -(libc::EAGAIN as libc::c_long) {
+                            if n == 0 || n == -(libc::EAGAIN as libc::c_long) {
                                 let w = unsafe { (alsa.pcm_wait)(h.0, 40) };
                                 if w < 0 {
                                     let rec = unsafe { (alsa.pcm_recover)(h.0, w, 1) };
@@ -670,6 +709,8 @@ impl AudioEngine {
             }
             if jh.is_finished() {
                 let _ = jh.join();
+            } else {
+                self.capture_detached = true;
             }
         }
     }
@@ -775,9 +816,7 @@ impl AudioEngine {
                                 Err(_) => break,
                             }
                         }
-                        for sample in buf.iter_mut() {
-                            *sample = shared.next_sample(&mut frac_pos, step);
-                        }
+                        shared.fill_f32_block(&mut buf, &mut frac_pos, step);
                         let rc = unsafe {
                             (pa.simple_write)(
                                 h.0,
@@ -801,11 +840,16 @@ impl AudioEngine {
             }
         }
 
-        // 2. Fallback to runtime-dlopen ALSA ("default")
+        // 2. Fallback to runtime-dlopen ALSA ("default") in non-blocking mode + 40 ms wait
         if let Some(alsa) = alsa_lib() {
             let mut pcm: *mut c_void = ptr::null_mut();
             let rc = unsafe {
-                (alsa.pcm_open)(&mut pcm, c"default".as_ptr(), SND_PCM_STREAM_PLAYBACK, 0)
+                (alsa.pcm_open)(
+                    &mut pcm,
+                    c"default".as_ptr(),
+                    SND_PCM_STREAM_PLAYBACK,
+                    SND_PCM_NONBLOCK,
+                )
             };
             if rc >= 0 && !pcm.is_null() {
                 let set_rc = unsafe {
@@ -834,8 +878,34 @@ impl AudioEngine {
                                 break;
                             }
                             if shared.is_eof() {
-                                unsafe {
-                                    let _ = (alsa.pcm_drain)(h.0);
+                                // In SND_PCM_NONBLOCK mode, snd_pcm_drain() transitions to
+                                // SND_PCM_STATE_DRAINING and returns -EAGAIN immediately; poll
+                                // boundedly until drained while staying responsive to stop/seek.
+                                let drc = unsafe { (alsa.pcm_drain)(h.0) };
+                                if drc == -libc::EAGAIN {
+                                    let drain_deadline =
+                                        Instant::now() + Duration::from_millis(300);
+                                    while Instant::now() < drain_deadline {
+                                        if shared.is_stopped()
+                                            || shared.play_state.load(Ordering::Acquire)
+                                                < PLAY_STATE_EOF
+                                        {
+                                            unsafe {
+                                                let _ = (alsa.pcm_drop)(h.0);
+                                            }
+                                            break;
+                                        }
+                                        if unsafe { (alsa.pcm_state)(h.0) }
+                                            != SND_PCM_STATE_DRAINING
+                                        {
+                                            break;
+                                        }
+                                        let wt0 = Instant::now();
+                                        let _ = unsafe { (alsa.pcm_wait)(h.0, 20) };
+                                        if wt0.elapsed() < Duration::from_millis(2) {
+                                            std::thread::sleep(Duration::from_millis(5));
+                                        }
+                                    }
                                 }
                                 match shared.play_state.compare_exchange(
                                     PLAY_STATE_EOF,
@@ -845,7 +915,7 @@ impl AudioEngine {
                                 ) {
                                     Ok(_) => break,
                                     Err(cur) if cur < PLAY_STATE_STOPPED => {
-                                        // snd_pcm_drain transitions PCM to SETUP; re-prepare before writing again
+                                        // snd_pcm_drain/drop transitions PCM to SETUP; re-prepare before writing again
                                         if unsafe { (alsa.pcm_prepare)(h.0) } < 0 {
                                             shared.stop();
                                             break;
@@ -855,10 +925,7 @@ impl AudioEngine {
                                     Err(_) => break,
                                 }
                             }
-                            for sample in buf.iter_mut() {
-                                let v = shared.next_sample(&mut frac_pos, step);
-                                *sample = (v * 32767.0).clamp(-32768.0, 32767.0) as i16;
-                            }
+                            shared.fill_i16_block(&mut buf, &mut frac_pos, step);
                             let mut off = 0usize;
                             while off < buf.len() && !shared.is_stopped() {
                                 let wr = unsafe {
@@ -868,7 +935,16 @@ impl AudioEngine {
                                         (buf.len() - off) as libc::c_ulong,
                                     )
                                 };
-                                if wr < 0 {
+                                if wr == 0 || wr == -(libc::EAGAIN as libc::c_long) {
+                                    let w = unsafe { (alsa.pcm_wait)(h.0, 40) };
+                                    if w < 0 {
+                                        let rec = unsafe { (alsa.pcm_recover)(h.0, w, 1) };
+                                        if rec < 0 {
+                                            shared.stop();
+                                            break;
+                                        }
+                                    }
+                                } else if wr < 0 {
                                     let rec = unsafe { (alsa.pcm_recover)(h.0, wr as c_int, 1) };
                                     if rec < 0 {
                                         shared.stop();
@@ -926,11 +1002,65 @@ impl AudioEngine {
     }
 
     pub fn is_playing(&self) -> bool {
+        // Keep `true` across natural EOF while the playback thread drains PulseAudio/ALSA hardware
+        // buffers; the thread transitions `PLAY_STATE_EOF -> PLAY_STATE_STOPPED` right after drain.
         self.playback.as_ref().is_some_and(|p| !p.is_stopped())
             && self.play_thread.as_ref().is_some_and(|jh| !jh.is_finished())
     }
 
     pub fn playback_pos_sec(&self) -> Option<f64> {
         self.playback.as_ref()?.pos_sec()
+    }
+}
+
+impl AudioEngineBackend for AudioEngine {
+    fn capture_shared(&self) -> Arc<LiveCaptureShared> {
+        Arc::clone(&self.capture)
+    }
+
+    fn start_capture(&mut self, device_id: Option<&str>) -> Result<(), String> {
+        AudioEngine::start_capture(self, device_id)
+    }
+
+    fn stop_capture(&mut self) {
+        AudioEngine::stop_capture(self);
+    }
+
+    fn is_capturing(&self) -> bool {
+        AudioEngine::is_capturing(self)
+    }
+
+    fn start_playback(
+        &mut self,
+        device_id: Option<&str>,
+        pcm_raw: Arc<Vec<i16>>,
+        pcm_boost: Arc<Vec<i16>>,
+        src_sr: u32,
+        start_sec: f64,
+        use_boost: bool,
+    ) -> Result<(), String> {
+        AudioEngine::start_playback(
+            self, device_id, pcm_raw, pcm_boost, src_sr, start_sec, use_boost,
+        )
+    }
+
+    fn stop_playback(&mut self) {
+        AudioEngine::stop_playback(self);
+    }
+
+    fn set_boost_live(&self, use_boost: bool) {
+        AudioEngine::set_boost_live(self, use_boost);
+    }
+
+    fn seek_playback_sec(&self, sec: f64) -> bool {
+        AudioEngine::seek_playback_sec(self, sec)
+    }
+
+    fn is_playing(&self) -> bool {
+        AudioEngine::is_playing(self)
+    }
+
+    fn playback_pos_sec(&self) -> Option<f64> {
+        AudioEngine::playback_pos_sec(self)
     }
 }

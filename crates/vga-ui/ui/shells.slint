@@ -1,0 +1,202 @@
+// Reusable Card, Modal & Popover Shells (Safe-Area Aware + Keyboard-Scrollable)
+
+import { Theme } from "theme.slint";
+import { I18n, LayoutState, ModalState } from "globals.slint";
+
+export component StudioCard inherits Rectangle {
+    in property <color> accent-top: transparent;
+    in property <color> bg: Theme.card-bg;
+    in property <color> bdr: Theme.card-border;
+    in property <length> radius: 14px;
+    in property <bool> show-radiance: false;
+
+    background: bg;
+    border-radius: radius;
+    border-width: 1px;
+    border-color: bdr;
+    clip: true;
+
+    if show-radiance: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: @linear-gradient(120deg,
+            Theme.dark ? #F472B61F : #DE267A12 0%,
+            transparent 42%,
+            transparent 58%,
+            Theme.dark ? #56AEFE1F : #2268E212 100%);
+    }
+
+    if accent-top != transparent: Rectangle {
+        x: 16px;
+        y: 0px;
+        width: parent.width - 32px;
+        height: 3px;
+        border-radius: 2px;
+        background: accent-top;
+    }
+
+    @children
+}
+
+export component ModalCloseBtn inherits Rectangle {
+    callback clicked();
+    width: LayoutState.mobile-layout ? 42px : 28px * Theme.scale;
+    height: LayoutState.mobile-layout ? 42px : 28px * Theme.scale;
+    border-radius: self.height / 2;
+    background: ta.has-hover ? Theme.coral : Theme.sec-bg;
+    animate background { duration: 100ms; }
+    accessible-role: button;
+    accessible-label: I18n.s.close-lbl != "" ? I18n.s.close-lbl : "Close";
+    accessible-action-default => { root.clicked(); }
+    Text {
+        text: "×";
+        color: ta.has-hover ? Theme.white : Theme.text;
+        font-size: (LayoutState.mobile-layout ? 20px : 16px) * Theme.scale;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: 100%;
+        height: 100%;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Reusable Modal Backdrop + Safe-Area Centered Card + Keyboard-Scrollable Flickable Shell
+export component ModalShell inherits Rectangle {
+    in property <length> max-card-w: 600px;
+    in property <length> max-card-h: 700px;
+    in property <bool> fit-content: false;
+    in property <length> card-radius: 16px;
+    in property <bool> show-radiance: false;
+    in property <bool> closable: true;
+    in property <bool> close-on-backdrop: true;
+    in property <string> header-title: "";
+    in property <bool> custom-header: false;
+    callback backdrop-clicked();
+    callback close();
+
+    private property <int> _scroll-tick: ModalState.scroll-tick;
+    changed _scroll-tick => {
+        let max-y = max(0px, body-flick.content-height - body-flick.height);
+        if (ModalState.scroll-mode == 1) {
+            body-flick.content-y = 0px;
+        } else if (ModalState.scroll-mode == 2) {
+            body-flick.content-y = -max-y;
+        } else {
+            let next-y = clamp(-body-flick.content-y + ModalState.scroll-delta, 0px, max-y);
+            body-flick.content-y = -next-y;
+        }
+    }
+
+    background: Theme.backdrop;
+    TouchArea {
+        clicked => {
+            let should-close = root.closable && root.close-on-backdrop;
+            root.backdrop-clicked();
+            if (should-close) {
+                root.close();
+            }
+        }
+    }
+
+    private property <length> max-avail-h: max(240px, root.height - LayoutState.eff-safe-top - LayoutState.eff-safe-bottom - (LayoutState.mobile-layout ? 24px : 36px));
+    private property <length> fit-h: body-col.preferred-height + (LayoutState.mobile-layout ? 32px : 40px);
+
+    StudioCard {
+        width: min(max(260px, parent.width - LayoutState.eff-safe-left - LayoutState.eff-safe-right - (LayoutState.mobile-layout ? 20px : 36px)), max-card-w * Theme.scale);
+        height: min(max-avail-h, root.fit-content ? min(max-card-h * Theme.scale, root.fit-h) : max-card-h * Theme.scale);
+        x: LayoutState.eff-safe-left + (parent.width - LayoutState.eff-safe-left - LayoutState.eff-safe-right - self.width) / 2;
+        y: LayoutState.eff-safe-top + (parent.height - LayoutState.eff-safe-top - LayoutState.eff-safe-bottom - self.height) / 2;
+        bg: Theme.win-bg;
+        bdr: Theme.card-border;
+        radius: card-radius;
+        show-radiance: root.show-radiance;
+
+        TouchArea {}
+
+        VerticalLayout {
+            padding: LayoutState.mobile-layout ? 14px : 18px;
+            spacing: 12px;
+
+            if !custom-header: HorizontalLayout {
+                alignment: space-between;
+                spacing: 6px;
+                vertical-stretch: 0;
+                Rectangle { width: LayoutState.mobile-layout ? 36px : 28px * Theme.scale; }
+                Text {
+                    text: header-title;
+                    color: Theme.text;
+                    font-size: 17px * Theme.scale;
+                    font-weight: 700;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if closable: ModalCloseBtn { clicked => { root.close(); } }
+                if !closable: Rectangle { width: LayoutState.mobile-layout ? 36px : 28px * Theme.scale; }
+            }
+
+            body-flick := Flickable {
+                vertical-stretch: 1;
+                content-height: body-col.preferred-height;
+                body-col := VerticalLayout {
+                    width: parent.width;
+                    padding-right: 4px;
+                    spacing: 12px;
+                    @children
+                }
+            }
+        }
+    }
+}
+
+// Reusable Desktop-Anchored / Mobile-Centered Scrollable Popover Shell
+export component PopoverShell inherits Rectangle {
+    in property <length> max-pop-w: 380px;
+    in property <length> right-inset: 28px;
+    in property <length> top-offset: 56px;
+    in property <color> bdr-color: Theme.card-border;
+    in property <length> pad: 10px;
+    in property <length> gap: 6px;
+    callback close();
+
+    background: LayoutState.mobile-layout ? Theme.backdrop : transparent;
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: min(max(220px, parent.width - LayoutState.eff-safe-left - LayoutState.eff-safe-right - 24px), max-pop-w * Theme.scale);
+        height: min(max(120px, parent.height - LayoutState.eff-safe-top - LayoutState.eff-safe-bottom - 28px), pop-col.preferred-height);
+        x: LayoutState.mobile-layout
+            ? LayoutState.eff-safe-left + (parent.width - LayoutState.eff-safe-left - LayoutState.eff-safe-right - self.width) / 2
+            : clamp(parent.width - LayoutState.eff-safe-right - self.width - right-inset, LayoutState.eff-safe-left + 12px, max(LayoutState.eff-safe-left + 12px, parent.width - LayoutState.eff-safe-right - self.width - 12px));
+        y: LayoutState.mobile-layout
+            ? LayoutState.eff-safe-top + (parent.height - LayoutState.eff-safe-top - LayoutState.eff-safe-bottom - self.height) / 2
+            : clamp(top-offset, LayoutState.eff-safe-top + 12px, max(LayoutState.eff-safe-top + 12px, parent.height - LayoutState.eff-safe-bottom - self.height - 16px));
+        border-radius: 14px;
+        background: Theme.card-bg;
+        border-width: 1.5px;
+        border-color: bdr-color;
+        drop-shadow-blur: 20px;
+        drop-shadow-color: #00000066;
+        clip: true;
+
+        TouchArea {}
+
+        Flickable {
+            width: 100%;
+            height: 100%;
+            content-height: pop-col.preferred-height;
+            pop-col := VerticalLayout {
+                width: parent.width;
+                padding: pad;
+                spacing: gap;
+                @children
+            }
+        }
+    }
+}

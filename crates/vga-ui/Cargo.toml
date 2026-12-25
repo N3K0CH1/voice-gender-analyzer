@@ -1,0 +1,22 @@
+[package]
+name = "vga-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "Shared Slint UI, modular views/modals, PlatformHost contract, and StudioController for Desktop & Android"
+
+[dependencies]
+slint = { workspace = true, features = ["compat-1-2", "std"] }
+vga-core = { workspace = true, features = ["png-export"] }
+vga-charts = { workspace = true, features = ["png-export"] }
+vga-app = { workspace = true }
+vga-icon = { workspace = true }
+
+[build-dependencies]
+slint-build.workspace = true
+
+[dev-dependencies]
+slint = { workspace = true, features = ["compat-1-2", "std", "renderer-software"] }

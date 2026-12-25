@@ -5,6 +5,7 @@
 use std::f64::consts::PI;
 
 use crate::coaching::*;
+use crate::conditioning::*;
 use crate::decoders::*;
 use crate::dsp::*;
 use crate::export::*;
@@ -219,7 +220,7 @@ fn make_ogg_page(hdr_type: u8, serial: u32, seq: u32, segs: &[u8], payload: &[u8
 
 #[test]
 fn test_i18n_lang_routing_and_enums() {
-    assert_eq!(VGA_APP_VERSION, "v2.1.2");
+    assert_eq!(VGA_APP_VERSION, concat!("v", env!("CARGO_PKG_VERSION")));
     assert_eq!(VGA_NUM_LANGS, 16);
     assert_eq!(lang_idx("en"), 0);
     assert_eq!(lang_idx("de_DE.UTF-8"), 1);
@@ -351,19 +352,18 @@ fn test_export_wav_pcm16_mem_and_guards() {
 #[test]
 fn test_export_png_rgb_and_rgba_roundtrip() {
     let (pw, ph) = (64u32, 48u32);
-    let mut bgra = vec![0u32; (pw * ph) as usize];
+    let mut rgb = vec![0u8; (pw * ph * 3) as usize];
     for y in 0..ph {
         for x in 0..pw {
-            let r = (x * 255 / pw) as u8;
-            let g = (y * 255 / ph) as u8;
-            let b = (((x ^ y) * 3) & 0xFF) as u8;
-            bgra[(y * pw + x) as usize] =
-                0xFF00_0000 | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+            let i = ((y * pw + x) * 3) as usize;
+            rgb[i] = (x * 255 / pw) as u8;
+            rgb[i + 1] = (y * 255 / ph) as u8;
+            rgb[i + 2] = (((x ^ y) * 3) & 0xFF) as u8;
         }
     }
-    let png_rgb = encode_png_bgra_mem(&bgra, pw, ph).expect("encode rgb png");
+    let png_rgb = encode_png_rgb_mem(&rgb, pw, ph).expect("encode rgb png");
     assert_eq!(&png_rgb[0..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
-    assert!(encode_png_bgra_mem(&bgra, 20000, 10).is_none());
+    assert!(encode_png_rgb_mem(&rgb, 20000, 10).is_none());
 
     // Decode RGB PNG back and verify exact dimensions + sample pixel
     let dec = png::Decoder::new(std::io::Cursor::new(&png_rgb));
@@ -397,6 +397,26 @@ fn test_export_png_rgb_and_rgba_roundtrip() {
     assert_eq!(out_rgba[3], 0, "top-left corner must stay alpha=0");
     let mid_i = ((24 * pw + 32) * 4) as usize;
     assert_eq!(&out_rgba[mid_i..mid_i + 4], &[99, 102, 241, 200]);
+
+    // Premultiplied RGBA unpremultiplication roundtrip
+    let premul = vec![0u8, 0, 0, 0, 100, 50, 25, 128, 200, 150, 100, 255, 64, 64, 64, 128];
+    let png_pm = encode_png_premul_rgba_mem(&premul, 2, 2).expect("encode premul png");
+    let dec_pm = png::Decoder::new(std::io::Cursor::new(&png_pm));
+    let mut r_pm = dec_pm.read_info().expect("read premul png");
+    let mut out_pm = vec![0u8; r_pm.output_buffer_size().unwrap()];
+    r_pm.next_frame(&mut out_pm).expect("decode premul png");
+    assert_eq!(&out_pm[0..4], &[0, 0, 0, 0]);
+    assert!(out_pm[4] >= 198 && out_pm[4] <= 200 && out_pm[7] == 128);
+    assert_eq!(&out_pm[8..12], &[200, 150, 100, 255]);
+
+    // Opaque RGBA -> 24-bit RGB roundtrip
+    let png_op = encode_png_opaque_rgba_mem(&rgba, pw, ph).expect("encode opaque rgba png");
+    let dec_op = png::Decoder::new(std::io::Cursor::new(&png_op));
+    let mut r_op = dec_op.read_info().expect("read opaque png");
+    let mut out_op = vec![0u8; r_op.output_buffer_size().unwrap()];
+    let info_op = r_op.next_frame(&mut out_op).expect("decode opaque png");
+    assert_eq!(info_op.color_type, png::ColorType::Rgb);
+    assert_eq!(&out_op[0..3], &[99, 102, 241]);
 }
 
 #[test]
@@ -660,12 +680,15 @@ fn test_coaching_all_16_langs_3_goals_and_max_items() {
 #[test]
 fn test_coaching_nonbinary_glottal_and_pillar_bw_threshold() {
     let mut r = VgaResult {
-        f0_median: 160.0,
-        vtl_cm: 15.8,
-        effective_bandwidth_hz: 4500,
-        has_h1_h2: true,
-        h1_h2_median_db: 8.5,
-        vocal_fry_pct: 9.0,
+        summary: VgaSummary {
+            f0_median: 160.0,
+            vtl_cm: 15.8,
+            effective_bandwidth_hz: 4500,
+            has_h1_h2: true,
+            h1_h2_median_db: 8.5,
+            vocal_fry_pct: 9.0,
+            ..VgaSummary::default()
+        },
         ..VgaResult::default()
     };
     r.scores.has_prob[0] = true;
@@ -690,10 +713,13 @@ fn test_export_json_md_sanitization_and_nan_scrub() {
         filename: "clip`inj|col\n# fake.wav".into(),
         format_name: "wav`bad\n".into(),
         codec: "pcm|bad".into(),
-        orig_sr: 44100,
-        orig_ch: 1,
-        female_pct: 80.0,
-        male_pct: 20.0,
+        summary: VgaSummary {
+            orig_sr: 44100,
+            orig_ch: 1,
+            female_pct: 80.0,
+            male_pct: 20.0,
+            ..VgaSummary::default()
+        },
         ..VgaResult::default()
     };
     let md_inj = format_markdown_ex(&r_inj, "en", "beginner", "female", 5.0, "2026-12-08\n#bad");
@@ -707,29 +733,34 @@ fn test_export_json_md_sanitization_and_nan_scrub() {
         filename: "nan_test.wav".into(),
         format_name: "wav".into(),
         codec: "pcm_s16le".into(),
-        orig_sr: 44100,
-        orig_ch: 1,
-        female_pct: f64::NAN,
-        male_pct: f64::INFINITY,
-        f0_median: f64::NAN,
-        f0_mean: f64::NEG_INFINITY,
-        vtl_cm: f64::NAN,
-        f1_median: f64::NAN,
-        f2_median: f64::INFINITY,
-        has_h1_h2: true,
-        h1_h2_median_db: f64::NAN,
-        sibilant_frames: 8,
-        sibilant_cog_hz: f64::NAN,
-        hnr_median_db: f64::NEG_INFINITY,
-        snr_db: f64::NAN,
-        total_duration_s: f64::INFINITY,
-        analyzed_duration_s: f64::NAN,
-        voiced_duration_s: f64::NAN,
+        summary: VgaSummary {
+            orig_sr: 44100,
+            orig_ch: 1,
+            female_pct: f64::NAN,
+            male_pct: f64::INFINITY,
+            f0_median: f64::NAN,
+            f0_mean: f64::NEG_INFINITY,
+            vtl_cm: f64::NAN,
+            f1_median: f64::NAN,
+            f2_median: f64::INFINITY,
+            has_h1_h2: true,
+            h1_h2_median_db: f64::NAN,
+            sibilant_frames: 8,
+            sibilant_cog_hz: f64::NAN,
+            hnr_median_db: f64::NEG_INFINITY,
+            snr_db: f64::NAN,
+            total_duration_s: f64::INFINITY,
+            analyzed_duration_s: f64::NAN,
+            voiced_duration_s: f64::NAN,
+            ..VgaSummary::default()
+        },
         ..VgaResult::default()
     };
     let jnan = format_json(&r_nan, "en", "beginner", "female", f64::NAN, true);
-    assert!(jnan.contains("\"processing_time_ms\": 0.0,"));
-    assert!(jnan.contains("\"f1_median\": null,"));
+    let parsed_nan: serde_json::Value =
+        serde_json::from_str(&jnan).expect("format_json must always emit valid RFC 8259 JSON");
+    assert_eq!(parsed_nan["processing_time_ms"].as_f64(), Some(0.0));
+    assert!(parsed_nan["f1_median"].is_null());
     for bad in ["NaN", "Infinity", ": nan", ": inf"] {
         assert!(!jnan.contains(bad), "JSON contained {bad}");
     }
@@ -749,17 +780,20 @@ fn test_export_json_md_bidi_negzero_huge_f64() {
         filename: "clip\u{202E}exe\u{0085}test.wav".into(),
         format_name: "wav".into(),
         codec: "pcm_s16le".into(),
-        orig_sr: 44100,
-        orig_ch: 1,
-        female_pct: -0.001,
-        male_pct: 100.0,
-        f0_median: 1e308,
-        f0_min: 100.0,
-        f0_max: 200.0,
-        snr_db: -0.001,
-        total_duration_s: -0.0001,
-        h1_h2_median_db: -0.0001,
-        has_h1_h2: true,
+        summary: VgaSummary {
+            orig_sr: 44100,
+            orig_ch: 1,
+            female_pct: -0.001,
+            male_pct: 100.0,
+            f0_median: 1e308,
+            f0_min: 100.0,
+            f0_max: 200.0,
+            snr_db: -0.001,
+            total_duration_s: -0.0001,
+            h1_h2_median_db: -0.0001,
+            has_h1_h2: true,
+            ..VgaSummary::default()
+        },
         ..VgaResult::default()
     };
     r_edge.scores.has_prob[0] = true;
@@ -1790,14 +1824,17 @@ fn test_sec_adpcm_list_oom_aiff_desync_and_bimodal_scrub() {
         filename: "bi.wav".into(),
         format_name: "wav".into(),
         codec: "pcm_s16le".into(),
-        orig_sr: 44100,
-        orig_ch: 1,
-        has_bimodal: true,
-        bimodal_d: 1e308,
-        bimodal_pct1: -5.0,
-        bimodal_hz1: f64::INFINITY,
-        bimodal_pct2: 200.0,
-        bimodal_hz2: f64::NAN,
+        summary: VgaSummary {
+            orig_sr: 44100,
+            orig_ch: 1,
+            has_bimodal: true,
+            bimodal_d: 1e308,
+            bimodal_pct1: -5.0,
+            bimodal_hz1: f64::INFINITY,
+            bimodal_pct2: 200.0,
+            bimodal_hz2: f64::NAN,
+            ..VgaSummary::default()
+        },
         ..VgaResult::default()
     };
     let jb = format_json(&r_bi, "en", "beginner", "", -5.0, false);
@@ -2094,4 +2131,349 @@ fn test_sec_pass4_ogg_vorbis_dos_and_setup_guards() {
         &opus_tags_oom,
     ));
     assert!(decode_memory_file(&ogg_op_bos_smug, "opus_bos_oom.ogg").is_err());
+}
+
+// =========================================================================
+// 7. Expanded Architecture & DSP Sub-Algorithm Coverage Tests
+// =========================================================================
+
+#[test]
+fn test_i18n_all_44_coach_advice_slots_across_all_16_langs() {
+    assert_eq!(CoachAdvice::ALL.len(), CoachAdvice::COUNT);
+    for &advice in &CoachAdvice::ALL {
+        for li in 0..VGA_NUM_LANGS {
+            let (title, what, ex_title, ex_steps) = coach_advice_texts(advice, li);
+            assert!(!title.is_empty(), "Empty title for {advice:?} lang={li}");
+            assert!(!what.is_empty(), "Empty what_to_do for {advice:?} lang={li}");
+            assert!(!ex_title.is_empty(), "Empty exercise_title for {advice:?} lang={li}");
+            assert!(!ex_steps.is_empty(), "Empty exercise_steps for {advice:?} lang={li}");
+        }
+    }
+    // Verify NbGlottalAiryAndFry is distinct from NbGlottalHeavyOrFry in every language (no collapse!)
+    for li in 0..VGA_NUM_LANGS {
+        let a = coach_advice_texts(CoachAdvice::NbGlottalAiryAndFry, li);
+        let b = coach_advice_texts(CoachAdvice::NbGlottalHeavyOrFry, li);
+        assert_ne!(a.0, b.0, "NbGlottalAiryAndFry collapsed onto HeavyOrFry for lang={li}");
+    }
+}
+
+#[test]
+fn test_format_json_strict_rfc8259_parse_and_typed_summary() {
+    let pcm = synth_voice_clip(44100, 2.2, 215.0, 560.0, 1850.0, 2900.0, 3950.0, 7800.0, 0.55, 0.35);
+    let ad = prepare_audio_from_pcm_with_options(
+        &pcm,
+        44100,
+        1,
+        705_600,
+        2.2,
+        "wav",
+        "pcm_s16le",
+        ConditionOptions::default(),
+    )
+    .expect("prepare");
+    let res = analyze_audio(&ad, "strict_json.wav", "strict_json.wav", 1.0).expect("analyze");
+
+    assert_eq!(res.verdict(), Verdict::LikelyFemale);
+    assert!(matches!(res.confidence(), Confidence::High | Confidence::Moderate));
+    assert!(res.f1_opt().is_some());
+    assert!(res.vtl_opt().is_some());
+    assert!(res.hnr_opt().is_some());
+
+    for inc_arrays in [false, true] {
+        let j = format_json(&res, "en", "combined", "female", 12.3, inc_arrays);
+        let val: serde_json::Value =
+            serde_json::from_str(&j).expect("format_json must parse strictly with serde_json");
+        assert_eq!(val["verdict_code"].as_str(), Some(res.verdict().code()));
+        assert_eq!(val["confidence_code"].as_str(), Some(res.confidence().code()));
+        assert_eq!(val["pillars"].as_array().map(|a| a.len()), Some(5));
+        assert!(val["coaching"].as_array().is_some_and(|a| !a.is_empty()));
+        assert_eq!(val["pitch_curve"].is_array(), inc_arrays);
+    }
+
+    // Typed wrapper matches string wrapper
+    let c_str = build_coaching(&res, "female", "ja", 6);
+    let c_typ = build_coaching_typed(&res, CoachingGoal::Female, Lang::Ja, 6);
+    assert_eq!(c_str.len(), c_typ.len());
+    assert_eq!(c_str[0].title, c_typ[0].title);
+}
+
+#[test]
+fn test_dsp_bimodal_em_gmm_detection() {
+    // Concatenate 2.0s of 115 Hz male speech + 2.0s of 230 Hz female speech -> strong bimodal split
+    let mut pcm = synth_voice_clip(44100, 2.0, 115.0, 480.0, 1250.0, 2450.0, 3450.0, 5600.0, 0.25, 0.35);
+    pcm.extend_from_slice(&synth_voice_clip(
+        44100, 2.0, 230.0, 580.0, 1900.0, 2920.0, 3980.0, 7900.0, 0.55, 0.35,
+    ));
+    let ad = prepare_audio_from_pcm(&pcm, 44100, 1, 705_600, 4.0, "wav", "pcm_s16le").unwrap();
+    let res = analyze_audio(&ad, "bimodal.wav", "bimodal.wav", 1.0).unwrap();
+    assert!(
+        res.has_bimodal && res.bimodal_d > 2.0,
+        "Expected bimodal Ashman's D > 2.0, got has={} D={}",
+        res.has_bimodal,
+        res.bimodal_d
+    );
+    let warns = build_warnings(&res, "en");
+    assert!(!warns.is_empty(), "Expected bimodal warning from shared build_warnings");
+}
+
+#[test]
+fn test_dsp_confidence_tiers_and_spectral_denoise_snr() {
+    let hi = compute_calibrated_scores(
+        350, 320, 120, 26.0, 12000, 1.0, 215.0, 190.0, 2900.0, 3950.0, 14.4, 700.0, 1850.0, true,
+        5.2, 20, 7800.0,
+    );
+    assert_eq!(hi.confidence(), Confidence::High);
+    assert_eq!(hi.verdict(), Verdict::LikelyFemale);
+
+    let lo = compute_calibrated_scores(
+        18, 12, 3, 6.0, 3800, 10.0, 162.0, 145.0, -1.0, -1.0, -1.0, -1.0, -1.0, false, 0.0, 0, -1.0,
+    );
+    assert_eq!(lo.confidence(), Confidence::Low);
+
+    // Steady broadband hiss + 200 Hz harmonic speech burst -> spectral_denoise_f64 reduces noise floor
+    let sr = 16000u32;
+    let n = (sr * 3) as usize;
+    let mut noisy = vec![0.0f64; n];
+    let mut seed = 0x1234_5678u64;
+    for (i, slot) in noisy.iter_mut().enumerate() {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+        let white = (((seed >> 33) as f64) / (u32::MAX as f64) - 0.5) * 0.14;
+        let t = i as f64 / sr as f64;
+        let speech = if (0.6..2.4).contains(&t) {
+            0.35 * (2.0 * PI * 200.0 * t).sin() + 0.18 * (2.0 * PI * 400.0 * t).sin()
+        } else {
+            0.0
+        };
+        *slot = white + speech;
+    }
+    let noise_rms_before: f64 =
+        (noisy[0..8000].iter().map(|v| v * v).sum::<f64>() / 8000.0).sqrt();
+    let applied = spectral_denoise_f64(&mut noisy, sr);
+    let noise_rms_after: f64 =
+        (noisy[0..8000].iter().map(|v| v * v).sum::<f64>() / 8000.0).sqrt();
+    assert!(applied, "spectral_denoise_f64 should engage on broadband hiss");
+    assert!(
+        noise_rms_after < noise_rms_before * 0.65,
+        "Expected noise floor attenuation: before={noise_rms_before:.4}, after={noise_rms_after:.4}"
+    );
+}
+
+#[test]
+fn test_dsp_vocal_fry_octave_despike_and_sibilant_2means() {
+    use crate::conditioning::{p995_norm_ref, ConditionOptions};
+    use crate::dsp::yin::despike_single_frame_octaves;
+
+    // 1. p995_norm_ref single-element edge case must not return 0.30 * peak
+    let single = [0.8f64];
+    let p995 = p995_norm_ref(&single, 0.8);
+    assert!(p995 >= 0.79, "single-sample p995_norm_ref must stay near peak, got {p995}");
+
+    // 2. despike_single_frame_octaves corrects isolated 2x / 0.5x spikes
+    let mut seq = vec![200.0f64, 202.0, 404.0, 201.0, 199.0, 99.5, 200.0, 203.0];
+    let voiced = vec![true; seq.len()];
+    let fixed = despike_single_frame_octaves(&mut seq, &voiced, 500.0);
+    assert_eq!(fixed, 2);
+    assert!((seq[2] - 202.0).abs() < 4.0, "2x spike should be halved: {}", seq[2]);
+    assert!((seq[5] - 199.0).abs() < 4.0, "0.5x dip should be doubled: {}", seq[5]);
+
+    // 3. Vocal fry separation: 1.6s modal 210 Hz + 0.8s quieter 72 Hz creaky fry tail
+    let sr = 44100u32;
+    let mut fry_pcm = synth_voice_clip(sr, 1.6, 210.0, 560.0, 1850.0, 2850.0, 3900.0, 7400.0, 0.45, 0.45);
+    fry_pcm.extend_from_slice(&synth_voice_clip(
+        sr, 0.8, 72.0, 560.0, 1850.0, 2850.0, 3900.0, 7400.0, 0.45, 0.10,
+    ));
+    let ad_fry = prepare_audio_from_pcm_with_options(
+        &fry_pcm,
+        sr,
+        1,
+        sr * 16,
+        2.4,
+        "wav",
+        "pcm_s16le",
+        ConditionOptions::os_denoised(),
+    )
+    .unwrap();
+    assert!(ad_fry.pre_denoised);
+    let res_fry = analyze_audio(&ad_fry, "fry.wav", "fry.wav", 1.0).unwrap();
+    assert!(
+        res_fry.f0_median > 150.0 && res_fry.f0_median < 230.0,
+        "Modal F0 must stay clean despite creaky tail: {}",
+        res_fry.f0_median
+    );
+    assert!(
+        res_fry.vocal_fry_pct > 1.0,
+        "Expected vocal_fry_pct > 1%, got {}",
+        res_fry.vocal_fry_pct
+    );
+
+    // 4. Adaptive 2-means /s/ vs /sh/ clustering: voiced speech + 3.8 kHz /sh/ bursts + 7.8 kHz /s/ bursts
+    let mut sib_pcm = synth_voice_clip(sr, 2.0, 210.0, 580.0, 1880.0, 2900.0, 3950.0, 7800.0, 0.48, 0.36);
+    let mut rng = 0xCAFE_BABEu32;
+    let mut add_fricative = |dst: &mut Vec<f32>, hz: f64, dur_s: f64| {
+        let n = (sr as f64 * dur_s) as usize;
+        let r = (-PI * 900.0 / sr as f64).exp();
+        let w = 2.0 * PI * hz / sr as f64;
+        let (b0, a1, a2) = (1.0 - r, -2.0 * r * w.cos(), r * r);
+        let (mut y1, mut y2, mut prev) = (0.0, 0.0, 0.0);
+        for _ in 0..n {
+            rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+            let wn = ((rng >> 8) as f64 / 8_388_608.0) - 1.0;
+            let hp = wn - prev;
+            prev = wn;
+            let o = b0 * hp - a1 * y1 - a2 * y2;
+            y2 = y1;
+            y1 = o;
+            dst.push((o * 0.55).clamp(-0.9, 0.9) as f32);
+        }
+    };
+    for _ in 0..4 {
+        add_fricative(&mut sib_pcm, 3800.0, 0.14);
+        sib_pcm.extend(std::iter::repeat_n(0.0f32, 2205));
+        add_fricative(&mut sib_pcm, 7800.0, 0.14);
+        sib_pcm.extend(std::iter::repeat_n(0.0f32, 2205));
+    }
+    let ad_sib = prepare_audio_from_pcm(&sib_pcm, sr, 1, sr * 16, sib_pcm.len() as f64 / sr as f64, "wav", "pcm_s16le").unwrap();
+    let res_sib = analyze_audio(&ad_sib, "sib.wav", "sib.wav", 1.0).unwrap();
+    assert!(
+        res_sib.sibilant_frames >= 5 && res_sib.sibilant_cog_hz > 6200.0,
+        "2-means must isolate upper /s/ cluster (>6200 Hz) from /sh/ (3800 Hz): frames={} cog={:.0}",
+        res_sib.sibilant_frames,
+        res_sib.sibilant_cog_hz
+    );
+
+    // 5. Whitespace-padded identity in format_markdown_ex matches Female header cleanly
+    let md_trim = format_markdown_ex(&res_sib, "en", "beginner", " female ", 5.0, "2026-12-25");
+    assert!(md_trim.contains("Female") && !md_trim.contains("Nonbinary"));
+}
+
+#[test]
+fn test_sec_pass1_mp4_dos_caps_mpeg_smuggling_sinc_nan_and_bidi() {
+    // 1. Arabic Letter Mark U+061C stripped in Markdown inline sanitization
+    let cleaned = sanitize_md_inline("voice\u{061C}\u{202E}clip.wav");
+    assert!(!cleaned.contains('\u{061C}') && !cleaned.contains('\u{202E}'));
+
+    // 2. Non-finite sample in resample_sinc_f64 must not cause sidelobe cancellation spike
+    let mut sig = vec![0.25f64; 200];
+    sig[100] = f64::NAN;
+    let resampled = resample_sinc_f64(&sig, 44100, 16000).unwrap();
+    assert!(resampled.iter().all(|v| v.is_finite() && v.abs() < 2.0));
+
+    // 3. Known non-MPEG containers & binary formats carrying incidental 0xFF 0xFB must be rejected
+    let mut qt_wide = vec![0u8; 64];
+    qt_wide[0..8].copy_from_slice(&[0, 0, 0, 8, b'w', b'i', b'd', b'e']);
+    qt_wide[16..20].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+    assert!(decode_memory_file(&qt_wide, "clip.mov").is_err());
+
+    let mut jpeg_fake = vec![0xFF, 0xD8, 0xFF, 0xFE, 0x00, 0x10];
+    jpeg_fake.extend_from_slice(&[0xFF, 0xFB, 0x90, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert!(decode_memory_file(&jpeg_fake, "photo.jpg").is_err());
+
+    // 4. MP4 O(N^2) / overflow / elst overread guards
+    #[cfg(feature = "full-codecs")]
+    {
+        use crate::decoders::test_validate_mp4_boxes;
+
+        let make_box = |tag: &[u8; 4], payload: &[u8]| -> Vec<u8> {
+            let mut b = ((8 + payload.len()) as u32).to_be_bytes().to_vec();
+            b.extend_from_slice(tag);
+            b.extend_from_slice(payload);
+            b
+        };
+
+        // 4a. stts entry count > 8192 rejected
+        let mut stts_p = vec![0u8; 8 + 8193 * 8];
+        stts_p[4..8].copy_from_slice(&8193u32.to_be_bytes());
+        assert!(!test_validate_mp4_boxes(&make_box(b"stts", &stts_p)));
+
+        // 4b. trun with has_dur and sample_count = 4097 rejected
+        let mut trun_p = vec![0u8; 8 + 4097 * 4];
+        trun_p[2] = 0x01; // flags = 0x000100 (has_dur)
+        trun_p[4..8].copy_from_slice(&4097u32.to_be_bytes());
+        assert!(!test_validate_mp4_boxes(&make_box(b"trun", &trun_p)));
+
+        // 4c. cumulative stride==0 trun boxes summing > 250_000 rejected (prevents u32 overflow / CPU DoS)
+        let mut trun_z = vec![0u8; 8];
+        trun_z[4..8].copy_from_slice(&100_000u32.to_be_bytes());
+        let one_trun = make_box(b"trun", &trun_z);
+        let mut traf_p = Vec::new();
+        for _ in 0..3 {
+            traf_p.extend_from_slice(&one_trun);
+        }
+        assert!(!test_validate_mp4_boxes(&make_box(b"traf", &traf_p)));
+
+        // 4d. elst huge entry_count overread rejected
+        let mut elst_p = vec![0u8; 20];
+        elst_p[4..8].copy_from_slice(&999u32.to_be_bytes());
+        assert!(!test_validate_mp4_boxes(&make_box(b"elst", &elst_p)));
+
+        // 4e. >32 trak boxes inside moov rejected
+        let mut moov_p = Vec::new();
+        for _ in 0..33 {
+            moov_p.extend_from_slice(&make_box(b"trak", &[]));
+        }
+        assert!(!test_validate_mp4_boxes(&make_box(b"moov", &moov_p)));
+    }
+}
+
+#[test]
+fn test_sec_pass2_odd_list_adpcm_male_fry_format_and_adts_midframe() {
+    // 1. Male vocal fry > 18% with Pillar 3 (H1-H2) unavailable must NOT fabricate +0.0 dB
+    let mut r = VgaResult::default();
+    r.scores.has_prob[3] = false;
+    r.h1_h2_median_db = 0.0;
+    r.vocal_fry_pct = 24.0;
+    for lang in ["en", "de", "ja"] {
+        let items = crate::build_coaching(&r, "male", lang, 6);
+        let gl = items
+            .iter()
+            .find(|c| c.key == "glottal")
+            .expect("male vocal fry card must be emitted");
+        assert!(
+            !gl.current_vs_target.contains("+0.0") && !gl.current_vs_target.contains("H1"),
+            "unexpected H1-H2 text when has_prob[3]==false ({lang}): {}",
+            gl.current_vs_target
+        );
+    }
+
+    // 2. Odd-length LIST chunk in ADPCM WAV must be rejected (blocks Symphonia double-pad desync)
+    #[cfg(feature = "full-codecs")]
+    {
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF\x00\x00\x00\x00WAVE");
+        // Valid IMA-ADPCM fmt chunk (20 bytes)
+        wav.extend_from_slice(b"fmt ");
+        wav.extend_from_slice(&20u32.to_le_bytes());
+        wav.extend_from_slice(&0x0011u16.to_le_bytes()); // IMA ADPCM
+        wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+        wav.extend_from_slice(&44100u32.to_le_bytes());
+        wav.extend_from_slice(&22050u32.to_le_bytes());
+        wav.extend_from_slice(&256u16.to_le_bytes()); // block_align
+        wav.extend_from_slice(&4u16.to_le_bytes()); // bits
+        wav.extend_from_slice(&2u16.to_le_bytes()); // extra_size
+        wav.extend_from_slice(&505u16.to_le_bytes()); // samples_per_block
+        // Odd-length LIST chunk (csz = 5: "INFO\0" + 1 pad byte)
+        wav.extend_from_slice(b"LIST");
+        wav.extend_from_slice(&5u32.to_le_bytes());
+        wav.extend_from_slice(b"INFO\x00\x00");
+        // Minimal data chunk
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&256u32.to_le_bytes());
+        wav.extend_from_slice(&[0u8; 256]);
+        let riff_len = (wav.len() - 8) as u32;
+        wav[4..8].copy_from_slice(&riff_len.to_le_bytes());
+        assert!(decode_memory_file(&wav, "odd_list_adpcm.wav").is_err());
+    }
+
+    // 3. Incidental 0xFF 0xF0 bytes at off > 0 before valid consecutive MP3 frames must NOT abort scan
+    let mut junk_mp3 = vec![0x00, 0x11, 0xFF, 0xF0, 0x50, 0x80, 0x01, 0x00, 0x00, 0xAA, 0xBB];
+    // Append 2 consecutive valid MPEG-1 Layer III 128kbps 44.1kHz frames (417 bytes each: FF FB 90 00)
+    for _ in 0..2 {
+        junk_mp3.extend_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+        junk_mp3.resize(junk_mp3.len() + 413, 0x00);
+    }
+    let det = crate::decoders::sanitize_for_symphonia(std::borrow::Cow::Borrowed(&junk_mp3));
+    assert!(
+        matches!(det, Some((_, off, crate::decoders::SymphContainer::Mpa)) if off == 11),
+        "expected Mpa at offset 11 despite incidental 0xFF 0xF0 at off=2"
+    );
 }

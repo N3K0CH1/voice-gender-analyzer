@@ -1,25 +1,17 @@
 fn main() {
-    println!("cargo:rerun-if-changed=ui/app.slint");
-    println!("cargo:rerun-if-changed=ui/theme.slint");
-    println!("cargo:rerun-if-changed=ui/types.slint");
-    println!("cargo:rerun-if-changed=ui/components.slint");
-    println!("cargo:rerun-if-changed=ui/modals.slint");
-    println!("cargo:rerun-if-changed=ui/views.slint");
-
-    slint_build::compile("ui/app.slint").expect("Failed to compile Slint UI");
-
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=CARGO_PKG_VERSION");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         compile_windows_resources();
     }
 }
 
 fn parse_pkg_version_quad() -> (u16, u16, u16, u16) {
-    let raw = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "2.1.2".to_string());
-    let mut parts = raw
-        .split(['.', '-', '+'])
-        .filter_map(|p| p.parse::<u16>().ok());
-    let maj = parts.next().unwrap_or(2);
-    let min = parts.next().unwrap_or(1);
+    let raw = std::env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION must be set by Cargo");
+    let base = raw.split(['-', '+']).next().unwrap_or(&raw);
+    let mut parts = base.split('.').filter_map(|p| p.parse::<u16>().ok());
+    let maj = parts.next().expect("major version");
+    let min = parts.next().expect("minor version");
     let pat = parts.next().unwrap_or(0);
     let bld = parts.next().unwrap_or(0);
     (maj, min, pat, bld)
@@ -30,40 +22,9 @@ fn compile_windows_resources() {
     let ico_path = out_dir.join("vga_app.ico");
 
     // Generate crisp multi-size true-RGBA transparent PNG-in-ICO frames (16, 32, 48, 256 px)
-    // directly from our glossy procedural studio icon so taskbar, desktop & Alt-Tab icons are pixel-sharp.
-    let mut png_blobs: Vec<(u32, Vec<u8>)> = Vec::with_capacity(4);
-    for sz in [16u32, 32, 48, 256] {
-        let rgba = vga_charts::render_studio_icon_rgba(sz);
-        if let Some(png) = vga_core::encode_png_rgba_mem(&rgba, sz, sz) {
-            png_blobs.push((sz, png));
-        }
-    }
-
-    if !png_blobs.is_empty() {
-        let mut ico = Vec::new();
-        // ICONDIR header (6 bytes)
-        ico.extend_from_slice(&0u16.to_le_bytes());
-        ico.extend_from_slice(&1u16.to_le_bytes()); // type = 1 (ICO)
-        ico.extend_from_slice(&(png_blobs.len() as u16).to_le_bytes());
-
-        let mut offset = 6u32 + (png_blobs.len() as u32) * 16;
-        for (sz, blob) in &png_blobs {
-            let dim: u8 = if *sz >= 256 { 0 } else { *sz as u8 };
-            ico.push(dim); // width
-            ico.push(dim); // height
-            ico.push(0); // color count
-            ico.push(0); // reserved
-            ico.extend_from_slice(&1u16.to_le_bytes()); // planes
-            ico.extend_from_slice(&32u16.to_le_bytes()); // 32-bit RGBA
-            ico.extend_from_slice(&(blob.len() as u32).to_le_bytes());
-            ico.extend_from_slice(&offset.to_le_bytes());
-            offset += blob.len() as u32;
-        }
-        for (_, blob) in &png_blobs {
-            ico.extend_from_slice(blob);
-        }
-        std::fs::write(&ico_path, ico).expect("Failed to write vga_app.ico");
-    }
+    // directly from our zero-dependency vga-icon crate so taskbar & Alt-Tab icons are pixel-sharp.
+    let ico = vga_icon::build_windows_ico().expect("Failed to generate Windows multi-size ICO");
+    std::fs::write(&ico_path, ico).expect("Failed to write vga_app.ico");
 
     let (maj, min, pat, bld) = parse_pkg_version_quad();
     let ver_dot = format!("{maj}.{min}.{pat}.{bld}");
@@ -73,7 +34,7 @@ fn compile_windows_resources() {
     let manifest_xml = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity version="{ver_dot}" processorArchitecture="amd64" name="N3K0CH1.VoiceGenderAnalyzer" type="win32"/>
+  <assemblyIdentity version="{ver_dot}" processorArchitecture="*" name="N3K0CH1.VoiceGenderAnalyzer" type="win32"/>
   <description>Voice Gender &amp; Acoustic Analyzer</description>
   <asmv3:application>
     <asmv3:windowsSettings>
@@ -143,7 +104,7 @@ END
     let target_env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if target_env == "msvc" {
         let res_file = out_dir.join("vga_res.res");
-        match std::process::Command::new("rc.exe")
+        let status = std::process::Command::new("rc.exe")
             .args([
                 "/nologo",
                 "/c65001",
@@ -152,17 +113,9 @@ END
                 rc_path.to_str().unwrap(),
             ])
             .status()
-        {
-            Ok(status) if status.success() => {
-                println!("cargo:rustc-link-arg={}", res_file.display());
-            }
-            Ok(status) => {
-                println!("cargo:warning=rc.exe exited with {status}; skipping Windows resource embedding");
-            }
-            Err(_) => {
-                println!("cargo:warning=rc.exe not found in PATH; building Windows MSVC binary without embedded icon/version resources");
-            }
-        }
+            .expect("Failed to execute rc.exe for Windows MSVC resources");
+        assert!(status.success(), "rc.exe failed with status {status}");
+        println!("cargo:rustc-link-arg={}", res_file.display());
         return;
     }
 

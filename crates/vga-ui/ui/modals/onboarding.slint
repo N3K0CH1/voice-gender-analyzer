@@ -1,0 +1,153 @@
+// Onboarding Modal (First-Launch Voice Goal Picker + 16-Language Switcher built on ModalShell)
+
+import { Theme } from "../theme.slint";
+import { I18n, LayoutState, PrefsState, ModalState, AppActions } from "../globals.slint";
+import { ModalShell, ModalCloseBtn, StudioCard, StudioButton, LangGrid2x8 } from "../components.slint";
+
+export component OnboardingModal inherits ModalShell {
+    in property <image> app-icon;
+
+    private property <bool> is-mobile: LayoutState.mobile-layout;
+
+    max-card-w: 550px;
+    max-card-h: 620px;
+    fit-content: true;
+    card-radius: 18px;
+    show-radiance: true;
+    custom-header: true;
+    closable: PrefsState.identity-confirmed;
+    close-on-backdrop: !ModalState.show-onboarding-lang-menu;
+
+    backdrop-clicked => {
+        if (ModalState.show-onboarding-lang-menu) {
+            ModalState.show-onboarding-lang-menu = false;
+        }
+    }
+    close => {
+        ModalState.show-onboarding-lang-menu = false;
+        ModalState.show-onboarding = false;
+    }
+
+    HorizontalLayout {
+        alignment: space-between;
+        vertical-stretch: 0;
+        StudioButton {
+            icon-kind: "globe";
+            label: I18n.current-lang-name;
+            has-chevron: true;
+            bg: ModalState.show-onboarding-lang-menu ? Theme.tab-act : Theme.sec-bg;
+            bdr: ModalState.show-onboarding-lang-menu ? Theme.primary-bg : Theme.card-border;
+            radius: 16px;
+            min-height: is-mobile ? 36px : 30px * Theme.scale;
+            max-height: is-mobile ? 36px : 30px * Theme.scale;
+            vertical-stretch: 0;
+            font-sz: 11.5px * Theme.scale;
+            clicked => { ModalState.show-onboarding-lang-menu = !ModalState.show-onboarding-lang-menu; }
+        }
+        if PrefsState.identity-confirmed: ModalCloseBtn {
+            clicked => {
+                ModalState.show-onboarding-lang-menu = false;
+                ModalState.show-onboarding = false;
+            }
+        }
+    }
+
+    // Inline expandable 2x8 language switcher (scrolls cleanly even on tiny mobile screens)
+    if ModalState.show-onboarding-lang-menu: StudioCard {
+        bdr: Theme.primary-bg;
+        radius: 12px;
+        VerticalLayout {
+            padding: 8px;
+            LangGrid2x8 {
+                langs: I18n.langs;
+                is-mobile: root.is-mobile;
+                select-lang(idx) => {
+                    ModalState.show-onboarding-lang-menu = false;
+                    AppActions.set-lang(idx);
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        Image { source: app-icon; width: 48px * Theme.scale; height: 48px * Theme.scale; }
+    }
+
+    Text {
+        text: I18n.s.onb-title;
+        color: Theme.text;
+        font-size: 18px * Theme.scale;
+        font-weight: 700;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    Text {
+        text: I18n.s.onb-sub;
+        color: Theme.muted;
+        font-size: 12px * Theme.scale;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    for item in [
+        { id: "female",    title: I18n.s.onb-female, desc: I18n.s.onb-female-desc, col: Theme.female },
+        { id: "male",      title: I18n.s.onb-male,   desc: I18n.s.onb-male-desc,   col: Theme.male },
+        { id: "nonbinary", title: I18n.s.onb-nb,     desc: I18n.s.onb-nb-desc,     col: Theme.nb-btn },
+    ]: Rectangle {
+        property <bool> is-sel: PrefsState.identity-confirmed && PrefsState.identity == item.id;
+        border-radius: 12px;
+        border-width: is-sel ? 2px : 1px;
+        border-color: (is-sel || card-ta.has-hover) ? item.col : Theme.card-border;
+        background: is-sel ? Theme.sum-bg : (card-ta.has-hover ? Theme.sec-hov : Theme.card-bg);
+        min-height: is-mobile ? 74px : 68px * Theme.scale;
+        accessible-role: button;
+        accessible-label: item.title + ". " + item.desc;
+        accessible-checked: is-sel;
+        accessible-action-default => {
+            ModalState.show-onboarding-lang-menu = false;
+            AppActions.pick-onboarding(item.id);
+        }
+
+        HorizontalLayout {
+            padding: 12px;
+            spacing: 14px;
+            alignment: start;
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 18px * Theme.scale;
+                    height: 18px * Theme.scale;
+                    border-radius: self.height / 2;
+                    background: item.col;
+                    if is-sel: Rectangle {
+                        width: 7px * Theme.scale;
+                        height: 7px * Theme.scale;
+                        border-radius: self.height / 2;
+                        background: Theme.white;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                alignment: center;
+                Text { text: item.title; color: Theme.text; font-size: 13.5px * Theme.scale; font-weight: 700; overflow: elide; }
+                Text { text: item.desc; color: Theme.muted; font-size: 11.5px * Theme.scale; wrap: word-wrap; }
+            }
+        }
+
+        card-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                ModalState.show-onboarding-lang-menu = false;
+                AppActions.pick-onboarding(item.id);
+            }
+        }
+    }
+}

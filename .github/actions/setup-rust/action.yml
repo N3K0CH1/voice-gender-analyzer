@@ -1,0 +1,29 @@
+name: Setup Rust Toolchain & Cache
+description: Installs pinned Rust 1.100.1 toolchain (matching rust-toolchain.toml) with Swatinem/rust-cache.
+
+inputs:
+  targets:
+    description: Comma-separated Rust target triples to install
+    required: false
+    default: ''
+  components:
+    description: Comma-separated Rust components to install (e.g. clippy)
+    required: false
+    default: 'clippy'
+  cache-key:
+    description: Shared cache key for Swatinem/rust-cache across CI & Release workflows
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Pin verified 1.100.1 for reproducible builds (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
+    - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (1.100.1)
+      with:
+        toolchain: '1.100.1'
+        targets: ${{ inputs.targets }}
+        components: ${{ inputs.components }}
+
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      with:
+        shared-key: ${{ inputs.cache-key }}

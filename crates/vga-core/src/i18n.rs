@@ -6,13 +6,12 @@ pub use crate::i18n_data::{
 };
 
 use crate::i18n_data::{
-    blob_str, VGA_COACH_DIR2_TR_IDX, VGA_COACH_EXTRA_TR_IDX, VGA_COACH_TR_IDX,
-    VGA_CONF_TBL_IDX, VGA_DIAG_MALE_BASIC_IDX, VGA_DIAG_NOISE_REDUCED_IDX, VGA_DIAG_TBL_IDX,
-    VGA_EXT_STRS_IDX, VGA_JOIN_AND_IDX, VGA_MD_LBL_IDX, VGA_MEAS_FMT_PITCH_BEG_IDX,
-    VGA_NB_DIR_TR_IDX, VGA_PASSAGE_BODIES_IDX, VGA_PASSAGE_TITLES_IDX, VGA_PILLAR_MSG_IDX,
-    VGA_PILLAR_NAME_IDX, VGA_PILLAR_NORMS_IDX, VGA_PILLAR_SIB_LOW_BW_IDX, VGA_RPT_FOOTER,
-    VGA_SUM_CLUES_PFX_IDX, VGA_SUM_LINE1_IDX, VGA_SUM_PITCH_FMT_IDX, VGA_SUM_VTL_FMT_IDX,
-    VGA_UI_STRS_IDX, VGA_VERDICT_TBL_IDX, VGA_WARN_TBL_IDX,
+    blob_str, VGA_COACH_ADVICE_IDX, VGA_CONF_TBL_IDX, VGA_DIAG_MALE_BASIC_IDX,
+    VGA_DIAG_NOISE_REDUCED_IDX, VGA_DIAG_TBL_IDX, VGA_EXT_STRS_IDX, VGA_JOIN_AND_IDX,
+    VGA_MD_LBL_IDX, VGA_MEAS_FMT_PITCH_BEG_IDX, VGA_PASSAGE_BODIES_IDX, VGA_PASSAGE_TITLES_IDX,
+    VGA_PILLAR_MSG_IDX, VGA_PILLAR_NAME_IDX, VGA_PILLAR_NORMS_IDX, VGA_PILLAR_SIB_LOW_BW_IDX,
+    VGA_RPT_FOOTER, VGA_SUM_CLUES_PFX_IDX, VGA_SUM_LINE1_IDX, VGA_SUM_PITCH_FMT_IDX,
+    VGA_SUM_VTL_FMT_IDX, VGA_UI_STRS_IDX, VGA_VERDICT_TBL_IDX, VGA_WARN_TBL_IDX,
 };
 
 /// Typed supported UI language (0..15).
@@ -234,36 +233,20 @@ pub fn det_key_str(li: usize, row: usize) -> &'static str {
     ext_str(li, X_DET_KEY_0 + row)
 }
 
+/// Look up `(title, what_to_do, exercise_title, exercise_steps)` for any `CoachAdvice` across all 16 languages.
 #[inline]
-pub fn coach_str(slot: usize, li: usize, field: usize) -> &'static str {
-    if slot >= 12 || !(2..VGA_NUM_LANGS).contains(&li) || field >= 3 {
-        return "";
-    }
-    blob_str(VGA_COACH_TR_IDX[slot][li - 2][field])
-}
-
-#[inline]
-pub fn coach_extra_str(slot: usize, li: usize, field: usize) -> &'static str {
-    if slot >= 13 || !(2..VGA_NUM_LANGS).contains(&li) || field >= 3 {
-        return "";
-    }
-    blob_str(VGA_COACH_EXTRA_TR_IDX[slot][li - 2][field])
-}
-
-#[inline]
-pub fn nb_dir_str(slot: usize, li: usize, field: usize) -> &'static str {
-    if slot >= 5 || !(2..VGA_NUM_LANGS).contains(&li) || field >= 3 {
-        return "";
-    }
-    blob_str(VGA_NB_DIR_TR_IDX[slot][li - 2][field])
-}
-
-#[inline]
-pub fn coach_dir2_str(slot: usize, li: usize, field: usize) -> &'static str {
-    if slot >= 6 || !(2..VGA_NUM_LANGS).contains(&li) || field >= 3 {
-        return "";
-    }
-    blob_str(VGA_COACH_DIR2_TR_IDX[slot][li - 2][field])
+pub fn coach_advice_texts(
+    advice: CoachAdvice,
+    li: usize,
+) -> (&'static str, &'static str, &'static str, &'static str) {
+    let idx = clamp_li(li);
+    let ids = VGA_COACH_ADVICE_IDX[advice as usize][idx];
+    (
+        blob_str(ids[0]),
+        blob_str(ids[1]),
+        blob_str(ids[2]),
+        blob_str(ids[3]),
+    )
 }
 
 pub fn tr_verdict(code: &str, lang: &str) -> &'static str {

@@ -15,6 +15,9 @@ on:
       - 'docs/**'
       - 'LICENSE'
       - 'NOTICE'
+  schedule:
+    # Weekly macOS + full build health verification
+    - cron: '0 7 * * 0'
   workflow_dispatch:
     inputs:
       run_macos:
@@ -35,32 +38,39 @@ env:
 
 jobs:
   rust-checks:
-    name: Clippy & Rust Unit Tests
+    name: i18n Codegen, Clippy & Full Rust Unit Tests
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Verify i18n catalog codegen is up-to-date
+        run: python3 scripts/gen_i18n.py --check
 
       - name: Install Linux system libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev pkg-config
 
-      # Pin verified 1.100.1 for reproducible builds (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: ./.github/actions/setup-rust
         with:
           components: clippy
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: rust-checks
+          cache-key: rust-checks
 
       - name: Clippy (-D warnings)
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Workspace unit & security tests
-        run: cargo test --workspace --exclude vga-desktop
+      - name: Full workspace unit & integration tests
+        run: cargo test --workspace
 
-      - name: Android codec-subset vga-core tests
-        run: cargo test -p vga-core --no-default-features --features android-codecs
+      - name: Feature-matrix tests (no-default-features & optional features)
+        run: |
+          cargo test -p vga-core --no-default-features
+          cargo test -p vga-core --no-default-features --features png-export
+          cargo test -p vga-charts --no-default-features
+          cargo test -p vga-app --no-default-features
+          cargo test -p vga-app --no-default-features --features desktop-audio
+          cargo test -p vga-icon --features png
 
   linux-build-qa:
     name: Linux Build (GLIBC <= 2.28) & QA
@@ -68,33 +78,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install Linux build & QA dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev pkg-config ffmpeg binutils file
 
       - name: Setup Zig 0.17.1 (GLIBC <= 2.28 linker)
-        uses: mlugg/setup-zig@v2
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
           version: 0.17.1
 
-      # Pin verified 1.100.1 for reproducible builds (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: ./.github/actions/setup-rust
         with:
           targets: x86_64-unknown-linux-gnu
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: linux-release
+          cache-key: linux-release
 
       - name: Build portable Linux ELF64 binary
         run: bash scripts/build_linux.sh
 
       - name: Run vga-qa (Linux ELF64, 16 langs, 7+96s formats, 26 GUI shots)
-        run: cargo run --release -p vga-qa -- --only linux .
+        run: cargo run --profile qa -p vga-qa -- --only linux .
 
       - name: Upload Linux CI artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: VoiceGenderAnalyzer-linux-x86_64
           path: VoiceGenderAnalyzer-linux-x86_64
@@ -106,28 +114,30 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install MinGW-w64 cross-toolchain
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 libfontconfig1-dev pkg-config
 
-      # Pin verified 1.100.1 for reproducible builds (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: ./.github/actions/setup-rust
         with:
           targets: x86_64-pc-windows-gnu
+          components: clippy
+          cache-key: windows-release
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: windows-release
+      - name: Clippy vga-desktop for x86_64-pc-windows-gnu
+        run: cargo clippy --target x86_64-pc-windows-gnu -p vga-desktop --all-targets -- -D warnings
 
       - name: Cross-compile standalone Windows PE32+ executable
         run: bash scripts/build_windows.sh
 
-      - name: Run vga-qa (Windows PE32+ static audit)
-        run: cargo run --release -p vga-qa -- --only windows .
+      - name: Run vga-qa (Windows PE32+ .rsrc & import table audit)
+        run: cargo run --profile qa -p vga-qa -- --only windows .
 
       - name: Upload Windows CI artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: VoiceGenderAnalyzer-windows-x86_64
           path: VoiceGenderAnalyzer-windows-x86_64.exe
@@ -139,114 +149,53 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: VoiceGenderAnalyzer-windows-x86_64
           path: .
 
-      # Pin verified 1.100.1 for reproducible builds (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
-      - uses: dtolnay/rust-toolchain@1.100.1
-
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/setup-rust
         with:
-          key: windows-native-test
+          cache-key: windows-native-test
 
       - name: Run native Windows vga-app unit tests (cpal/WASAPI)
         run: cargo test -p vga-app
 
-      - name: Execute built Windows .exe (--version, --help, --self-test-gui, --json)
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $exe = Join-Path (Get-Location) 'VoiceGenderAnalyzer-windows-x86_64.exe'
-
-          # Piping forces synchronous wait on GUI-subsystem PE binaries while capturing stdout
-          $ver = (& $exe --version 2>&1 | Out-String)
-          if ($LASTEXITCODE -ne 0) { throw "--version failed with exit $LASTEXITCODE" }
-          Write-Host $ver
-          if ($ver -notmatch 'N3K0CH1') { throw "Missing N3K0CH1 attribution in --version" }
-
-          $help = (& $exe --help 2>&1 | Out-String)
-          if ($LASTEXITCODE -ne 0) { throw "--help failed with exit $LASTEXITCODE" }
-
-          $shots = Join-Path $env:RUNNER_TEMP 'win_shots'
-          $st = (& $exe --self-test-gui --dump-screenshots $shots 2>&1 | Out-String)
-          if ($LASTEXITCODE -ne 0) { throw "--self-test-gui failed with exit $LASTEXITCODE`: $st" }
-          Write-Host $st
-          foreach ($f in @('gui_overview_dark.png', 'gui_overview_light.png', 'report_card_dark.png', 'studio_icon_256.png')) {
-            $p = Join-Path $shots $f
-            if (-not (Test-Path $p) -or ((Get-Item $p).Length -lt 4096)) {
-              throw "Missing or empty Windows GUI self-test dump: $p"
-            }
-          }
-
-          # Generate a clean 1.5s 220 Hz synthetic female voice WAV natively in PowerShell and verify --json
-          $wav = Join-Path $env:RUNNER_TEMP 'win_test.wav'
-          $sr = 44100; $n = [int]($sr * 1.5); $dataBytes = $n * 2
-          $fs = [System.IO.File]::Create($wav)
-          $bw = [System.IO.BinaryWriter]::new($fs)
-          try {
-            $bw.Write([System.Text.Encoding]::ASCII.GetBytes('RIFF'))
-            $bw.Write([uint32](36 + $dataBytes))
-            $bw.Write([System.Text.Encoding]::ASCII.GetBytes('WAVEfmt '))
-            $bw.Write([uint32]16); $bw.Write([uint16]1); $bw.Write([uint16]1)
-            $bw.Write([uint32]$sr); $bw.Write([uint32]($sr * 2)); $bw.Write([uint16]2); $bw.Write([uint16]16)
-            $bw.Write([System.Text.Encoding]::ASCII.GetBytes('data'))
-            $bw.Write([uint32]$dataBytes)
-            for ($i = 0; $i -lt $n; $i++) {
-              $t = $i / [double]$sr
-              $v = 14000.0 * (0.55 * [Math]::Sin(2 * [Math]::PI * 220 * $t) + 0.28 * [Math]::Sin(2 * [Math]::PI * 440 * $t) + 0.15 * [Math]::Sin(2 * [Math]::PI * 660 * $t))
-              $bw.Write([int16][Math]::Clamp([int]$v, -32767, 32767))
-            }
-          } finally { $bw.Dispose(); $fs.Dispose() }
-          $jsonStr = (& $exe --json $wav --lang en --identity female | Out-String)
-          if ($LASTEXITCODE -ne 0) { throw "--json failed with exit $LASTEXITCODE" }
-          $parsed = $jsonStr | ConvertFrom-Json
-          if ($parsed.f0_median -lt 180 -or $parsed.f0_median -gt 260) {
-            throw "Unexpected Windows f0_median: $($parsed.f0_median)"
-          }
-          Write-Host "Windows runtime test PASS: F0=$($parsed.f0_median) Hz, Female=$($parsed.female_pct)%"
+      - uses: ./.github/actions/test-windows-binary
 
   android-build-qa:
-    name: Android 3-APK Build (16 KB) & QA
+    name: Android 3-APK Build (16 KB), Clippy & QA
     needs: rust-checks
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install Android packaging dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zip libfontconfig1-dev pkg-config
 
-      - name: Setup JDK 17
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '17'
+      - uses: ./.github/actions/setup-android-sdk
 
-      - name: Ensure Android API 35, Build-Tools 35.0.0 & NDK r30 (Skia ABI)
-        run: |
-          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          PKGS=()
-          [ ! -f "$SDK/platforms/android-35/android.jar" ] && PKGS+=("platforms;android-35")
-          [ ! -x "$SDK/build-tools/35.0.0/aapt2" ] && PKGS+=("build-tools;35.0.0")
-          [ ! -x "$SDK/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ] && PKGS+=("ndk;30.0.16248370")
-          if [ "${#PKGS[@]}" -gt 0 ]; then
-            yes | "$SDKMGR" --licenses >/dev/null || true
-            "$SDKMGR" "${PKGS[@]}"
-          fi
-
-      # Pin verified 1.100.1 for reproducible builds (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: ./.github/actions/setup-rust
         with:
           targets: aarch64-linux-android,x86_64-linux-android
+          components: clippy
+          cache-key: android-release
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: android-release
+      - name: Clippy vga-android for aarch64-linux-android (-D warnings)
+        run: |
+          LLVM_BIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$LLVM_BIN/aarch64-linux-android24-clang"
+          export CC_aarch64_linux_android="$LLVM_BIN/aarch64-linux-android24-clang"
+          export CXX_aarch64_linux_android="$LLVM_BIN/aarch64-linux-android24-clang++"
+          export AR_aarch64_linux_android="$LLVM_BIN/llvm-ar"
+          cargo clippy --target aarch64-linux-android -p vga-android -- -D warnings
 
       - name: Build & sign 3 Android APKs (ephemeral CI keystore)
         env:
@@ -254,11 +203,11 @@ jobs:
           VGA_ANDROID_KEY_PASS: ci-ephemeral-signing-key-only
         run: bash scripts/build_android_apk.sh
 
-      - name: Run vga-qa (Android 3-APK 16 KB + signature + 10 JNI exports)
-        run: cargo run --release -p vga-qa -- --only android .
+      - name: Run vga-qa (Android 3-APK 16 KB + signature + privacy + 13 exports)
+        run: cargo run --profile qa -p vga-qa -- --only android .
 
       - name: Upload Android CI APKs
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: VoiceGenderAnalyzer-android-apks
           path: |
@@ -267,26 +216,73 @@ jobs:
             VoiceGenderAnalyzer-android-universal.apk
           retention-days: 7
 
+  android-emulator-smoke:
+    name: Android x86_64 Headless Boot Smoke Test
+    needs: android-build-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: VoiceGenderAnalyzer-android-apks
+          path: .
+
+      - name: Enable KVM group permissions for emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot Android API 34 x86_64 emulator & verify clean app launch
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -euo pipefail
+            adb logcat -c
+            adb install -r VoiceGenderAnalyzer-android-x86_64.apk
+            adb shell am start -W -n com.n3k0ch1.voicegenderanalyzer/com.n3k0ch1.vga.MainActivity
+            sleep 6
+            PID="$(adb shell pidof com.n3k0ch1.voicegenderanalyzer 2>/dev/null | tr -d '\r' || true)"
+            if [ -z "$PID" ]; then
+              adb logcat -d | tail -n 120
+              echo "ERROR: App process died after launch!" >&2
+              exit 1
+            fi
+            echo "Android app alive with PID=$PID"
+            LOGCAT="$(adb logcat -d)"
+            if printf '%s\n' "$LOGCAT" | grep -iE "VgaNative.*(failed|error|panic)"; then
+              echo "ERROR: VgaNative initialization/runtime failure detected in Android logcat!" >&2
+              exit 1
+            fi
+            if printf '%s\n' "$LOGCAT" | grep -E "com\.n3k0ch1\.voicegenderanalyzer|VgaNative|\b${PID}\b" | grep -E "FATAL EXCEPTION|Fatal signal (11|6|4|7)|UnsatisfiedLinkError"; then
+              echo "ERROR: Crash signature detected for PID=$PID in Android logcat!" >&2
+              exit 1
+            fi
+            echo "Android x86_64 emulator boot smoke test PASS"
+
   macos-check:
     name: macOS Compile & CoreAudio Check
     needs: rust-checks
-    if: github.event_name == 'workflow_dispatch' && inputs.run_macos
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_macos)
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      # Pin verified 1.100.1 for reproducible builds (1.101.0 windows-gnu native-TLS crashes with Ubuntu 24.04 mingw-w64)
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: ./.github/actions/setup-rust
         with:
           components: clippy
+          cache-key: macos-check
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: macos-check
+      - name: Clippy vga-app, vga-ui & vga-desktop on macOS
+        run: cargo clippy -p vga-app -p vga-ui -p vga-desktop --all-targets -- -D warnings
 
-      - name: Clippy vga-app & vga-desktop on macOS
-        run: cargo clippy -p vga-app -p vga-desktop --all-targets -- -D warnings
-
-      - name: Run vga-app tests on macOS
-        run: cargo test -p vga-app
+      - name: Run vga-app & vga-desktop tests on macOS
+        run: cargo test -p vga-app -p vga-desktop

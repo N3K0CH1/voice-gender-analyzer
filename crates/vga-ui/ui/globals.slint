@@ -1,0 +1,186 @@
+// Shared Slint Globals: I18n, LayoutState (unified breakpoints), PrefsState, ModalState,
+// ResultState (eliminates duplicate VerdictTransportCard prop wiring), and AppActions.
+
+import { Theme } from "theme.slint";
+import { UiStrings, LangItem, TakeItem, PromptItem, TabDef } from "types.slint";
+
+export global I18n {
+    in-out property <UiStrings> s;
+    in-out property <[LangItem]> langs;
+    in-out property <string> lang-code-upper: "EN";
+    in-out property <string> current-lang-name: "English";
+
+    out property <[TabDef]> tabs: [
+        { idx: 0, ico: "overview",  lbl: s.tab-overview },
+        { idx: 1, ico: "coaching",  lbl: s.tab-coaching },
+        { idx: 2, ico: "pitch",     lbl: s.tab-pitch },
+        { idx: 3, ico: "resonance", lbl: s.tab-formants },
+        { idx: 4, ico: "details",   lbl: s.tab-details },
+    ];
+}
+
+export global LayoutState {
+    in-out property <bool> is-mobile: false;
+    in-out property <bool> is-android: false;
+    in-out property <bool> has-desktop-hw: true;
+    in-out property <length> safe-top: 0px;
+    in-out property <length> safe-bottom: 0px;
+    in-out property <length> safe-left: 0px;
+    in-out property <length> safe-right: 0px;
+    in-out property <length> os-safe-top: 0px;
+    in-out property <length> os-safe-bottom: 0px;
+    in-out property <length> os-safe-left: 0px;
+    in-out property <length> os-safe-right: 0px;
+    in-out property <length> win-width: 1220px;
+    in-out property <length> win-height: 880px;
+    in-out property <length> header-height: 52px;
+    in-out property <int> mode: 0;
+    in-out property <bool> has-result: false;
+
+    out property <length> eff-safe-top: max(safe-top, os-safe-top);
+    out property <length> eff-safe-bottom: max(safe-bottom, os-safe-bottom);
+    out property <length> eff-safe-left: max(safe-left, os-safe-left);
+    out property <length> eff-safe-right: max(safe-right, os-safe-right);
+    out property <length> inner-width: max(1px, win-width - eff-safe-left - eff-safe-right);
+
+    // Unified responsive breakpoints shared across Slint layout AND Rust chart rendering
+    out property <bool> mobile-layout: is-mobile || inner-width < 600px;
+    out property <bool> narrow-charts: mobile-layout || inner-width < 680px;
+    out property <bool> compact-layout: mobile-layout || inner-width < 980px * Theme.scale;
+    out property <bool> compact-header: inner-width < 1320px * min(Theme.scale, 1.25);
+    out property <bool> icon-only-header: mobile-layout || inner-width < 760px * min(Theme.scale, 1.25);
+    out property <bool> pin-verdict: mode == 1 && !compact-layout && win-height >= 660px * Theme.scale;
+    out property <length> stage-width: min(max(1px, inner-width - (mobile-layout ? 20px : 36px)), 1180px * Theme.scale);
+}
+
+export global PrefsState {
+    in-out property <string> expl-mode: "beginner";
+    in-out property <int> scale-pct: 100;
+    in-out property <string> identity: "";
+    in-out property <bool> identity-confirmed: false;
+    in-out property <int> goal-mode: 0;
+    in-out property <string> goal-pill-text: "";
+    in-out property <string> mic-device-name: "System Default";
+    in-out property <string> out-device-name: "System Default";
+    in-out property <bool> auto-boost: true;
+    in-out property <int> auto-stop-s: 0;
+    in-out property <int> gate-idx: 1;
+    in-out property <int> android-mic-mode: 0; // 0=Voice Filter, 1=Raw/Studio
+}
+
+export global ModalState {
+    in-out property <bool> show-onboarding: false;
+    in-out property <bool> show-onboarding-lang-menu: false;
+    in-out property <bool> show-settings: false;
+    in-out property <bool> show-help: false;
+    in-out property <bool> show-export-menu: false;
+    in-out property <bool> show-lang-menu: false;
+    in-out property <bool> show-takes-menu: false;
+    in-out property <bool> show-prompt-menu: false;
+    in-out property <bool> export-share-mode: false;
+    in-out property <int> scroll-tick: 0;
+    in-out property <int> scroll-mode: 0;
+    in-out property <length> scroll-delta: 0px;
+
+    out property <bool> any-popover: show-export-menu || show-lang-menu || show-takes-menu || show-prompt-menu;
+    out property <bool> any-modal: show-onboarding || show-onboarding-lang-menu || show-settings || show-help;
+
+    public function close-popovers() {
+        show-export-menu = false;
+        show-lang-menu = false;
+        show-takes-menu = false;
+        show-prompt-menu = false;
+    }
+
+    public function close-all() {
+        show-onboarding = false;
+        show-onboarding-lang-menu = false;
+        show-settings = false;
+        show-help = false;
+        close-popovers();
+    }
+}
+
+export global ResultState {
+    in-out property <string> female-pct-str: "--";
+    in-out property <string> male-pct-str: "--";
+    in-out property <string> verdict-text: "";
+    in-out property <int> verdict-kind: 3;
+    in-out property <string> conf-text: "";
+    in-out property <string> meta-subtitle: "";
+    in-out property <float> needle-pos: 0.5;
+    in-out property <float> pillar-anim-t: 1.0;
+    in-out property <bool> show-ghost: false;
+    in-out property <float> ghost-pos: 0.5;
+    in-out property <bool> show-takes-strip: false;
+    in-out property <string> vs-take-label: "";
+    in-out property <string> delta-pct-label: "";
+    in-out property <int> delta-pct-kind: 0;
+    in-out property <string> delta-f0-label: "";
+    in-out property <int> delta-f0-kind: 0;
+    in-out property <string> delta-vtl-label: "";
+    in-out property <int> delta-vtl-kind: 0;
+    in-out property <string> take-chip-label: "";
+    in-out property <bool> can-prev-take: false;
+    in-out property <bool> can-next-take: false;
+    in-out property <[TakeItem]> takes;
+    in-out property <bool> has-audio: false;
+    in-out property <bool> is-playing: false;
+    in-out property <image> waveform-image;
+    in-out property <string> play-time-label: "0:00.0 / 0:00.0";
+    in-out property <string> export-clip-name: "";
+    in-out property <bool> can-export: false;
+    in-out property <bool> can-export-audio: false;
+    in-out property <bool> can-export-report: false;
+    in-out property <[PromptItem]> prompts;
+}
+
+export global AppActions {
+    callback open-audio();
+    callback go-live();
+    callback select-tab(int);
+    callback set-theme(bool);
+    callback set-lang(int);
+    callback set-expl(string);
+    callback set-scale(int);
+    callback set-identity(string);
+    callback cycle-goal();
+    callback pick-onboarding(string);
+    callback mic-prev();
+    callback mic-next();
+    callback out-prev();
+    callback out-next();
+    callback set-android-mic-mode(int);
+    callback toggle-boost();
+    callback refresh-devices();
+    callback set-autostop(int);
+    callback set-gate(int);
+    callback reset-defaults();
+    callback play-toggle();
+    callback seek-transport(float, bool);
+    callback scrubber-hover(float, bool);
+    callback prev-take();
+    callback next-take();
+    callback select-take(int);
+    callback export-wav();
+    callback export-png();
+    callback export-md();
+    callback export-json();
+    callback copy-report();
+    callback practice-drill(int);
+    callback dismiss-drill();
+    callback select-prompt(int);
+    callback start-live();
+    callback stop-live();
+    callback cancel-live();
+    callback dismiss-toast();
+    callback radar-hover(float, float, bool);
+    callback radar-click(float, float);
+    callback timeline-hover(float, float, bool);
+    callback timeline-seek(float, float, bool);
+    callback hist-hover(float, float, bool);
+    callback vowel-hover(float, float, bool);
+    callback vtl-hover(float, float, bool);
+    callback seek-segment(int);
+    callback key-shortcut(string, bool);
+}

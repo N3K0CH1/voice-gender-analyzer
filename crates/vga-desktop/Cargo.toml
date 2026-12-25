@@ -2,9 +2,15 @@
 name = "vga-desktop"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
+publish.workspace = true
 description = "Voice Gender & Acoustic Analyzer — Rust + Slint Desktop Studio (Linux, Windows, macOS)"
+
+[lib]
+name = "vga_desktop"
+path = "src/lib.rs"
 
 [[bin]]
 name = "voice-gender-analyzer"
@@ -12,13 +18,12 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
-vga-core = { path = "../vga-core" }
-vga-charts = { path = "../vga-charts" }
-vga-app = { path = "../vga-app" }
-arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-slint = { version = "1.19", default-features = false, features = [
+vga-core = { workspace = true, features = ["png-export", "full-codecs"] }
+vga-charts = { workspace = true, features = ["png-export"] }
+vga-app = { workspace = true, features = ["desktop"] }
+vga-ui = { workspace = true }
+arboard = { workspace = true }
+slint = { workspace = true, features = [
     "compat-1-2",
     "std",
     "backend-winit",
@@ -28,17 +33,7 @@ slint = { version = "1.19", default-features = false, features = [
 ] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
-slint = { version = "1.19", default-features = false, features = [
-    "compat-1-2",
-    "std",
-    "backend-winit",
-    "unstable-winit-030",
-    "renderer-femtovg",
-    "renderer-software",
-] }
-rfd = { version = "0.15", default-features = false }
+rfd = { workspace = true }
 
 [build-dependencies]
-slint-build = "1.19"
-vga-core = { path = "../vga-core", default-features = false, features = ["png-export"] }
-vga-charts = { path = "../vga-charts", default-features = false }
+vga-icon = { workspace = true, features = ["png"] }

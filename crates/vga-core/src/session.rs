@@ -1,6 +1,6 @@
 //! Shared portable session helpers: playable PCM16 raw/boost pair & rollover-safe time formatting.
 
-use crate::decoders::AudioData;
+use crate::conditioning::AudioData;
 use crate::dsp::clamp_f64;
 
 pub const VGA_MAX_SESSION_TAKES: usize = 5;

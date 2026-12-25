@@ -7,7 +7,7 @@ use std::sync::Arc;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SampleFormat, Stream, StreamConfig};
 
-use crate::audio_core::{AudioDeviceList, LiveCaptureShared, PlaybackShared};
+use crate::audio_core::{AudioDeviceList, AudioEngineBackend, LiveCaptureShared, PlaybackShared};
 
 pub fn enumerate_devices(sys_default_label: &str) -> AudioDeviceList {
     let host = cpal::default_host();
@@ -82,6 +82,13 @@ impl Default for AudioEngine {
     }
 }
 
+impl Drop for AudioEngine {
+    fn drop(&mut self) {
+        self.stop_capture();
+        self.stop_playback();
+    }
+}
+
 impl AudioEngine {
     pub fn new() -> Self {
         Self {
@@ -103,7 +110,7 @@ impl AudioEngine {
             .default_input_config()
             .map_err(|e| format!("Microphone config error: {e}"))?;
         let channels = def_cfg.channels().max(1) as usize;
-        let in_sr = def_cfg.sample_rate().0;
+        let in_sr = def_cfg.sample_rate().0.clamp(8000, 384_000);
         let fmt = def_cfg.sample_format();
         let config: StreamConfig = def_cfg.into();
 
@@ -153,6 +160,53 @@ impl AudioEngine {
                     mono_scratch.clear();
                     for ch in data.chunks_exact(channels) {
                         let sum: f64 = ch.iter().map(|&v| v as f64 / 2_147_483_648.0).sum();
+                        mono_scratch.push((sum / channels as f64) as f32);
+                    }
+                    shared.push_block(&mono_scratch, in_sr);
+                },
+                err_fn,
+                None,
+            ),
+            SampleFormat::U32 => device.build_input_stream(
+                &config,
+                move |data: &[u32], _| {
+                    mono_scratch.clear();
+                    for ch in data.chunks_exact(channels) {
+                        let sum: f64 = ch
+                            .iter()
+                            .map(|&v| (v as f64 - 2_147_483_648.0) / 2_147_483_648.0)
+                            .sum();
+                        mono_scratch.push((sum / channels as f64) as f32);
+                    }
+                    shared.push_block(&mono_scratch, in_sr);
+                },
+                err_fn,
+                None,
+            ),
+            SampleFormat::I64 => device.build_input_stream(
+                &config,
+                move |data: &[i64], _| {
+                    mono_scratch.clear();
+                    for ch in data.chunks_exact(channels) {
+                        let sum: f64 = ch.iter().map(|&v| v as f64 / 9_223_372_036_854_775_808.0).sum();
+                        mono_scratch.push((sum / channels as f64) as f32);
+                    }
+                    shared.push_block(&mono_scratch, in_sr);
+                },
+                err_fn,
+                None,
+            ),
+            SampleFormat::U64 => device.build_input_stream(
+                &config,
+                move |data: &[u64], _| {
+                    mono_scratch.clear();
+                    for ch in data.chunks_exact(channels) {
+                        let sum: f64 = ch
+                            .iter()
+                            .map(|&v| {
+                                (v as f64 - 9_223_372_036_854_775_808.0) / 9_223_372_036_854_775_808.0
+                            })
+                            .sum();
                         mono_scratch.push((sum / channels as f64) as f32);
                     }
                     shared.push_block(&mono_scratch, in_sr);
@@ -273,6 +327,9 @@ impl AudioEngine {
         let pb = Arc::new(PlaybackShared::new(
             pcm_raw, pcm_boost, src_sr, start_idx, use_boost,
         ));
+        // Keep WASAPI/CoreAudio stream alive for 2 silent callback periods after EOF (~40 ms)
+        // so the final hardware buffer finishes playing instead of getting cut off by `stop_playback`.
+        pb.set_eof_drain_blocks(2);
         let shared = Arc::clone(&pb);
         let pb_err = Arc::clone(&pb);
         let step = src_sr as f64 / out_sr as f64;
@@ -286,12 +343,7 @@ impl AudioEngine {
             SampleFormat::F32 => device.build_output_stream(
                 &config,
                 move |data: &mut [f32], _| {
-                    for frame in data.chunks_exact_mut(channels) {
-                        let s = shared.next_sample(&mut frac_pos, step);
-                        for ch in frame.iter_mut() {
-                            *ch = s;
-                        }
-                    }
+                    shared.fill_interleaved_map(data, channels, &mut frac_pos, step, 0.0f32, |s| s);
                 },
                 err_fn,
                 None,
@@ -299,12 +351,9 @@ impl AudioEngine {
             SampleFormat::F64 => device.build_output_stream(
                 &config,
                 move |data: &mut [f64], _| {
-                    for frame in data.chunks_exact_mut(channels) {
-                        let s = shared.next_sample(&mut frac_pos, step) as f64;
-                        for ch in frame.iter_mut() {
-                            *ch = s;
-                        }
-                    }
+                    shared.fill_interleaved_map(data, channels, &mut frac_pos, step, 0.0f64, |s| {
+                        s as f64
+                    });
                 },
                 err_fn,
                 None,
@@ -312,14 +361,55 @@ impl AudioEngine {
             SampleFormat::I32 => device.build_output_stream(
                 &config,
                 move |data: &mut [i32], _| {
-                    for frame in data.chunks_exact_mut(channels) {
-                        let s = (shared.next_sample(&mut frac_pos, step) as f64 * 2_147_483_647.0)
-                            .clamp(i32::MIN as f64, i32::MAX as f64)
-                            as i32;
-                        for ch in frame.iter_mut() {
-                            *ch = s;
-                        }
-                    }
+                    shared.fill_interleaved_map(data, channels, &mut frac_pos, step, 0i32, |s| {
+                        (s as f64 * 2_147_483_647.0).clamp(i32::MIN as f64, i32::MAX as f64) as i32
+                    });
+                },
+                err_fn,
+                None,
+            ),
+            SampleFormat::U32 => device.build_output_stream(
+                &config,
+                move |data: &mut [u32], _| {
+                    shared.fill_interleaved_map(
+                        data,
+                        channels,
+                        &mut frac_pos,
+                        step,
+                        2_147_483_648u32,
+                        |s| {
+                            ((s as f64 * 0.5 + 0.5) * u32::MAX as f64)
+                                .clamp(0.0, u32::MAX as f64) as u32
+                        },
+                    );
+                },
+                err_fn,
+                None,
+            ),
+            SampleFormat::I64 => device.build_output_stream(
+                &config,
+                move |data: &mut [i64], _| {
+                    shared.fill_interleaved_map(data, channels, &mut frac_pos, step, 0i64, |s| {
+                        ((s.clamp(-1.0, 1.0) as f64) * 9_223_372_036_854_774_784.0) as i64
+                    });
+                },
+                err_fn,
+                None,
+            ),
+            SampleFormat::U64 => device.build_output_stream(
+                &config,
+                move |data: &mut [u64], _| {
+                    shared.fill_interleaved_map(
+                        data,
+                        channels,
+                        &mut frac_pos,
+                        step,
+                        1u64 << 63,
+                        |s| {
+                            (((s.clamp(-1.0, 1.0) as f64) * 0.5 + 0.5)
+                                * 18_446_744_073_709_549_568.0) as u64
+                        },
+                    );
                 },
                 err_fn,
                 None,
@@ -327,13 +417,9 @@ impl AudioEngine {
             SampleFormat::I16 => device.build_output_stream(
                 &config,
                 move |data: &mut [i16], _| {
-                    for frame in data.chunks_exact_mut(channels) {
-                        let s = (shared.next_sample(&mut frac_pos, step) * 32767.0)
-                            .clamp(-32768.0, 32767.0) as i16;
-                        for ch in frame.iter_mut() {
-                            *ch = s;
-                        }
-                    }
+                    shared.fill_interleaved_map(data, channels, &mut frac_pos, step, 0i16, |s| {
+                        (s * 32767.0).clamp(-32768.0, 32767.0) as i16
+                    });
                 },
                 err_fn,
                 None,
@@ -341,13 +427,14 @@ impl AudioEngine {
             SampleFormat::U16 => device.build_output_stream(
                 &config,
                 move |data: &mut [u16], _| {
-                    for frame in data.chunks_exact_mut(channels) {
-                        let s = ((shared.next_sample(&mut frac_pos, step) * 0.5 + 0.5) * 65535.0)
-                            .clamp(0.0, 65535.0) as u16;
-                        for ch in frame.iter_mut() {
-                            *ch = s;
-                        }
-                    }
+                    shared.fill_interleaved_map(
+                        data,
+                        channels,
+                        &mut frac_pos,
+                        step,
+                        32768u16,
+                        |s| ((s * 0.5 + 0.5) * 65535.0).clamp(0.0, 65535.0) as u16,
+                    );
                 },
                 err_fn,
                 None,
@@ -355,13 +442,9 @@ impl AudioEngine {
             SampleFormat::I8 => device.build_output_stream(
                 &config,
                 move |data: &mut [i8], _| {
-                    for frame in data.chunks_exact_mut(channels) {
-                        let s = (shared.next_sample(&mut frac_pos, step) * 127.0)
-                            .clamp(-128.0, 127.0) as i8;
-                        for ch in frame.iter_mut() {
-                            *ch = s;
-                        }
-                    }
+                    shared.fill_interleaved_map(data, channels, &mut frac_pos, step, 0i8, |s| {
+                        (s * 127.0).clamp(-128.0, 127.0) as i8
+                    });
                 },
                 err_fn,
                 None,
@@ -369,13 +452,14 @@ impl AudioEngine {
             SampleFormat::U8 => device.build_output_stream(
                 &config,
                 move |data: &mut [u8], _| {
-                    for frame in data.chunks_exact_mut(channels) {
-                        let s = ((shared.next_sample(&mut frac_pos, step) * 0.5 + 0.5) * 255.0)
-                            .clamp(0.0, 255.0) as u8;
-                        for ch in frame.iter_mut() {
-                            *ch = s;
-                        }
-                    }
+                    shared.fill_interleaved_map(
+                        data,
+                        channels,
+                        &mut frac_pos,
+                        step,
+                        128u8,
+                        |s| ((s * 0.5 + 0.5) * 255.0).clamp(0.0, 255.0) as u8,
+                    );
                 },
                 err_fn,
                 None,
@@ -422,5 +506,57 @@ impl AudioEngine {
 
     pub fn playback_pos_sec(&self) -> Option<f64> {
         self.playback.as_ref()?.pos_sec()
+    }
+}
+
+impl AudioEngineBackend for AudioEngine {
+    fn capture_shared(&self) -> Arc<LiveCaptureShared> {
+        Arc::clone(&self.capture)
+    }
+
+    fn start_capture(&mut self, device_id: Option<&str>) -> Result<(), String> {
+        AudioEngine::start_capture(self, device_id)
+    }
+
+    fn stop_capture(&mut self) {
+        AudioEngine::stop_capture(self);
+    }
+
+    fn is_capturing(&self) -> bool {
+        AudioEngine::is_capturing(self)
+    }
+
+    fn start_playback(
+        &mut self,
+        device_id: Option<&str>,
+        pcm_raw: Arc<Vec<i16>>,
+        pcm_boost: Arc<Vec<i16>>,
+        src_sr: u32,
+        start_sec: f64,
+        use_boost: bool,
+    ) -> Result<(), String> {
+        AudioEngine::start_playback(
+            self, device_id, pcm_raw, pcm_boost, src_sr, start_sec, use_boost,
+        )
+    }
+
+    fn stop_playback(&mut self) {
+        AudioEngine::stop_playback(self);
+    }
+
+    fn set_boost_live(&self, use_boost: bool) {
+        AudioEngine::set_boost_live(self, use_boost);
+    }
+
+    fn seek_playback_sec(&self, sec: f64) -> bool {
+        AudioEngine::seek_playback_sec(self, sec)
+    }
+
+    fn is_playing(&self) -> bool {
+        AudioEngine::is_playing(self)
+    }
+
+    fn playback_pos_sec(&self) -> Option<f64> {
+        AudioEngine::playback_pos_sec(self)
     }
 }

@@ -2,6 +2,21 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Build Linux Debug Binary",
+      "type": "shell",
+      "command": "cargo",
+      "args": [
+        "build",
+        "-p",
+        "vga-desktop"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": "build",
+      "problemMatcher": "$rustc"
+    },
+    {
       "label": "Build Linux Binary",
       "type": "shell",
       "command": "bash",
@@ -31,7 +46,7 @@
       "problemMatcher": "$rustc"
     },
     {
-      "label": "Build Android Universal APK",
+      "label": "Build All 3 Android APKs",
       "type": "shell",
       "command": "bash",
       "args": [

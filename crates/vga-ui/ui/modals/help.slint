@@ -1,0 +1,101 @@
+// Help & About Modal (GPL-3.0 + N3K0CH1 Attribution + Quick User Guide)
+
+import { Theme } from "../theme.slint";
+import { I18n, LayoutState, ModalState } from "../globals.slint";
+import { ModalShell, StudioCard, StudioButton, PillBadge } from "../components.slint";
+
+export component HelpModal inherits ModalShell {
+    in property <image> app-icon;
+
+    private property <bool> is-mobile: LayoutState.mobile-layout;
+
+    max-card-w: 590px;
+    max-card-h: 700px;
+    show-radiance: true;
+    header-title: I18n.s.help-title;
+    close => { ModalState.show-help = false; }
+
+    HorizontalLayout {
+        alignment: center;
+        Image { source: app-icon; width: 56px * Theme.scale; height: 56px * Theme.scale; }
+    }
+
+    Text {
+        text: I18n.s.app-title;
+        color: Theme.text;
+        font-size: 17px * Theme.scale;
+        font-weight: 700;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    if !is-mobile: HorizontalLayout {
+        alignment: center;
+        spacing: 10px;
+        PillBadge { label: I18n.s.help-ver-k + " " + I18n.s.version-str; bg: Theme.green-bg; fg: Theme.green; bdr: Theme.green; }
+        PillBadge { label: I18n.s.author-badge; bg: Theme.purple-bg; fg: Theme.purple-txt; bdr: Theme.purple-txt; }
+    }
+    if is-mobile: VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout { alignment: center; PillBadge { label: I18n.s.help-ver-k + " " + I18n.s.version-str; bg: Theme.green-bg; fg: Theme.green; bdr: Theme.green; } }
+        HorizontalLayout { alignment: center; PillBadge { label: I18n.s.author-badge; bg: Theme.purple-bg; fg: Theme.purple-txt; bdr: Theme.purple-txt; } }
+    }
+
+    Text { text: I18n.s.help-about; color: Theme.text; font-size: 12.5px * Theme.scale; font-weight: 700; }
+
+    StudioCard {
+        radius: 12px;
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            for row in [
+                { k: I18n.s.help-app-k,  v: I18n.s.app-title },
+                { k: I18n.s.help-ver-k,  v: I18n.s.version-str },
+                { k: I18n.s.help-auth-k, v: "N3K0CH1 — Copyright (C) 2026 N3K0CH1" },
+                { k: "License",          v: "GNU GPL-3.0 (Section 7(b)/(c) Attribution; No Warranty — see LICENSE)" },
+                { k: I18n.s.help-eng-k,  v: I18n.s.help-eng-v + " (Rust + Slint)" },
+            ]: VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text { text: row.k; color: Theme.text; font-size: 11.5px * Theme.scale; font-weight: 700; min-width: 110px * Theme.scale; }
+                    Text { text: row.v; color: Theme.muted; font-size: 11.5px * Theme.scale; horizontal-alignment: right; horizontal-stretch: 1; wrap: word-wrap; }
+                }
+                Rectangle { height: 1px; background: Theme.card-border; opacity: 0.6; }
+            }
+        }
+    }
+
+    Text { text: I18n.s.help-guide; color: Theme.text; font-size: 12.5px * Theme.scale; font-weight: 700; }
+
+    StudioCard {
+        radius: 12px;
+        VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+            for g in [
+                { t: I18n.s.g1-t, d: I18n.s.g1-s },
+                { t: I18n.s.g2-t, d: I18n.s.g2-s },
+                { t: I18n.s.g3-t, d: I18n.s.g3-s },
+            ]: VerticalLayout {
+                spacing: 3px;
+                Text { text: g.t; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                Text { text: g.d; color: Theme.muted; font-size: 11.5px * Theme.scale; wrap: word-wrap; }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        StudioButton {
+            label: I18n.s.close-lbl;
+            min-btn-width: 126px * Theme.scale;
+            min-height: is-mobile ? 42px : 32px * Theme.scale;
+            bg: Theme.primary-bg;
+            hov-bg: Theme.primary-hov;
+            fg: Theme.white;
+            radius: 16px;
+            clicked => { ModalState.show-help = false; }
+        }
+    }
+}

@@ -1,7 +1,10 @@
 //! Secure cross-platform INI preferences (symlink/FIFO-safe & atomic) and local timestamps.
 
+#[cfg(feature = "desktop")]
 use std::fs;
+#[cfg(feature = "desktop")]
 use std::io::{Read, Write};
+#[cfg(feature = "desktop")]
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
@@ -32,8 +35,9 @@ pub fn step_scale(cur: i32, dir: i32) -> i32 {
     SCALE_PRESETS[next]
 }
 
+/// Cross-platform studio preferences persisted via INI (desktop file or Android SharedPreferences).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DesktopPrefs {
+pub struct AppPrefs {
     pub lang: String,
     pub dark: bool,
     pub expl: String,
@@ -44,9 +48,15 @@ pub struct DesktopPrefs {
     pub auto_boost: bool,
     pub ui_scale_pct: i32,
     pub prompt_idx: usize,
+    /// Android microphone capture mode: `0` = Voice Filter (OS voice recognition + noise suppressor),
+    /// `1` = Raw / Studio (`UNPROCESSED`, zero OS filtering). Ignored on Desktop.
+    pub android_mic_mode: u8,
 }
 
-impl Default for DesktopPrefs {
+/// Backward-compatible alias during migration to `AppPrefs`.
+pub type DesktopPrefs = AppPrefs;
+
+impl Default for AppPrefs {
     fn default() -> Self {
         Self {
             lang: "en".to_string(),
@@ -59,11 +69,12 @@ impl Default for DesktopPrefs {
             auto_boost: true,
             ui_scale_pct: 100,
             prompt_idx: 0,
+            android_mic_mode: 0,
         }
     }
 }
 
-impl DesktopPrefs {
+impl AppPrefs {
     pub fn gate_multiplier(&self) -> f64 {
         match self.gate_idx {
             0 => VGA_GATE_QUIET,
@@ -85,7 +96,7 @@ impl DesktopPrefs {
 
     pub fn serialize_ini(&self) -> String {
         format!(
-            "lang={}\ntheme={}\nexpl={}\nidentity={}\nidentity_confirmed={}\ngate_idx={}\nauto_stop={}\nauto_boost={}\nscale={}\n",
+            "lang={}\ntheme={}\nexpl={}\nidentity={}\nidentity_confirmed={}\ngate_idx={}\nauto_stop={}\nauto_boost={}\nscale={}\nmic_mode={}\n",
             self.lang,
             if self.dark { "dark" } else { "light" },
             self.expl,
@@ -95,10 +106,12 @@ impl DesktopPrefs {
             self.auto_stop_s,
             if self.auto_boost { 1 } else { 0 },
             self.ui_scale_pct,
+            self.android_mic_mode.min(1),
         )
     }
 
     pub fn parse_ini(txt: &str) -> Self {
+        let txt = txt.strip_prefix('\u{FEFF}').unwrap_or(txt);
         let mut p = Self::default();
         let mut saw_idc = false;
         for raw_line in txt.lines() {
@@ -159,6 +172,13 @@ impl DesktopPrefs {
                         p.ui_scale_pct = normalize_scale_pct(sc);
                     }
                 }
+                "mic_mode" => {
+                    if let Ok(mm) = v.parse::<u8>() {
+                        if mm <= 1 {
+                            p.android_mic_mode = mm;
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -169,6 +189,7 @@ impl DesktopPrefs {
     }
 }
 
+#[cfg(feature = "desktop")]
 pub fn settings_path() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     {
@@ -205,13 +226,14 @@ pub fn settings_path() -> Option<PathBuf> {
     }
 }
 
-pub fn load_prefs_from_path(path: &Path) -> DesktopPrefs {
+#[cfg(feature = "desktop")]
+pub fn load_prefs_from_path(path: &Path) -> AppPrefs {
     // Refuse symlinks or non-regular files (FIFO / device DoS)
     let Ok(meta) = fs::symlink_metadata(path) else {
-        return DesktopPrefs::default();
+        return AppPrefs::default();
     };
     if !meta.file_type().is_file() {
-        return DesktopPrefs::default();
+        return AppPrefs::default();
     }
     let mut opts = fs::OpenOptions::new();
     opts.read(true);
@@ -222,38 +244,43 @@ pub fn load_prefs_from_path(path: &Path) -> DesktopPrefs {
         opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     let Ok(f) = opts.open(path) else {
-        return DesktopPrefs::default();
+        return AppPrefs::default();
     };
     if !f.metadata().ok().is_some_and(|m| m.file_type().is_file()) {
-        return DesktopPrefs::default();
+        return AppPrefs::default();
     }
     let mut s = String::new();
     if f.take(64 * 1024).read_to_string(&mut s).is_err() {
-        return DesktopPrefs::default();
+        return AppPrefs::default();
     }
-    DesktopPrefs::parse_ini(&s)
+    AppPrefs::parse_ini(&s)
 }
 
-pub fn load_prefs() -> DesktopPrefs {
+#[cfg(feature = "desktop")]
+pub fn load_prefs() -> AppPrefs {
     match settings_path() {
         Some(path) => load_prefs_from_path(&path),
-        None => DesktopPrefs::default(),
+        None => AppPrefs::default(),
     }
 }
 
-pub fn save_prefs_to_path(path: &Path, prefs: &DesktopPrefs) -> bool {
+#[cfg(feature = "desktop")]
+pub fn save_prefs_to_path(path: &Path, prefs: &AppPrefs) -> bool {
     let Some(dir) = path.parent() else {
         return false;
     };
+    let mut created_dir = false;
     if let Ok(dmeta) = fs::symlink_metadata(dir) {
         if dmeta.file_type().is_symlink() || !dmeta.file_type().is_dir() {
             return false;
         }
     } else if fs::create_dir_all(dir).is_err() {
         return false;
+    } else {
+        created_dir = true;
     }
     #[cfg(unix)]
-    {
+    if created_dir {
         use std::os::unix::fs::PermissionsExt;
         if let Ok(dmeta) = fs::symlink_metadata(dir) {
             if dmeta.file_type().is_dir() && !dmeta.file_type().is_symlink() {
@@ -261,6 +288,8 @@ pub fn save_prefs_to_path(path: &Path, prefs: &DesktopPrefs) -> bool {
             }
         }
     }
+    #[cfg(not(unix))]
+    let _ = created_dir;
     // Reject overwriting through a pre-existing symlink at target path
     if let Ok(tmeta) = fs::symlink_metadata(path) {
         if tmeta.file_type().is_symlink() || !tmeta.file_type().is_file() {
@@ -303,7 +332,8 @@ pub fn save_prefs_to_path(path: &Path, prefs: &DesktopPrefs) -> bool {
     false
 }
 
-pub fn save_prefs(prefs: &DesktopPrefs) {
+#[cfg(feature = "desktop")]
+pub fn save_prefs(prefs: &AppPrefs) {
     if let Some(path) = settings_path() {
         let _ = save_prefs_to_path(&path, prefs);
     }

@@ -1,0 +1,30 @@
+// Tab 2: Pitch & Trend (4 KPIs + Framed Interactive Timeline + Histogram)
+
+import { Theme } from "../theme.slint";
+import { KpiItem } from "../types.slint";
+import { AppActions } from "../globals.slint";
+import { KpiRow4, InteractiveChartBox } from "../components.slint";
+
+export component PitchTab inherits VerticalLayout {
+    in property <[KpiItem]> kpis;
+    in property <image> pitch-timeline-image;
+    in property <image> pitch-hist-image;
+
+    spacing: 14px;
+
+    KpiRow4 { kpis: root.kpis; }
+
+    InteractiveChartBox {
+        height: min(320px * Theme.scale, max(210px, root.width * 0.42));
+        chart-image: pitch-timeline-image;
+        seekable: true;
+        hovered(nx, ny, inside) => { AppActions.timeline-hover(nx, ny, inside); }
+        seek-at(nx, ny, drag) => { AppActions.timeline-seek(nx, ny, drag); }
+    }
+
+    InteractiveChartBox {
+        height: min(280px * Theme.scale, max(195px, root.width * 0.36));
+        chart-image: pitch-hist-image;
+        hovered(nx, ny, inside) => { AppActions.hist-hover(nx, ny, inside); }
+    }
+}

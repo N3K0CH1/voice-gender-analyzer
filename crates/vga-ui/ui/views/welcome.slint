@@ -1,0 +1,201 @@
+// Welcome Hero Stage (Animated Waveform + Primary CTAs + Goal Pill + Trust Badges)
+
+import { Theme } from "../theme.slint";
+import { I18n, LayoutState, PrefsState, ModalState, AppActions } from "../globals.slint";
+import { StudioButton, PillBadge } from "../components.slint";
+
+export component WelcomeView inherits Rectangle {
+    in property <image> wave-image;
+
+    private property <bool> is-mobile: LayoutState.mobile-layout;
+    private property <bool> compact: LayoutState.compact-layout;
+
+    VerticalLayout {
+        alignment: center;
+        padding: is-mobile ? 12px : 28px;
+        spacing: is-mobile ? 14px : 16px;
+
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: wave-image;
+                width: min(max(root.width - (is-mobile ? 24px : 56px), 200px), 660px * min(Theme.scale, 1.15));
+                height: (is-mobile ? 104px : 146px) * min(Theme.scale, 1.15);
+                image-fit: contain;
+            }
+        }
+
+        Text {
+            text: I18n.s.app-title;
+            color: Theme.text;
+            font-size: (is-mobile ? 21px : 26px) * Theme.scale;
+            font-weight: 800;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            Text {
+                text: I18n.s.welcome-desc;
+                color: Theme.muted;
+                font-size: (is-mobile ? 12.5px : 13.5px) * Theme.scale;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                max-width: 660px * Theme.scale;
+            }
+        }
+
+        if !is-mobile: HorizontalLayout {
+            alignment: center;
+            spacing: 14px;
+            StudioButton {
+                icon-kind: "open";
+                icon-sz: 14px * min(Theme.scale, 1.3);
+                label: I18n.s.choose-file;
+                shrinkable: true;
+                bg: Theme.primary-bg;
+                hov-bg: Theme.primary-hov;
+                fg: Theme.white;
+                min-height: 44px * min(Theme.scale, 1.35);
+                min-btn-width: min(210px * min(Theme.scale, 1.25), max((root.width - 70px) / 2, 120px));
+                max-width: max((root.width - 70px) / 2, 120px);
+                radius: 22px;
+                font-sz: 13.5px * min(Theme.scale, 1.3);
+                clicked => { AppActions.open-audio(); }
+            }
+            StudioButton {
+                icon-kind: "mic";
+                icon-sz: 14px * min(Theme.scale, 1.3);
+                label: I18n.s.record-live;
+                shrinkable: true;
+                bg: Theme.sec-bg;
+                hov-bg: Theme.sec-hov;
+                fg: Theme.text;
+                bdr: Theme.card-border;
+                min-height: 44px * min(Theme.scale, 1.35);
+                min-btn-width: min(210px * min(Theme.scale, 1.25), max((root.width - 70px) / 2, 120px));
+                max-width: max((root.width - 70px) / 2, 120px);
+                radius: 22px;
+                font-sz: 13.5px * min(Theme.scale, 1.3);
+                clicked => { AppActions.go-live(); }
+            }
+        }
+
+        if is-mobile: VerticalLayout {
+            spacing: 10px;
+            StudioButton {
+                icon-kind: "open";
+                label: I18n.s.choose-file;
+                bg: Theme.primary-bg;
+                hov-bg: Theme.primary-hov;
+                fg: Theme.white;
+                min-height: 48px;
+                radius: 24px;
+                font-sz: 14px;
+                clicked => { AppActions.open-audio(); }
+            }
+            StudioButton {
+                icon-kind: "mic";
+                label: I18n.s.record-live;
+                bg: Theme.sec-bg;
+                hov-bg: Theme.sec-hov;
+                fg: Theme.text;
+                bdr: Theme.card-border;
+                min-height: 48px;
+                radius: 24px;
+                font-sz: 14px;
+                clicked => { AppActions.go-live(); }
+            }
+        }
+
+        if PrefsState.goal-pill-text != "": HorizontalLayout {
+            alignment: center;
+            StudioButton {
+                label: PrefsState.goal-pill-text;
+                has-chevron: true;
+                bg: PrefsState.goal-mode == 1 ? Theme.female-bg : (PrefsState.goal-mode == 2 ? Theme.male-bg : Theme.purple-bg);
+                hov-bg: Theme.sec-hov;
+                fg: PrefsState.goal-mode == 1 ? Theme.female : (PrefsState.goal-mode == 2 ? Theme.male : Theme.purple-txt);
+                bdr: PrefsState.goal-mode == 1 ? Theme.female : (PrefsState.goal-mode == 2 ? Theme.male : Theme.purple-txt);
+                min-height: is-mobile ? 34px : 28px * Theme.scale;
+                radius: 17px;
+                font-sz: 11.5px * Theme.scale;
+                clicked => { ModalState.show-onboarding = true; }
+            }
+        }
+
+        if !is-mobile && !compact: HorizontalLayout {
+            alignment: center;
+            spacing: 10px;
+            PillBadge { label: "✓ " + I18n.s.trust-offline; bg: Theme.green-bg; fg: Theme.green; bdr: Theme.green; }
+            PillBadge { label: I18n.s.trust-formats; bg: Theme.sec-bg; fg: Theme.muted; bdr: Theme.card-border; }
+            PillBadge { label: I18n.s.trust-pillars; bg: Theme.purple-bg; fg: Theme.purple-txt; bdr: Theme.purple-txt; }
+        }
+
+        if is-mobile || compact: VerticalLayout {
+            property <float> badge-scale: min(Theme.scale, 1.15);
+            property <bool> stack-trust: LayoutState.inner-width < 420px;
+            spacing: 6px;
+            if !stack-trust: HorizontalLayout {
+                alignment: center;
+                spacing: is-mobile ? 6px : 8px;
+                PillBadge {
+                    label: "✓ " + I18n.s.trust-offline;
+                    font-sz: (is-mobile ? 10px : 11px) * badge-scale;
+                    height: (is-mobile ? 22px : 24px) * badge-scale;
+                    pad-x: is-mobile ? 7px : 10px;
+                    bg: Theme.green-bg; fg: Theme.green; bdr: Theme.green;
+                }
+                PillBadge {
+                    label: I18n.s.trust-pillars;
+                    font-sz: (is-mobile ? 10px : 11px) * badge-scale;
+                    height: (is-mobile ? 22px : 24px) * badge-scale;
+                    pad-x: is-mobile ? 7px : 10px;
+                    bg: Theme.purple-bg; fg: Theme.purple-txt; bdr: Theme.purple-txt;
+                }
+            }
+            if stack-trust: VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    alignment: center;
+                    PillBadge {
+                        label: "✓ " + I18n.s.trust-offline;
+                        font-sz: 10px * badge-scale;
+                        height: 22px * badge-scale;
+                        pad-x: 8px;
+                        bg: Theme.green-bg; fg: Theme.green; bdr: Theme.green;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    PillBadge {
+                        label: I18n.s.trust-pillars;
+                        font-sz: 10px * badge-scale;
+                        height: 22px * badge-scale;
+                        pad-x: 8px;
+                        bg: Theme.purple-bg; fg: Theme.purple-txt; bdr: Theme.purple-txt;
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                PillBadge {
+                    label: I18n.s.trust-formats;
+                    font-sz: (is-mobile ? 10px : 11px) * badge-scale;
+                    height: (is-mobile ? 22px : 24px) * badge-scale;
+                    pad-x: is-mobile ? 7px : 10px;
+                    bg: Theme.sec-bg; fg: Theme.muted; bdr: Theme.card-border;
+                }
+            }
+        }
+
+        if !is-mobile && !LayoutState.is-android: Text {
+            text: I18n.s.hint-shortcuts;
+            color: Theme.muted;
+            font-size: 11px * Theme.scale;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}

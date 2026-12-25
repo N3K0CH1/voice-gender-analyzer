@@ -29,7 +29,6 @@ struct GlyphKey {
     coords_hash: u64,
 }
 
-#[derive(Clone)]
 struct CachedGlyph {
     left: i32,
     top: i32,
@@ -46,6 +45,7 @@ struct ThreadTextEngine {
     scale_cx: ScaleContext,
     layout: Layout<[u8; 4]>,
     glyph_cache: HashMap<GlyphKey, Option<CachedGlyph>>,
+    coords_buf: Vec<i16>,
 }
 
 static SHARED_FONTS: OnceLock<Mutex<FontContext>> = OnceLock::new();
@@ -72,6 +72,7 @@ thread_local! {
         scale_cx: ScaleContext::new(),
         layout: Layout::new(),
         glyph_cache: HashMap::with_capacity(512),
+        coords_buf: Vec::with_capacity(8),
     });
 }
 
@@ -121,8 +122,9 @@ fn shape_into(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn rasterize_glyph_cached(
-    eng: &mut ThreadTextEngine,
+fn rasterize_glyph_cached<'a>(
+    scale_cx: &mut ScaleContext,
+    glyph_cache: &'a mut HashMap<GlyphKey, Option<CachedGlyph>>,
     font_data: &[u8],
     font_id: u64,
     font_index: u32,
@@ -131,7 +133,7 @@ fn rasterize_glyph_cached(
     faux_bold: bool,
     coords: &[i16],
     sub_x: f32,
-) -> Option<CachedGlyph> {
+) -> Option<&'a CachedGlyph> {
     let q_sub = (sub_x * 4.0).round().clamp(-2.0, 2.0) as i8;
     let mut coords_hash = 0xcbf2_9ce4_8422_2325u64;
     for &c in coords {
@@ -147,45 +149,41 @@ fn rasterize_glyph_cached(
         sub_x: q_sub,
         coords_hash,
     };
-    if let Some(hit) = eng.glyph_cache.get(&key) {
-        return hit.clone();
+    if glyph_cache.len() >= 4096 && !glyph_cache.contains_key(&key) {
+        glyph_cache.clear();
     }
-
-    let font_ref = FontRef::from_index(font_data, font_index as usize)?;
-    let mut scaler = eng
-        .scale_cx
-        .builder(font_ref)
-        .size(font_size)
-        .hint(true)
-        .normalized_coords(coords)
-        .build();
-    let mut renderer = Render::new(&[
-        Source::ColorOutline(0),
-        Source::ColorBitmap(StrikeWith::BestFit),
-        Source::Outline,
-    ]);
-    renderer
-        .format(Format::Alpha)
-        .offset(Vector::new((q_sub as f32) * 0.25, 0.0));
-    if faux_bold {
-        renderer.embolden((font_size * 0.045).clamp(0.4, 1.8));
-    }
-    let img = renderer.render(&mut scaler, glyph_id);
-    let cached = img.map(|im| CachedGlyph {
-        left: im.placement.left,
-        top: im.placement.top,
-        width: im.placement.width,
-        height: im.placement.height,
-        is_color: matches!(im.content, Content::Color),
-        is_premul: matches!(im.source, Source::ColorOutline(_)),
-        data: im.data,
-    });
-
-    if eng.glyph_cache.len() >= 4096 {
-        eng.glyph_cache.clear();
-    }
-    eng.glyph_cache.insert(key, cached.clone());
-    cached
+    glyph_cache
+        .entry(key)
+        .or_insert_with(|| {
+            let font_ref = FontRef::from_index(font_data, font_index as usize)?;
+            let mut scaler = scale_cx
+                .builder(font_ref)
+                .size(font_size)
+                .hint(true)
+                .normalized_coords(coords)
+                .build();
+            let mut renderer = Render::new(&[
+                Source::ColorOutline(0),
+                Source::ColorBitmap(StrikeWith::BestFit),
+                Source::Outline,
+            ]);
+            renderer
+                .format(Format::Alpha)
+                .offset(Vector::new((q_sub as f32) * 0.25, 0.0));
+            if faux_bold {
+                renderer.embolden((font_size * 0.045).clamp(0.4, 1.8));
+            }
+            renderer.render(&mut scaler, glyph_id).map(|im| CachedGlyph {
+                left: im.placement.left,
+                top: im.placement.top,
+                width: im.placement.width,
+                height: im.placement.height,
+                is_color: matches!(im.content, Content::Color),
+                is_premul: matches!(im.source, Source::ColorOutline(_)),
+                data: im.data,
+            })
+        })
+        .as_ref()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -203,22 +201,17 @@ fn draw_shaped_layout(
     align: TextAlign,
     clip_x1: Option<i32>,
 ) -> f32 {
+    let ThreadTextEngine {
+        layout,
+        scale_cx,
+        glyph_cache,
+        coords_buf,
+        ..
+    } = eng;
     let mut total_h = 0.0f32;
-    // Collect line/glyph draw descriptors briefly so we can mutably borrow eng.scale_cx + glyph_cache
-    struct DrawItem {
-        font_id: u64,
-        font_index: u32,
-        font_blob: parley::fontique::Blob<u8>,
-        font_size: f32,
-        faux_bold: bool,
-        coords: Vec<i16>,
-        glyph_id: u16,
-        gx: f32,
-        gy: f32,
-    }
-    let mut items: Vec<DrawItem> = Vec::with_capacity(32);
+    let max_y_clip = max_h.map(|mh| (origin_y + mh).round() as i32);
 
-    for line in eng.layout.lines() {
+    for line in layout.lines() {
         let metrics = line.metrics();
         let line_bot = metrics.block_max_coord;
         if let Some(mh) = max_h {
@@ -241,70 +234,56 @@ fn draw_shaped_layout(
             let font = run.font();
             let font_id = font.data.id();
             let font_index = font.index;
-            let font_blob = font.data.clone();
+            let font_bytes: &[u8] = font.data.as_ref();
             let font_size = run.font_size();
             let faux_bold = run.synthesis().embolden();
-            let coords: Vec<i16> = run
-                .normalized_coords()
-                .iter()
-                .map(|nc| nc.to_bits())
-                .collect();
+            coords_buf.clear();
+            coords_buf.extend(run.normalized_coords().iter().map(|nc| nc.to_bits()));
+
             for g in grun.positioned_glyphs() {
-                items.push(DrawItem {
+                let gx = origin_x + x_off + g.x;
+                let gy = origin_y + g.y;
+                let ix = gx.round();
+                let sub_x = gx - ix;
+                let Some(glyph) = rasterize_glyph_cached(
+                    scale_cx,
+                    glyph_cache,
+                    font_bytes,
                     font_id,
                     font_index,
-                    font_blob: font_blob.clone(),
+                    g.id as u16,
                     font_size,
                     faux_bold,
-                    coords: coords.clone(),
-                    glyph_id: g.id as u16,
-                    gx: origin_x + x_off + g.x,
-                    gy: origin_y + g.y,
-                });
+                    coords_buf,
+                    sub_x,
+                ) else {
+                    continue;
+                };
+                if glyph.width == 0 || glyph.height == 0 {
+                    continue;
+                }
+                let dst_x = (ix as i32).saturating_add(glyph.left);
+                let dst_y = (gy.round() as i32).saturating_sub(glyph.top);
+                blit_glyph_mask(
+                    data,
+                    pm_w,
+                    pm_h,
+                    dst_x,
+                    dst_y,
+                    glyph.width as i32,
+                    glyph.height as i32,
+                    &glyph.data,
+                    glyph.is_color,
+                    glyph.is_premul,
+                    color.r,
+                    color.g,
+                    color.b,
+                    alpha,
+                    clip_x1,
+                    max_y_clip,
+                );
             }
         }
-    }
-
-    for it in &items {
-        let ix = it.gx.round();
-        let sub_x = it.gx - ix;
-        let Some(glyph) = rasterize_glyph_cached(
-            eng,
-            it.font_blob.as_ref(),
-            it.font_id,
-            it.font_index,
-            it.glyph_id,
-            it.font_size,
-            it.faux_bold,
-            &it.coords,
-            sub_x,
-        ) else {
-            continue;
-        };
-        if glyph.width == 0 || glyph.height == 0 {
-            continue;
-        }
-        let dst_x = (ix as i32).saturating_add(glyph.left);
-        let dst_y = (it.gy.round() as i32).saturating_sub(glyph.top);
-        let max_y_clip = max_h.map(|mh| (origin_y + mh).round() as i32);
-        blit_glyph_mask(
-            data,
-            pm_w,
-            pm_h,
-            dst_x,
-            dst_y,
-            glyph.width as i32,
-            glyph.height as i32,
-            &glyph.data,
-            glyph.is_color,
-            glyph.is_premul,
-            color.r,
-            color.g,
-            color.b,
-            alpha,
-            clip_x1,
-            max_y_clip,
-        );
     }
 
     total_h
@@ -414,23 +393,6 @@ pub fn draw_text_wrapped_scaled(
         );
         h_phys / s
     })
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn draw_text_alpha(
-    pm: &mut Pixmap,
-    text: &str,
-    x: f32,
-    y: f32,
-    max_w: f32,
-    font_size: f32,
-    bold: bool,
-    color: Rgb,
-    alpha: u8,
-    align: TextAlign,
-    wrap: bool,
-) {
-    draw_text_scaled(pm, 1.0, text, x, y, max_w, font_size, bold, color, alpha, align, wrap);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -616,22 +578,6 @@ pub fn draw_pill_badge_c(
     w
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn draw_pill_badge(
-    pm: &mut Pixmap,
-    x: f32,
-    y: f32,
-    text: &str,
-    font_size: f32,
-    bg: Color,
-    border: Option<Color>,
-    fg: Rgb,
-    pad_x: f32,
-    h: f32,
-) -> f32 {
-    draw_pill_badge_c(&mut Canvas::new(pm, 1.0), x, y, text, font_size, bg, border, fg, pad_x, h)
-}
-
 fn measure_wrapped_height(text: &str, max_w: f32, font_size: f32, bold: bool) -> f32 {
     if text.is_empty()
         || !max_w.is_finite()
@@ -739,31 +685,4 @@ pub fn draw_tooltip_c(
             );
         }
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn draw_tooltip(
-    pm: &mut Pixmap,
-    pal: ThemePalette,
-    anchor_x: f32,
-    anchor_y: f32,
-    bound_x0: f32,
-    bound_y0: f32,
-    bound_x1: f32,
-    bound_y1: f32,
-    line1: &str,
-    line2: &str,
-) {
-    draw_tooltip_c(
-        &mut Canvas::new(pm, 1.0),
-        pal,
-        anchor_x,
-        anchor_y,
-        bound_x0,
-        bound_y0,
-        bound_x1,
-        bound_y1,
-        line1,
-        line2,
-    );
 }

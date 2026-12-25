@@ -1,0 +1,341 @@
+// Popovers (Export, Language, Takes, Speaking Prompt) + Analyzing/Drag-Drop Overlays + Toast
+
+import { Theme } from "../theme.slint";
+import { I18n, LayoutState, PrefsState, ModalState, ResultState, AppActions } from "../globals.slint";
+import { PopoverShell, StudioCard, StudioButton, StudioIcon, LangGrid2x8, ExportActionRow } from "../components.slint";
+
+export component ExportPopover inherits PopoverShell {
+    max-pop-w: 384px;
+    right-inset: 140px;
+    top-offset: LayoutState.header-height + 4px;
+    bdr-color: Theme.card-border;
+    close => { ModalState.show-export-menu = false; }
+
+    Rectangle {
+        height: (LayoutState.mobile-layout ? 42px : 36px) * Theme.scale;
+        border-radius: 8px;
+        background: Theme.win-bg;
+        border-width: 1px;
+        border-color: Theme.card-border;
+
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 6px;
+            spacing: 8px;
+            Text {
+                text: ResultState.export-clip-name;
+                color: Theme.text;
+                font-size: 11.5px * Theme.scale;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    label: PrefsState.auto-boost ? I18n.s.boost-on : I18n.s.boost-off;
+                    min-height: 26px * Theme.scale;
+                    max-height: 28px * Theme.scale;
+                    vertical-stretch: 0;
+                    radius: 13px;
+                    bg: PrefsState.auto-boost ? Theme.green-bg : Theme.sec-bg;
+                    hov-bg: Theme.sec-hov;
+                    fg: PrefsState.auto-boost ? Theme.green : Theme.muted;
+                    bdr: PrefsState.auto-boost ? Theme.green : Theme.card-border;
+                    font-sz: 10.5px * Theme.scale;
+                    pad-x: 8px;
+                    clicked => { AppActions.toggle-boost(); }
+                }
+            }
+        }
+    }
+
+    if LayoutState.is-android: HorizontalLayout {
+        spacing: 6px;
+        StudioButton {
+            horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+            min-height: 36px * Theme.scale;
+            label: I18n.s.save-lbl;
+            bg: !ModalState.export-share-mode ? Theme.primary-bg : Theme.sec-bg;
+            hov-bg: !ModalState.export-share-mode ? Theme.primary-hov : Theme.sec-hov;
+            fg: !ModalState.export-share-mode ? Theme.white : Theme.text;
+            font-sz: 11.5px * Theme.scale;
+            clicked => { ModalState.export-share-mode = false; }
+        }
+        StudioButton {
+            horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+            min-height: 36px * Theme.scale;
+            label: I18n.s.share-lbl;
+            bg: ModalState.export-share-mode ? Theme.primary-bg : Theme.sec-bg;
+            hov-bg: ModalState.export-share-mode ? Theme.primary-hov : Theme.sec-hov;
+            fg: ModalState.export-share-mode ? Theme.white : Theme.text;
+            font-sz: 11.5px * Theme.scale;
+            clicked => { ModalState.export-share-mode = true; }
+        }
+    }
+
+    ExportActionRow {
+        badge-text: "WAV"; badge-bg: Theme.male-bg; badge-fg: Theme.male;
+        title: I18n.s.exp-audio-t; subtitle: I18n.s.exp-audio-s;
+        enabled: ResultState.can-export-audio; is-mobile: LayoutState.mobile-layout;
+        clicked => { ModalState.show-export-menu = false; AppActions.export-wav(); }
+    }
+    ExportActionRow {
+        badge-text: "PNG"; badge-bg: Theme.female-bg; badge-fg: Theme.female;
+        title: I18n.s.exp-img-t; subtitle: I18n.s.exp-img-s;
+        enabled: ResultState.can-export-report; is-mobile: LayoutState.mobile-layout;
+        clicked => { ModalState.show-export-menu = false; AppActions.export-png(); }
+    }
+    ExportActionRow {
+        badge-text: "MD"; badge-bg: Theme.green-bg; badge-fg: Theme.green;
+        title: I18n.s.exp-txt-t; subtitle: I18n.s.exp-txt-s;
+        enabled: ResultState.can-export-report; is-mobile: LayoutState.mobile-layout;
+        clicked => { ModalState.show-export-menu = false; AppActions.export-md(); }
+    }
+    Rectangle { height: 1px; background: Theme.card-border; }
+    ExportActionRow {
+        badge-text: "{ }"; badge-bg: Theme.purple-bg; badge-fg: Theme.purple-txt;
+        title: I18n.s.exp-json-t; subtitle: I18n.s.exp-json-s;
+        enabled: ResultState.can-export-report; is-mobile: LayoutState.mobile-layout;
+        clicked => { ModalState.show-export-menu = false; AppActions.export-json(); }
+    }
+}
+
+export component HeaderLangPopover inherits PopoverShell {
+    max-pop-w: 336px;
+    right-inset: 76px;
+    top-offset: LayoutState.header-height + 4px;
+    bdr-color: Theme.primary-bg;
+    gap: 8px;
+    close => { ModalState.show-lang-menu = false; }
+
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            StudioIcon { kind: "globe"; size: 15px * Theme.scale; tint: Theme.primary-bg; }
+        }
+        Text {
+            text: I18n.s.lang-title;
+            color: Theme.text;
+            font-size: 12.5px * Theme.scale;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle { height: 1px; background: Theme.card-border; }
+    LangGrid2x8 {
+        langs: I18n.langs;
+        is-mobile: LayoutState.mobile-layout;
+        select-lang(idx) => {
+            ModalState.show-lang-menu = false;
+            AppActions.set-lang(idx);
+        }
+    }
+}
+
+export component TakesPopover inherits PopoverShell {
+    max-pop-w: 410px;
+    right-inset: 28px;
+    top-offset: LayoutState.header-height + 106px * Theme.scale;
+    bdr-color: Theme.primary-bg;
+    close => { ModalState.show-takes-menu = false; }
+
+    Text { text: I18n.s.takes-title; color: Theme.text; font-size: 12.5px * Theme.scale; font-weight: 700; }
+    Rectangle { height: 1px; background: Theme.card-border; }
+    for tk in ResultState.takes: Rectangle {
+        accessible-role: button;
+        accessible-label: tk.filename + " " + tk.subtitle;
+        accessible-checked: tk.selected;
+        accessible-action-default => {
+            ModalState.show-takes-menu = false;
+            AppActions.select-take(tk.index);
+        }
+        height: (LayoutState.mobile-layout ? 54px : 46px) * Theme.scale;
+        border-radius: 9px;
+        background: tk.selected ? Theme.sum-bg : (tk-ta.has-hover ? Theme.sec-hov : Theme.win-bg);
+        border-width: 1px;
+        border-color: tk.selected ? Theme.primary-bg : Theme.card-border;
+        HorizontalLayout {
+            padding: 6px;
+            spacing: 10px;
+            Rectangle {
+                width: 30px * Theme.scale; height: 30px * Theme.scale; border-radius: 7px;
+                background: tk.selected ? Theme.primary-bg : Theme.sec-bg;
+                Text {
+                    text: tk.num-label;
+                    color: tk.selected ? Theme.white : Theme.text;
+                    font-size: 11.5px * Theme.scale; font-weight: 700;
+                    horizontal-alignment: center; vertical-alignment: center;
+                    width: 100%; height: 100%;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1; alignment: center;
+                Text { text: tk.selected ? tk.filename + "  ✓" : tk.filename; color: Theme.text; font-size: 12px * Theme.scale; font-weight: tk.selected ? 700 : 500; overflow: elide; }
+                Text { text: tk.subtitle; color: tk.selected ? Theme.mint : Theme.muted; font-size: 10.5px * Theme.scale; overflow: elide; }
+            }
+        }
+        tk-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                ModalState.show-takes-menu = false;
+                AppActions.select-take(tk.index);
+            }
+        }
+    }
+}
+
+export component PromptPopover inherits PopoverShell {
+    in property <bool> has-active-drill: false;
+    max-pop-w: 380px;
+    right-inset: 36px;
+    top-offset: LayoutState.header-height + (has-active-drill ? 186px : 72px) * Theme.scale;
+    bdr-color: Theme.card-border;
+    pad: 8px;
+    gap: 4px;
+    close => { ModalState.show-prompt-menu = false; }
+
+    for pr in ResultState.prompts: Rectangle {
+        accessible-role: button;
+        accessible-label: pr.title;
+        accessible-checked: pr.selected;
+        accessible-action-default => {
+            ModalState.show-prompt-menu = false;
+            AppActions.select-prompt(pr.index);
+        }
+        height: (LayoutState.mobile-layout ? 46px : 36px) * Theme.scale;
+        border-radius: 9px;
+        background: pr-ta.has-hover ? Theme.sec-hov : (pr.selected ? Theme.sec-bg : transparent);
+        HorizontalLayout {
+            padding-left: 12px; padding-right: 12px;
+            Text {
+                text: pr.selected ? pr.title + "   ✓" : pr.title;
+                color: pr.selected ? Theme.text : Theme.muted;
+                font-size: 12px * Theme.scale;
+                font-weight: pr.selected ? 700 : 500;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        pr-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                ModalState.show-prompt-menu = false;
+                AppActions.select-prompt(pr.index);
+            }
+        }
+    }
+}
+
+export component AnalyzingOverlay inherits Rectangle {
+    in property <string> message;
+    background: Theme.backdrop;
+    TouchArea {}
+
+    StudioCard {
+        width: min(parent.width - 40px, 360px * Theme.scale);
+        height: 92px * Theme.scale;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        bdr: Theme.primary-bg;
+        radius: 16px;
+        show-radiance: true;
+
+        VerticalLayout {
+            alignment: center;
+            padding: 16px;
+            spacing: 6px;
+            Text {
+                text: "⏳  " + message;
+                color: Theme.text;
+                font-size: 14px * Theme.scale;
+                font-weight: 700;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component DropHoverOverlay inherits Rectangle {
+    in property <string> label;
+    background: Theme.dark ? #6366F122 : #4F46E51A;
+
+    Rectangle {
+        x: 16px; y: 16px;
+        width: parent.width - 32px;
+        height: parent.height - 32px;
+        border-radius: 18px;
+        border-width: 2.5px;
+        border-color: Theme.primary-bg;
+        background: transparent;
+
+        StudioCard {
+            width: min(parent.width - 32px, 380px * Theme.scale);
+            height: 92px * Theme.scale;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            bdr: Theme.primary-bg;
+            radius: 16px;
+            show-radiance: true;
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 12px;
+                padding: 16px;
+                VerticalLayout {
+                    alignment: center;
+                    StudioIcon { kind: "open"; size: 22px * Theme.scale; tint: Theme.primary-bg; }
+                }
+                Text { text: label; color: Theme.text; font-size: 15px * Theme.scale; font-weight: 700; vertical-alignment: center; }
+            }
+        }
+    }
+}
+
+export component ToastBanner inherits Rectangle {
+    in property <string> message;
+    in property <bool> is-error;
+    in property <length> max-toast-w: 600px;
+    callback dismiss();
+
+    property <color> fg: is-error ? Theme.coral : Theme.green;
+    property <color> bg: is-error ? Theme.coral-bg : Theme.green-bg;
+
+    width: min(max-toast-w, max(240px, txt.preferred-width + 58px));
+    height: max(38px * Theme.scale, toast-row.preferred-height);
+    border-radius: 19px;
+    background: bg;
+    border-width: 1.5px;
+    border-color: fg;
+    drop-shadow-blur: 14px;
+    drop-shadow-color: #00000055;
+    accessible-role: button;
+    accessible-label: message;
+    accessible-action-default => { root.dismiss(); }
+
+    toast-row := HorizontalLayout {
+        padding-left: 16px; padding-right: 16px;
+        padding-top: 8px; padding-bottom: 8px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle { width: 9px; height: 9px; border-radius: 4.5px; background: fg; }
+        }
+        txt := Text {
+            text: message;
+            color: Theme.text;
+            font-size: 12px * Theme.scale;
+            font-weight: 700;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            wrap: word-wrap;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.dismiss(); }
+    }
+}

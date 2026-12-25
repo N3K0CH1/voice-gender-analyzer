@@ -1,4 +1,4 @@
-name: Security Audit
+name: Security & License Audit
 
 on:
   schedule:
@@ -8,13 +8,17 @@ on:
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'deny.toml'
       - 'crates/*/Cargo.toml'
+      - '.github/workflows/security.yml'
   pull_request:
     branches: [main]
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'deny.toml'
       - 'crates/*/Cargo.toml'
+      - '.github/workflows/security.yml'
   workflow_dispatch:
 
 permissions:
@@ -30,10 +34,36 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install prebuilt cargo-audit
-        uses: taiki-e/install-action@cargo-audit
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
+        with:
+          tool: cargo-audit
 
       - name: Audit Cargo.lock against RustSec advisory database
-        run: cargo audit
+        run: cargo-audit audit --deny warnings
+
+  cargo-deny:
+    name: License, Bans & Source Policy (cargo-deny)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-rust
+        with:
+          components: ''
+          cache-key: security-deny
+
+      - name: Install prebuilt cargo-deny
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
+        with:
+          tool: cargo-deny
+
+      - name: Verify SPDX licenses, crate bans, sources & advisories
+        run: cargo deny check

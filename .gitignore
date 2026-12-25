@@ -2,12 +2,11 @@ target/
 build/
 android/build/
 tests/build/
-source_linux/
-source_win/
-source_android/
 recordings/
 VoiceGenderAnalyzer-linux-x86_64
 VoiceGenderAnalyzer-windows-x86_64.exe
+VoiceGenderAnalyzer-android-arm64-v8a.apk
+VoiceGenderAnalyzer-android-x86_64.apk
 VoiceGenderAnalyzer-android-universal.apk
 SHA256SUMS.txt
 *.keystore
@@ -15,6 +14,7 @@ SHA256SUMS.txt
 *.o
 *.so
 *.apk
+*.idsig
 *.exe
 __pycache__/
 .DS_Store

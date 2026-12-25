@@ -1,0 +1,236 @@
+// Tab 4: Details & Clickable 0.5s Timeline Segments (with RMS & F1-F4)
+
+import { Theme } from "../theme.slint";
+import { MetricRow, SegmentRow } from "../types.slint";
+import { I18n, LayoutState, AppActions } from "../globals.slint";
+import { StudioCard, StudioButton } from "../components.slint";
+
+export component DetailsTab inherits VerticalLayout {
+    in property <string> analyzed-date;
+    in property <bool> copied-flash;
+    in property <[MetricRow]> quality-rows;
+    in property <[MetricRow]> metric-rows;
+    in property <[SegmentRow]> segments;
+
+    private property <bool> compact: LayoutState.compact-layout;
+
+    spacing: 14px;
+
+    HorizontalLayout {
+        alignment: space-between;
+        spacing: 8px;
+        Text {
+            text: I18n.s.rpt-date + ": " + analyzed-date;
+            color: Theme.mint;
+            font-size: 12.5px * Theme.scale;
+            font-weight: 700;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        StudioButton {
+            label: copied-flash ? ("✓ " + I18n.s.copied) : I18n.s.copy-report;
+            bg: copied-flash ? Theme.green-bg : Theme.primary-bg;
+            hov-bg: copied-flash ? Theme.green-bg : Theme.primary-hov;
+            fg: copied-flash ? Theme.green : Theme.white;
+            bdr: copied-flash ? Theme.green : transparent;
+            clicked => { AppActions.copy-report(); }
+        }
+    }
+
+    if !compact: HorizontalLayout {
+        spacing: 14px;
+        StudioCard {
+            horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+            accent-top: Theme.male;
+            VerticalLayout {
+                padding: 16px; spacing: 8px;
+                Text { text: I18n.s.det-sec1; color: Theme.text; font-size: 14px * Theme.scale; font-weight: 700; overflow: elide; }
+                Rectangle { height: 1px; background: Theme.card-border; }
+                for r in quality-rows: HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: r.key; color: Theme.muted; font-size: 11.5px * Theme.scale; horizontal-stretch: 1; overflow: elide; }
+                    Text {
+                        text: r.val;
+                        color: r.accent-kind == 1 ? Theme.mint : (r.accent-kind == 2 ? Theme.overlap : Theme.text);
+                        font-size: 11.5px * Theme.scale; font-weight: 600; horizontal-alignment: right; overflow: elide;
+                    }
+                }
+            }
+        }
+        StudioCard {
+            horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+            accent-top: Theme.female;
+            VerticalLayout {
+                padding: 16px; spacing: 8px;
+                Text { text: I18n.s.det-sec2; color: Theme.text; font-size: 14px * Theme.scale; font-weight: 700; overflow: elide; }
+                Rectangle { height: 1px; background: Theme.card-border; }
+                for r in metric-rows: HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: r.key; color: Theme.muted; font-size: 11.5px * Theme.scale; horizontal-stretch: 1; overflow: elide; }
+                    Text {
+                        text: r.val;
+                        color: r.accent-kind == 1 ? Theme.mint : Theme.text;
+                        font-size: 11.5px * Theme.scale; font-weight: 600; horizontal-alignment: right; overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+
+    if compact: VerticalLayout {
+        spacing: 14px;
+        StudioCard {
+            accent-top: Theme.male;
+            VerticalLayout {
+                padding: 14px; spacing: 8px;
+                Text { text: I18n.s.det-sec1; color: Theme.text; font-size: 14px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                Rectangle { height: 1px; background: Theme.card-border; }
+                for r in quality-rows: VerticalLayout {
+                    spacing: 2px;
+                    Text { text: r.key; color: Theme.muted; font-size: 11px * Theme.scale; overflow: elide; }
+                    Text {
+                        text: r.val;
+                        color: r.accent-kind == 1 ? Theme.mint : (r.accent-kind == 2 ? Theme.overlap : Theme.text);
+                        font-size: 11.5px * Theme.scale; font-weight: 600; wrap: word-wrap;
+                    }
+                }
+            }
+        }
+        StudioCard {
+            accent-top: Theme.female;
+            VerticalLayout {
+                padding: 14px; spacing: 8px;
+                Text { text: I18n.s.det-sec2; color: Theme.text; font-size: 14px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                Rectangle { height: 1px; background: Theme.card-border; }
+                for r in metric-rows: VerticalLayout {
+                    spacing: 2px;
+                    Text { text: r.key; color: Theme.muted; font-size: 11px * Theme.scale; overflow: elide; }
+                    Text {
+                        text: r.val;
+                        color: r.accent-kind == 1 ? Theme.mint : Theme.text;
+                        font-size: 11.5px * Theme.scale; font-weight: 600; wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+
+    // Card 3: Clickable 0.5s Timeline Segments Table
+    StudioCard {
+        accent-top: Theme.mint;
+        VerticalLayout {
+            padding: compact ? 12px : 16px;
+            spacing: 8px;
+
+            if !compact: HorizontalLayout {
+                alignment: space-between;
+                spacing: 8px;
+                Text { text: I18n.s.det-sec3; color: Theme.text; font-size: 14px * Theme.scale; font-weight: 700; horizontal-stretch: 1; overflow: elide; }
+                Text { text: I18n.s.click-timeline-hint; color: Theme.muted; font-size: 11px * Theme.scale; vertical-alignment: center; overflow: elide; }
+            }
+            if compact: VerticalLayout {
+                spacing: 4px;
+                Text { text: I18n.s.det-sec3; color: Theme.text; font-size: 14px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                Text { text: I18n.s.click-timeline-hint; color: Theme.muted; font-size: 11px * Theme.scale; wrap: word-wrap; }
+            }
+            Rectangle { height: 1px; background: Theme.card-border; }
+
+            if segments.length == 0: Text {
+                text: I18n.s.det-noseg;
+                color: Theme.muted;
+                font-size: 12px * Theme.scale;
+                wrap: word-wrap;
+            }
+
+            if segments.length > 0 && !compact: VerticalLayout {
+                spacing: 4px;
+                HorizontalLayout {
+                    padding-left: 10px; padding-right: 10px; spacing: 8px;
+                    Text { text: I18n.s.col-win;  color: Theme.muted; font-size: 11px * Theme.scale; font-weight: 700; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                    Text { text: I18n.s.col-f0;   color: Theme.muted; font-size: 11px * Theme.scale; font-weight: 700; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                    Text { text: I18n.s.col-rms;  color: Theme.muted; font-size: 11px * Theme.scale; font-weight: 700; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                    Text { text: I18n.s.col-hnr;  color: Theme.muted; font-size: 11px * Theme.scale; font-weight: 700; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                    Text { text: I18n.s.col-fmt;  color: Theme.muted; font-size: 11px * Theme.scale; font-weight: 700; horizontal-stretch: 2; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                    Text { text: I18n.s.col-locf; color: Theme.muted; font-size: 11px * Theme.scale; font-weight: 700; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; horizontal-alignment: right; }
+                }
+
+                for seg in segments: Rectangle {
+                    accessible-role: button;
+                    accessible-label: seg.time-label + " " + seg.f0-label + " " + seg.pct-label;
+                    accessible-action-default => { AppActions.seek-segment(seg.index); }
+                    height: 30px * Theme.scale;
+                    border-radius: 7px;
+                    background: seg.active ? Theme.sum-bg : (seg-ta.has-hover ? Theme.sec-hov : Theme.win-bg);
+                    border-width: seg.active ? 1.5px : 0px;
+                    border-color: Theme.mint;
+
+                    HorizontalLayout {
+                        padding-left: 10px; padding-right: 10px; spacing: 8px;
+                        Text { text: (seg.active ? "▶ " : "") + seg.time-label; color: seg.active ? Theme.mint : Theme.text; font-size: 11.5px * Theme.scale; font-weight: seg.active ? 700 : 500; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                        Text { text: seg.f0-label;  color: seg.verdict-kind == 0 ? Theme.muted : Theme.text; font-size: 11.5px * Theme.scale; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                        Text { text: seg.rms-label; color: Theme.muted; font-size: 11.5px * Theme.scale; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                        Text { text: seg.hnr-label; color: Theme.muted; font-size: 11.5px * Theme.scale; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                        Text { text: seg.res-label; color: Theme.muted; font-size: 11px * Theme.scale; vertical-alignment: center; horizontal-stretch: 2; min-width: 0px; preferred-width: 0px; overflow: elide; }
+                        Text {
+                            text: seg.pct-label;
+                            color: seg.verdict-kind == 0 ? Theme.muted : (seg.verdict-kind == 1 ? Theme.female : (seg.verdict-kind == 2 ? Theme.male : Theme.overlap));
+                            font-size: 11.5px * Theme.scale;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                            horizontal-alignment: right;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            preferred-width: 0px;
+                            overflow: elide;
+                        }
+                    }
+
+                    seg-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { AppActions.seek-segment(seg.index); }
+                    }
+                }
+            }
+
+            if segments.length > 0 && compact: VerticalLayout {
+                spacing: 6px;
+                for seg in segments: Rectangle {
+                    accessible-role: button;
+                    accessible-label: seg.time-label + " " + seg.f0-label + " " + seg.pct-label;
+                    accessible-action-default => { AppActions.seek-segment(seg.index); }
+                    border-radius: 8px;
+                    background: seg.active ? Theme.sum-bg : (segc-ta.has-hover ? Theme.sec-hov : Theme.win-bg);
+                    border-width: seg.active ? 1.5px : 1px;
+                    border-color: seg.active ? Theme.mint : Theme.card-border;
+
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 3px;
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text { text: (seg.active ? "▶ " : "") + seg.time-label + " · " + seg.f0-label; color: seg.active ? Theme.mint : Theme.text; font-size: 11.5px * Theme.scale; font-weight: 700; overflow: elide; horizontal-stretch: 1; }
+                            Text {
+                                text: seg.pct-label;
+                                color: seg.verdict-kind == 0 ? Theme.muted : (seg.verdict-kind == 1 ? Theme.female : (seg.verdict-kind == 2 ? Theme.male : Theme.overlap));
+                                font-size: 11.5px * Theme.scale;
+                                font-weight: 700;
+                            }
+                        }
+                        Text {
+                            text: "RMS " + seg.rms-label + " · HNR " + seg.hnr-label + " · " + seg.res-label;
+                            color: Theme.muted;
+                            font-size: 10.5px * Theme.scale;
+                            overflow: elide;
+                        }
+                    }
+
+                    segc-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { AppActions.seek-segment(seg.index); }
+                    }
+                }
+            }
+        }
+    }
+}

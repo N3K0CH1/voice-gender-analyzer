@@ -1,0 +1,87 @@
+name: Test Windows Binary (Native Runtime Smoke Suite)
+description: Executes the compiled Windows PE32+ executable (--version, --help, --self-test-gui, synthetic 220 Hz WAV --json).
+
+inputs:
+  exe-path:
+    description: Path to VoiceGenderAnalyzer-windows-x86_64.exe
+    required: false
+    default: 'VoiceGenderAnalyzer-windows-x86_64.exe'
+
+runs:
+  using: composite
+  steps:
+    - name: Execute built Windows .exe (--version, --help, --self-test-gui, --json)
+      shell: pwsh
+      env:
+        VGA_EXE_PATH: ${{ inputs.exe-path }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
+          $PSNativeCommandUseErrorActionPreference = $false
+        }
+        $exe = Resolve-Path $env:VGA_EXE_PATH
+
+        # Piping forces synchronous wait on GUI-subsystem PE binaries while capturing stdout.
+        # Keep ErrorActionPreference='Continue' around native 2>&1 invocations so stderr lines
+        # never throw before explicit $LASTEXITCODE checks on PowerShell 7.4+.
+        $ErrorActionPreference = 'Continue'
+        $ver = (& $exe --version 2>&1 | Out-String)
+        $verCode = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($verCode -ne 0) { throw "--version failed with exit $verCode`: $ver" }
+        Write-Host $ver
+        $cargoVer = (Select-String -Path 'Cargo.toml' -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+        if (-not $cargoVer) { throw "Could not extract version from Cargo.toml" }
+        if ($ver -notmatch 'N3K0CH1') { throw "Missing N3K0CH1 attribution in --version" }
+        if ($ver -notmatch 'GPL-3\.0') { throw "Missing GPL-3.0 license notice in --version" }
+        if ($ver -notmatch [regex]::Escape("v$cargoVer")) { throw "Missing expected version v$cargoVer in --version: $ver" }
+
+        $ErrorActionPreference = 'Continue'
+        $help = (& $exe --help 2>&1 | Out-String)
+        $helpCode = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($helpCode -ne 0) { throw "--help failed with exit $helpCode`: $help" }
+
+        $shots = Join-Path $env:RUNNER_TEMP 'win_shots'
+        $ErrorActionPreference = 'Continue'
+        $st = (& $exe --self-test-gui --dump-screenshots $shots 2>&1 | Out-String)
+        $stCode = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($stCode -ne 0) { throw "--self-test-gui failed with exit $stCode`: $st" }
+        Write-Host $st
+        foreach ($f in @('gui_overview_dark.png', 'gui_overview_light.png', 'report_card_dark.png', 'studio_icon_256.png')) {
+          $p = Join-Path $shots $f
+          if (-not (Test-Path $p) -or ((Get-Item $p).Length -lt 4096)) {
+            throw "Missing or empty Windows GUI self-test dump: $p"
+          }
+        }
+
+        # Generate a clean 1.5s 220 Hz synthetic female voice WAV natively in PowerShell and verify --json
+        $wav = Join-Path $env:RUNNER_TEMP 'win_test.wav'
+        $sr = 44100; $n = [int]($sr * 1.5); $dataBytes = $n * 2
+        $fs = [System.IO.File]::Create($wav)
+        $bw = [System.IO.BinaryWriter]::new($fs)
+        try {
+          $bw.Write([System.Text.Encoding]::ASCII.GetBytes('RIFF'))
+          $bw.Write([uint32](36 + $dataBytes))
+          $bw.Write([System.Text.Encoding]::ASCII.GetBytes('WAVEfmt '))
+          $bw.Write([uint32]16); $bw.Write([uint16]1); $bw.Write([uint16]1)
+          $bw.Write([uint32]$sr); $bw.Write([uint32]($sr * 2)); $bw.Write([uint16]2); $bw.Write([uint16]16)
+          $bw.Write([System.Text.Encoding]::ASCII.GetBytes('data'))
+          $bw.Write([uint32]$dataBytes)
+          for ($i = 0; $i -lt $n; $i++) {
+            $t = $i / [double]$sr
+            $v = 14000.0 * (0.55 * [Math]::Sin(2 * [Math]::PI * 220 * $t) + 0.28 * [Math]::Sin(2 * [Math]::PI * 440 * $t) + 0.15 * [Math]::Sin(2 * [Math]::PI * 660 * $t))
+            $bw.Write([int16][Math]::Clamp([int]$v, -32767, 32767))
+          }
+        } finally { $bw.Dispose(); $fs.Dispose() }
+        $ErrorActionPreference = 'Continue'
+        $jsonStr = (& $exe --json $wav --lang en --identity female | Out-String)
+        $jsonCode = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($jsonCode -ne 0) { throw "--json failed with exit $jsonCode" }
+        $parsed = $jsonStr | ConvertFrom-Json
+        if ($parsed.f0_median -lt 180 -or $parsed.f0_median -gt 260) {
+          throw "Unexpected Windows f0_median: $($parsed.f0_median)"
+        }
+        Write-Host "Windows runtime test PASS: F0=$($parsed.f0_median) Hz, Female=$($parsed.female_pct)%"

@@ -1,3 +1,4 @@
+// Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0 (+ Section 7(b)/(c) Attribution Notice)
 package com.n3k0ch1.vga;
 
 import android.Manifest;
@@ -12,18 +13,18 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.view.WindowManager;
 
 import java.util.Locale;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Thin Android NativeActivity platform shim hosting the Rust + Slint (`libvga_native.so`) UI.
- * All UI rendering, DSP, coaching, chart rendering, and 1400x1540 PNG report generation run in Rust;
- * this class supplies only Android OS services (SAF pickers, MediaCodec fallback, RECORD_AUDIO,
- * AudioTrack/AudioRecord, Clipboard, SharedPreferences, WakeLock, and ACTION_VIEW/ACTION_SEND intents).
+ * Thin Android NativeActivity platform shim hosting the shared Rust + Slint (`libvga_native.so`) UI.
+ * Supplies only Android OS services: SAF pickers, zero-copy detached FD handoff, MediaCodec fallback,
+ * RECORD_AUDIO, cached AudioTrack playback, non-blocking Clipboard, SharedPreferences, API 33+
+ * OnBackInvokedCallback, WakeLock, and ACTION_VIEW/ACTION_SEND intents.
  */
 public class MainActivity extends NativeActivity {
     private static final String PREFS_NAME = "vga_slint_prefs";
@@ -33,34 +34,38 @@ public class MainActivity extends NativeActivity {
 
     private final AudioEngine.LiveRecorder recorder = new AudioEngine.LiveRecorder();
     private final AudioEngine.AudioPlayer player = new AudioEngine.AudioPlayer();
+    private final AtomicLong loadSeq = new AtomicLong(0L);
     volatile ExportController.PendingSave pendingSave = null;
     private final Object intentLock = new Object();
     private boolean nativeLoopReady = false;
     private String pendingIntentUri = "";
     private volatile int pendingMicMode = 0;
+    private volatile long pendingMicSeq = 0L;
     private volatile boolean liveMicWanted = false;
     private volatile boolean awaitingMicPermission = false;
     private volatile boolean activityPaused = false;
     private volatile boolean activityDestroyed = false;
+    private Object backInvokedCallback = null;
 
-    // Ensure ART binds Java `native` methods on MainActivity's ClassLoader to libvga_native.so
-    // (NativeActivity.onCreate() loads it via internal dlopen without registering it on the ClassLoader).
     static {
         System.loadLibrary("vga_native");
     }
 
     // Native Rust callbacks implemented in crates/vga-android/src/bridge.rs
     static native void nativeOnUriSelected(String uriStr);
+    static native void nativeOnAudioFd(String filename, String uriStr, int fd, long offset, long length);
     static native void nativeOnAudioBytes(String filename, String uriStr, byte[] bytes);
     static native void nativeOnAudioPcm(
         String filename, String uriStr, float[] pcm, int sr, int ch, int bitRate,
         double totalDurS, String fmtName, String codecName
     );
-    static native void nativeOnAudioError(String msg);
+    static native void nativeOnAudioErrorCode(String code, String detail);
+    static native void nativeOnLiveStarted(long seq, boolean osDenoised);
     static native void nativeOnLivePcmChunk(short[] samples, int count, int sampleRate);
-    static native void nativeOnLiveError(String msg);
+    static native void nativeOnLiveErrorCode(long seq, String code, int errNum, String detail);
     static native void nativeOnExportResult(boolean ok, String msg);
     static native void nativeOnLifecyclePause();
+    static native void nativeOnBackPressed();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -70,14 +75,88 @@ public class MainActivity extends NativeActivity {
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
             getWindow().setAttributes(lp);
         }
-        // Capture incoming VIEW/SEND intent BEFORE super.onCreate spawns android_main,
-        // and skip replayed intents from Recents history or state restoration.
         Intent launch = getIntent();
         if (savedInstanceState == null
                 && (launch == null || (launch.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0)) {
             captureIncomingIntent(launch, false);
         }
         super.onCreate(savedInstanceState);
+
+        // Register Android 13+ (API 33+) predictive-back handler via isolated helper (ART-safe on API 24-32)
+        if (Build.VERSION.SDK_INT >= 33) {
+            backInvokedCallback = Api33BackHelper.register(this);
+        }
+    }
+
+    boolean isNativeLoopReady() {
+        synchronized (intentLock) {
+            return nativeLoopReady;
+        }
+    }
+
+    /** Isolated API 33+ helper so API 24-32 ART never resolves android.window.OnBackInvoked*. */
+    private static final class Api33BackHelper {
+        static Object register(final MainActivity act) {
+            try {
+                android.window.OnBackInvokedCallback cb = new android.window.OnBackInvokedCallback() {
+                    @Override
+                    public void onBackInvoked() {
+                        if (act.isNativeLoopReady()) {
+                            try {
+                                MainActivity.nativeOnBackPressed();
+                                return;
+                            } catch (UnsatisfiedLinkError ignored) {}
+                        }
+                        if (!act.isFinishing() && !act.isDestroyed()) {
+                            act.moveTaskToBack(true);
+                        }
+                    }
+                };
+                // Use PRIORITY_OVERLAY so our callback runs ahead of Slint's PRIORITY_DEFAULT
+                // back callback (which otherwise shadows ours on Android 14/15 and calls finish()).
+                act.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, cb
+                );
+                return cb;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        static void unregister(final MainActivity act, final Object cb) {
+            if (cb == null) return;
+            try {
+                act.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                    (android.window.OnBackInvokedCallback) cb
+                );
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        boolean ready;
+        synchronized (intentLock) {
+            ready = nativeLoopReady;
+        }
+        if (ready) {
+            try {
+                nativeOnBackPressed();
+                return;
+            } catch (UnsatisfiedLinkError ignored) {}
+        }
+        super.onBackPressed();
+    }
+
+    public void moveTaskToBackOnUi() {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (!isFinishing() && !isDestroyed()) {
+                    moveTaskToBack(true);
+                }
+            }
+        });
     }
 
     @Override
@@ -95,10 +174,17 @@ public class MainActivity extends NativeActivity {
         if (Intent.ACTION_VIEW.equals(action)) {
             uri = intent.getData();
         } else if (Intent.ACTION_SEND.equals(action)) {
-            if (Build.VERSION.SDK_INT >= 33) {
-                uri = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
-            } else {
-                uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            try {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    uri = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
+                } else {
+                    Object extra = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                    if (extra instanceof Uri) {
+                        uri = (Uri) extra;
+                    }
+                }
+            } catch (Throwable ignored) {
+                uri = null;
             }
         }
         if (uri == null) return;
@@ -145,7 +231,7 @@ public class MainActivity extends NativeActivity {
                 try {
                     startActivityForResult(intent, REQ_OPEN_AUDIO);
                 } catch (Exception e) {
-                    nativeOnAudioError("No file picker available on this device.");
+                    nativeOnAudioErrorCode("no_picker", "");
                 }
             }
         });
@@ -186,6 +272,7 @@ public class MainActivity extends NativeActivity {
 
     public void loadUriAsync(final String uriStr, final boolean forceMediaCodec) {
         if (uriStr == null || uriStr.isEmpty() || activityDestroyed) return;
+        final long mySeq = loadSeq.incrementAndGet();
         final Context appCtx = getApplicationContext();
         try {
             new Thread(new Runnable() {
@@ -198,42 +285,63 @@ public class MainActivity extends NativeActivity {
                         if (dot >= 0 && dot + 1 < displayName.length()) {
                             extHint = displayName.substring(dot + 1).toLowerCase(Locale.US);
                         }
-                        boolean tryNative = !forceMediaCodec && AudioMediaHelper.probeNativeContainer(appCtx, uri);
-                        if (tryNative) {
+                        if (!forceMediaCodec) {
+                            AudioMediaHelper.DetachedFd dfd = AudioMediaHelper.openDetachedAudioFd(appCtx, uri);
+                            if (dfd != null) {
+                                if (activityDestroyed || loadSeq.get() != mySeq) {
+                                    try { ParcelFileDescriptor.adoptFd(dfd.fd).close(); } catch (Throwable ignored) {}
+                                    return;
+                                }
+                                try {
+                                    nativeOnAudioFd(displayName, uriStr, dfd.fd, dfd.offset, dfd.length);
+                                } catch (UnsatisfiedLinkError ule) {
+                                    // Rust was never entered, so Java still owns the detached FD.
+                                    try { ParcelFileDescriptor.adoptFd(dfd.fd).close(); } catch (Throwable ignored) {}
+                                    throw ule;
+                                }
+                                return;
+                            }
                             byte[] bytes = AudioMediaHelper.readUriBytes(appCtx, uri);
-                            if (activityDestroyed) return;
+                            if (activityDestroyed || loadSeq.get() != mySeq) return;
                             nativeOnAudioBytes(displayName, uriStr, bytes);
                         } else {
                             AudioMediaHelper.DecodedPcm dec = AudioMediaHelper.decodeWithMediaCodec(
-                                appCtx, uri, extHint, "en"
+                                appCtx, uri, extHint
                             );
-                            if (activityDestroyed) return;
+                            if (activityDestroyed || loadSeq.get() != mySeq) return;
                             nativeOnAudioPcm(
                                 displayName, uriStr, dec.pcm, dec.sampleRate, dec.channels,
                                 dec.bitRate, dec.totalDurationS, dec.formatName, dec.codecName
                             );
                         }
                     } catch (Throwable t) {
-                        if (!activityDestroyed) {
-                            nativeOnAudioError(AudioMediaHelper.formatUriErrorForUser(t));
+                        if (!activityDestroyed && loadSeq.get() == mySeq) {
+                            nativeOnAudioErrorCode(
+                                AudioMediaHelper.classifyUriErrorCode(t),
+                                AudioMediaHelper.formatUriErrorDetail(t)
+                            );
                         }
                     }
                 }
             }, "VgaUriLoader").start();
         } catch (Throwable t) {
-            if (!activityDestroyed) {
-                nativeOnAudioError(AudioMediaHelper.formatUriErrorForUser(t));
+            if (!activityDestroyed && loadSeq.get() == mySeq) {
+                nativeOnAudioErrorCode(
+                    AudioMediaHelper.classifyUriErrorCode(t),
+                    AudioMediaHelper.formatUriErrorDetail(t)
+                );
             }
         }
     }
 
-    public boolean startLiveMic(final int micMode) {
+    public boolean startLiveMic(final int micMode, final long seq) {
         if (activityPaused || activityDestroyed || isFinishing() || isDestroyed()) {
             liveMicWanted = false;
             awaitingMicPermission = false;
             return false;
         }
         pendingMicMode = micMode;
+        pendingMicSeq = seq;
         liveMicWanted = true;
         if (Build.VERSION.SDK_INT >= 23
                 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -248,7 +356,7 @@ public class MainActivity extends NativeActivity {
                     if (activityDestroyed || isFinishing() || isDestroyed()) {
                         awaitingMicPermission = false;
                         liveMicWanted = false;
-                        nativeOnLiveError("Microphone permission request cancelled.");
+                        nativeOnLiveErrorCode(seq, "mic_perm", 0, "");
                         return;
                     }
                     try {
@@ -256,16 +364,16 @@ public class MainActivity extends NativeActivity {
                     } catch (Throwable t) {
                         awaitingMicPermission = false;
                         liveMicWanted = false;
-                        nativeOnLiveError("Could not request microphone permission.");
+                        nativeOnLiveErrorCode(seq, "mic_perm", 0, "");
                     }
                 }
             });
             return true;
         }
-        return startLiveMicAuthorized(micMode);
+        return startLiveMicAuthorized(micMode, seq);
     }
 
-    private boolean startLiveMicAuthorized(final int micMode) {
+    private boolean startLiveMicAuthorized(final int micMode, final long seq) {
         if (!liveMicWanted || activityPaused || activityDestroyed || isFinishing() || isDestroyed()) {
             liveMicWanted = false;
             setKeepScreenOn(false);
@@ -274,14 +382,17 @@ public class MainActivity extends NativeActivity {
         setKeepScreenOn(true);
         final AtomicBoolean errReported = new AtomicBoolean(false);
         boolean ok = recorder.start(micMode, new AudioEngine.LiveRecorder.ChunkSink() {
+            @Override public void onStarted(boolean osDenoised) {
+                nativeOnLiveStarted(seq, osDenoised);
+            }
             @Override public void onPcmChunk(short[] samples, int count, int sampleRate) {
                 nativeOnLivePcmChunk(samples, count, sampleRate);
             }
-            @Override public void onError(String message) {
+            @Override public void onErrorCode(String code, int errNum, String detail) {
                 errReported.set(true);
                 setKeepScreenOn(false);
                 if (liveMicWanted && !activityPaused && !activityDestroyed) {
-                    nativeOnLiveError(message != null ? message : "Microphone error");
+                    nativeOnLiveErrorCode(seq, code, errNum, detail != null ? detail : "");
                 }
             }
         });
@@ -296,7 +407,7 @@ public class MainActivity extends NativeActivity {
             liveMicWanted = false;
             setKeepScreenOn(false);
             if (stillWanted && !activityPaused && !activityDestroyed && !errReported.get()) {
-                nativeOnLiveError("Could not start microphone capture.");
+                nativeOnLiveErrorCode(seq, "mic_start", 0, "");
             }
             return false;
         }
@@ -311,12 +422,18 @@ public class MainActivity extends NativeActivity {
             if (!liveMicWanted) {
                 return;
             }
+            final long seq = pendingMicSeq;
             if (grantResults != null && grantResults.length > 0
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                startLiveMicAuthorized(pendingMicMode);
+                final int mode = pendingMicMode;
+                AudioEngine.runCtlAsync(new Runnable() {
+                    @Override public void run() {
+                        startLiveMicAuthorized(mode, seq);
+                    }
+                });
             } else {
                 liveMicWanted = false;
-                nativeOnLiveError("Microphone permission is required for Live Voice Analysis.");
+                nativeOnLiveErrorCode(seq, "mic_perm", 0, "");
             }
         }
     }
@@ -345,19 +462,27 @@ public class MainActivity extends NativeActivity {
         });
     }
 
-    public boolean startPlayback(final short[] pcm, final int sr, final double startSec) {
+    public void setPlaybackBuffers(final short[] pcmRaw, final short[] pcmBoost, final int sr, final boolean useBoost) {
+        player.setBuffers(pcmRaw, pcmBoost, sr, useBoost);
+    }
+
+    public void setPlaybackBoost(final boolean useBoost) {
+        player.setBoost(useBoost);
+    }
+
+    public void clearPlaybackBuffers() {
+        player.clearBuffers();
+    }
+
+    public boolean startPlaybackFrom(final double startSec) {
         if (activityPaused || activityDestroyed || isFinishing() || isDestroyed()) {
             return false;
         }
-        return player.playFrom(getApplicationContext(), pcm, sr, startSec);
+        return player.playCachedFrom(getApplicationContext(), startSec);
     }
 
-    public void updatePlaybackPcm(final short[] pcm) {
-        player.updatePcmSource(pcm);
-    }
-
-    public void seekPlayback(final double sec) {
-        player.seekToSec(sec);
+    public boolean seekPlayback(final double sec) {
+        return player.seekToSec(sec);
     }
 
     public void stopPlayback() {
@@ -390,28 +515,20 @@ public class MainActivity extends NativeActivity {
         ExportController.shareBytes(this, data, filename, mime, title, errMsg);
     }
 
+    /** Non-blocking clipboard write (never stalls Slint thread with a CountDownLatch). */
     public boolean copyToClipboard(final String text) {
-        if (text == null) return false;
+        if (text == null || activityDestroyed) return false;
         if (Looper.myLooper() == Looper.getMainLooper()) {
             return copyToClipboardOnMain(text);
         }
-        final AtomicBoolean result = new AtomicBoolean(false);
-        final CountDownLatch latch = new CountDownLatch(1);
         runOnUiThread(new Runnable() {
             @Override public void run() {
-                try {
-                    result.set(copyToClipboardOnMain(text));
-                } finally {
-                    latch.countDown();
+                if (!isDestroyed()) {
+                    copyToClipboardOnMain(text);
                 }
             }
         });
-        try {
-            latch.await(300L, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException ignored) {
-            Thread.currentThread().interrupt();
-        }
-        return result.get();
+        return true;
     }
 
     private boolean copyToClipboardOnMain(String text) {
@@ -455,7 +572,6 @@ public class MainActivity extends NativeActivity {
     protected void onPause() {
         super.onPause();
         player.setPaused(true);
-        // Do not abort pending Live start when paused purely by the Android RECORD_AUDIO permission dialog
         if (awaitingMicPermission) {
             return;
         }
@@ -471,7 +587,6 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onStop() {
         super.onStop();
-        // Also cancel pending permission-dialog Live start if the user backgrounds the app
         boolean notifyPause = awaitingMicPermission || liveMicWanted;
         activityPaused = true;
         liveMicWanted = false;
@@ -491,15 +606,18 @@ public class MainActivity extends NativeActivity {
         synchronized (intentLock) {
             nativeLoopReady = false;
         }
+        if (Build.VERSION.SDK_INT >= 33 && backInvokedCallback != null) {
+            Api33BackHelper.unregister(this, backInvokedCallback);
+            backInvokedCallback = null;
+        }
         activityDestroyed = true;
         activityPaused = true;
         liveMicWanted = false;
         awaitingMicPermission = false;
+        loadSeq.incrementAndGet();
         player.setPaused(true);
         recorder.setPaused(true);
         super.onDestroy();
-        // Final sweep after super.onDestroy() ensures android_main has exited with no leaked audio handles
-        player.setPaused(true);
-        recorder.setPaused(true);
+        player.clearBuffers();
     }
 }

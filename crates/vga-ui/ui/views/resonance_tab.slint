@@ -1,0 +1,46 @@
+// Tab 3: Resonance & Formants (4 KPIs + Framed Vowel Space + VTL Ladder)
+
+import { Theme } from "../theme.slint";
+import { KpiItem } from "../types.slint";
+import { LayoutState, AppActions } from "../globals.slint";
+import { KpiRow4, InteractiveChartBox } from "../components.slint";
+
+export component ResonanceTab inherits VerticalLayout {
+    in property <[KpiItem]> kpis;
+    in property <image> vowel-image;
+    in property <image> vtl-image;
+
+    spacing: 14px;
+
+    KpiRow4 { kpis: root.kpis; }
+
+    if !LayoutState.compact-layout: HorizontalLayout {
+        spacing: 14px;
+        InteractiveChartBox {
+            horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+            height: min(410px * Theme.scale, max(260px, (root.width - 14px) * 0.38));
+            chart-image: vowel-image;
+            hovered(nx, ny, inside) => { AppActions.vowel-hover(nx, ny, inside); }
+        }
+        InteractiveChartBox {
+            horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+            height: min(410px * Theme.scale, max(260px, (root.width - 14px) * 0.38));
+            chart-image: vtl-image;
+            hovered(nx, ny, inside) => { AppActions.vtl-hover(nx, ny, inside); }
+        }
+    }
+
+    if LayoutState.compact-layout: VerticalLayout {
+        spacing: 14px;
+        InteractiveChartBox {
+            height: min(410px * Theme.scale, max(240px, root.width * 0.72));
+            chart-image: vowel-image;
+            hovered(nx, ny, inside) => { AppActions.vowel-hover(nx, ny, inside); }
+        }
+        InteractiveChartBox {
+            height: min(410px * Theme.scale, max(240px, root.width * 0.72));
+            chart-image: vtl-image;
+            hovered(nx, ny, inside) => { AppActions.vtl-hover(nx, ny, inside); }
+        }
+    }
+}

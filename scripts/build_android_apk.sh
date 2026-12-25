@@ -5,6 +5,12 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AND_DIR="$ROOT_DIR/android"
 TOOLCHAIN_ROOT="${VGA_ANDROID_TOOLCHAIN:-$HOME/.local/vga-android-toolchain}"
 
+# Single source of truth for versionName & monotonic versionCode (maj*10000 + min*100 + pat)
+CARGO_VER="$(awk -F'"' '/^version =/{print $2; exit}' "$ROOT_DIR/Cargo.toml")"
+BASE_VER="${CARGO_VER%%-*}"
+IFS='.' read -r VER_MAJ VER_MIN VER_PAT <<< "$BASE_VER"
+VER_CODE="$(( VER_MAJ * 10000 + VER_MIN * 100 + ${VER_PAT:-0} ))"
+
 # Auto-detect JDK 17+: prefer local user-space toolchain, fall back to system JAVA_HOME / PATH (e.g. GitHub Actions)
 JDK_DIR=""
 if [ -x "$TOOLCHAIN_ROOT/jdk-17/bin/javac" ]; then
@@ -95,13 +101,17 @@ STRIP_BIN="$LLVM_BIN/llvm-strip"
 
 echo "=== Using Android Slint Toolchain ==="
 echo "Rust: $(rustc --version)"
+echo "Ver:  $CARGO_VER (versionCode=$VER_CODE)"
 echo "JDK:  $JDK_DIR"
 echo "SDK:  $SDK_DIR (android-35 / build-tools $(basename "$BT_DIR"))"
 echo "NDK:  $NDK_DIR"
 
-# 1. Regenerate icons if missing or requested
+# 1. Regenerate unified Rust icons if missing or requested
 if [ ! -f "$AND_DIR/res/mipmap-xxxhdpi/ic_launcher.png" ] || [ "${REGEN_ANDROID_ICONS:-0}" = "1" ]; then
-    python3 "$ROOT_DIR/scripts/generate_android_icons.py" "$AND_DIR/res"
+    (
+        cd "$ROOT_DIR"
+        cargo run --quiet --profile qa -p vga-icon --features png --bin vga-gen-android-icons -- "$AND_DIR/res"
+    )
 fi
 
 BUILD_DIR="$AND_DIR/build"
@@ -114,9 +124,10 @@ echo "=== Building Rust + Slint libvga_native.so (arm64-v8a, x86_64) ==="
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$LLVM_BIN/aarch64-linux-android24-clang"
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$LLVM_BIN/x86_64-linux-android24-clang"
 
+REMAP_FLAGS="--remap-path-prefix=${ROOT_DIR}=/vga --remap-path-prefix=${HOME}=/home/builder"
 # Enforce -Wl,--no-undefined so any NDK / prebuilt Skia libc++ ABI mismatch fails immediately at link time
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,--no-undefined -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=android -C link-arg=-Wl,--build-id=none"
-export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,--no-undefined -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=android -C link-arg=-Wl,--build-id=none"
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,--no-undefined -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=android -C link-arg=-Wl,--build-id=none ${REMAP_FLAGS}"
+export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,--no-undefined -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=android -C link-arg=-Wl,--build-id=none ${REMAP_FLAGS}"
 
 export CC_aarch64_linux_android="$LLVM_BIN/aarch64-linux-android24-clang"
 export CC_x86_64_linux_android="$LLVM_BIN/x86_64-linux-android24-clang"
@@ -139,21 +150,26 @@ for ABI_PAIR in "arm64-v8a:aarch64-linux-android" "x86_64:x86_64-linux-android";
     ABI="${ABI_PAIR%%:*}"
     TRIPLE="${ABI_PAIR##*:}"
     "$STRIP_BIN" --strip-unneeded "$BUILD_DIR/so/$ABI/libvga_native.so"
-    if LC_ALL=C "$LLVM_BIN/llvm-readelf" -d "$BUILD_DIR/so/$ABI/libvga_native.so" | grep -q 'libc++_shared\.so'; then
+    DYN_OUT="$(LC_ALL=C "$LLVM_BIN/llvm-readelf" -d "$BUILD_DIR/so/$ABI/libvga_native.so")"
+    if grep -q 'libc++_shared\.so' <<< "$DYN_OUT"; then
         CPP_SO="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$TRIPLE/libc++_shared.so"
-        if [ -f "$CPP_SO" ]; then
-            cp "$CPP_SO" "$BUILD_DIR/so/$ABI/libc++_shared.so"
+        if [ ! -f "$CPP_SO" ]; then
+            echo "ERROR: $ABI libvga_native.so links libc++_shared.so, but $CPP_SO is missing!" >&2
+            exit 1
         fi
+        cp "$CPP_SO" "$BUILD_DIR/so/$ABI/libc++_shared.so"
     fi
 done
 
-# 3. Compile & Link Android Resources via aapt2
+# 3. Compile & Link Android Resources via aapt2 (single-source versionCode/versionName from Cargo.toml)
 echo "=== Linking Resources (aapt2) ==="
 "$AAPT2" compile --dir "$AND_DIR/res" -o "$BUILD_DIR/res.zip"
 "$AAPT2" link \
     -o "$BUILD_DIR/base_res.apk" \
     -I "$ANDROID_JAR" \
     --manifest "$AND_DIR/AndroidManifest.xml" \
+    --version-code "$VER_CODE" \
+    --version-name "$CARGO_VER" \
     --java "$BUILD_DIR/gen" \
     "$BUILD_DIR/res.zip" \
     --auto-add-overlay \
@@ -162,15 +178,24 @@ echo "=== Linking Resources (aapt2) ==="
 # 4. Compile thin Java NativeActivity shim -> classes -> classes.dex
 echo "=== Compiling Thin Java Shim & D8 Dexing ==="
 mapfile -d '' JAVA_SRCS < <(find "$AND_DIR/java" "$BUILD_DIR/gen" -name "*.java" -print0 | sort -z)
-javac -encoding UTF-8 -source 1.8 -target 1.8 -Xlint:all,-serial,-options \
+javac -encoding UTF-8 -source 1.8 -target 1.8 -Xlint:all,-serial,-options -Werror \
     -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
     -proc:none -d "$BUILD_DIR/classes" "${JAVA_SRCS[@]}"
 
 mapfile -d '' CLASS_FILES < <(find "$BUILD_DIR/classes" -name "*.class" -print0 | sort -z)
 "$D8" --release --min-api 24 --lib "$ANDROID_JAR" --output "$BUILD_DIR/dex" "${CLASS_FILES[@]}"
 
-# 5. Prepare release keystore
-KEYSTORE="${VGA_ANDROID_KEYSTORE:-$AND_DIR/vga_release.keystore}"
+# 5. Prepare release keystore (defaults outside source tree under ~/.config, with seamless legacy fallback)
+if [ -n "${VGA_ANDROID_KEYSTORE:-}" ]; then
+    KEYSTORE="$VGA_ANDROID_KEYSTORE"
+elif [ -f "$HOME/.config/vga-release.keystore" ]; then
+    KEYSTORE="$HOME/.config/vga-release.keystore"
+elif [ -f "$AND_DIR/vga_release.keystore" ]; then
+    KEYSTORE="$AND_DIR/vga_release.keystore"
+    echo "[Hint] Using legacy keystore at $KEYSTORE; consider moving it to $HOME/.config/vga-release.keystore." >&2
+else
+    KEYSTORE="$HOME/.config/vga-release.keystore"
+fi
 KEY_ALIAS="${VGA_ANDROID_KEY_ALIAS:-vga_release}"
 KEY_PASS="${VGA_ANDROID_KEY_PASS:-}"
 if [ -z "$KEY_PASS" ]; then
@@ -184,7 +209,7 @@ if [ -z "$KEY_PASS" ]; then
     exit 1
 fi
 if [ ! -f "$KEYSTORE" ]; then
-    echo "=== Creating release signing keystore ==="
+    echo "=== Creating release signing keystore at $KEYSTORE ==="
     mkdir -p "$(dirname "$KEYSTORE")"
     (
         umask 077
@@ -196,7 +221,7 @@ if [ ! -f "$KEYSTORE" ]; then
 fi
 chmod 600 "$KEYSTORE" 2>/dev/null || true
 
-# 6. Package, 16KB zipalign, sign & verify per-ABI + 64-bit universal APKs
+# 6. Package, 16KB zipalign, sign & verify per-ABI + 64-bit universal APKs (normalized timestamps for reproducibility)
 package_apk() {
     local VARIANT="$1"
     local OUT_APK="$2"
@@ -208,18 +233,21 @@ package_apk() {
     for ABI in "$@"; do
         cp -a "$BUILD_DIR/so/$ABI" "$STAGE/lib/$ABI"
     done
+    find "$STAGE" -exec touch -h -d '2026-01-01 00:00:00 UTC' {} +
 
     local UNALIGNED="$BUILD_DIR/unaligned_${VARIANT}.apk"
     local ALIGNED="$BUILD_DIR/aligned_${VARIANT}.apk"
     cp "$BUILD_DIR/base_res.apk" "$UNALIGNED"
     (
         cd "$STAGE"
-        zip -q -u -r "$UNALIGNED" classes.dex
-        zip -q -u -0 -r "$UNALIGNED" lib/
+        zip -q -X -u "$UNALIGNED" classes.dex
+        find lib -type f | LC_ALL=C sort | zip -q -X -u -0 -@ "$UNALIGNED"
     )
     "$ZIPALIGN" -f -P 16 4 "$UNALIGNED" "$ALIGNED"
     mkdir -p "$(dirname "$OUT_APK")"
-    VGA_SIGN_PASS="$KEY_PASS" "$APKSIGNER" sign \
+    local TMP_APK="${OUT_APK}.tmp.$$"
+    rm -f "$TMP_APK" "${TMP_APK}.idsig"
+    if ! VGA_SIGN_PASS="$KEY_PASS" "$APKSIGNER" sign \
         --ks "$KEYSTORE" \
         --ks-key-alias "$KEY_ALIAS" \
         --ks-pass env:VGA_SIGN_PASS \
@@ -227,11 +255,15 @@ package_apk() {
         --v1-signing-enabled true \
         --v2-signing-enabled true \
         --v3-signing-enabled true \
-        --out "$OUT_APK" \
-        "$ALIGNED"
-    "$ZIPALIGN" -c -P 16 4 "$OUT_APK"
-    "$APKSIGNER" verify --print-certs "$OUT_APK" >/dev/null
-    rm -f "${OUT_APK}.idsig"
+        --out "$TMP_APK" \
+        "$ALIGNED" \
+        || ! "$ZIPALIGN" -c -P 16 4 "$TMP_APK" \
+        || ! "$APKSIGNER" verify --print-certs "$TMP_APK" >/dev/null; then
+        rm -f "$TMP_APK" "${TMP_APK}.idsig"
+        return 1
+    fi
+    rm -f "${TMP_APK}.idsig"
+    mv -f "$TMP_APK" "$OUT_APK"
     echo "SUCCESS: Built $(du -h "$OUT_APK" | cut -f1) $OUT_APK"
 }
 

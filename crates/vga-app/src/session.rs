@@ -4,11 +4,11 @@
 use std::sync::Arc;
 
 use vga_core::{
-    clamp_f64, desk_str, det_key_str, encode_wav_pcm16_mem, fmt_c_template, hz_to_note, lang_idx,
-    ui_str, warn_str, AudioData, FmtArg, VgaResult, DS_ENG_NATIVE_FMT, DS_NOISE_FILTER_ON,
-    DS_OBS_DIVERGE_FMT, DS_OBS_OCTAVE_FMT, DS_TAKE_BASELINE, DS_VS_TAKE_FMT, DS_WARN_BW,
-    DS_WARN_CLIP, DS_WARN_SHORT, DS_WARN_SNR, U_ACTIVE, U_NA, U_OBS_CLEAN, U_VOICED_WORD,
-    VGA_MAX_SESSION_TAKES,
+    build_observations as core_build_observations, clamp_f64, desk_str, det_key_str,
+    encode_wav_pcm16_mem, fmt_c_template, hz_to_note, lang_idx, ui_str, AudioData, FmtArg,
+    VgaResult, DS_ENG_NATIVE_FMT, DS_NOISE_FILTER_ON, DS_TAKE_BASELINE, DS_VS_TAKE_FMT,
+    DS_WARN_BW, DS_WARN_CLIP, DS_WARN_SHORT, DS_WARN_SNR, U_ACTIVE, U_NA, U_OBS_CLEAN,
+    U_VOICED_WORD, VGA_MAX_SESSION_TAKES,
 };
 
 use crate::audio_core::LIVE_SR;
@@ -315,49 +315,18 @@ pub fn build_quality_warning(res: &VgaResult, lang: &str) -> String {
     parts.join("  ·  ")
 }
 
-/// Restored observations including bimodal pitch warning (`res.has_bimodal`).
+/// Unified observations delegating directly to `vga_core::build_observations` so UI, JSON, and
+/// Markdown reports share identical warning & diagnostic thresholds.
 pub fn build_observations(res: &VgaResult, lang: &str) -> String {
-    let li = lang_idx(lang);
-    let mut lines = Vec::new();
-    if res.has_bimodal {
-        let fin = |v: f64| if v.is_finite() { v } else { 0.0 };
-        let msg = fmt_c_template(
-            warn_str(2, li),
-            &[
-                FmtArg::Float(fin(res.bimodal_d)),
-                FmtArg::Float(fin(res.bimodal_pct1)),
-                FmtArg::Float(fin(res.bimodal_hz1)),
-                FmtArg::Float(fin(res.bimodal_pct2)),
-                FmtArg::Float(fin(res.bimodal_hz2)),
-            ],
-        );
-        lines.push(format!("• {msg}"));
-    }
-    if res.scores.has_prob[0] && res.scores.has_prob[1] {
-        let diff = (res.scores.probs[0] - res.scores.probs[1]).abs() * 100.0;
-        if diff >= 25.0 {
-            lines.push(fmt_c_template(
-                desk_str(li, DS_OBS_DIVERGE_FMT),
-                &[
-                    FmtArg::Float(res.scores.probs[0] * 100.0),
-                    FmtArg::Float(res.scores.probs[1] * 100.0),
-                ],
-            ));
-        }
-    }
-    if res.octave_corrections_count >= 3 {
-        lines.push(fmt_c_template(
-            desk_str(li, DS_OBS_OCTAVE_FMT),
-            &[FmtArg::Int(res.octave_corrections_count as i64)],
-        ));
-    }
-    if res.noise_reduced {
-        lines.push(format!("• {}", desk_str(li, DS_NOISE_FILTER_ON)));
-    }
-    if lines.is_empty() {
-        ui_str(li, U_OBS_CLEAN).to_string()
+    let items = core_build_observations(res, lang);
+    if items.is_empty() {
+        ui_str(lang_idx(lang), U_OBS_CLEAN).to_string()
     } else {
-        lines.join("\n")
+        items
+            .into_iter()
+            .map(|line| format!("• {line}"))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 }
 
@@ -387,7 +356,7 @@ pub fn build_export_wav_bytes(
         return encode_wav_pcm16_mem(&pcm16, LIVE_SR);
     }
     let src = if auto_boost {
-        pcm_boost.or(pcm_raw)?
+        pcm_boost.filter(|b| !b.is_empty()).or(pcm_raw)?
     } else {
         pcm_raw?
     };
