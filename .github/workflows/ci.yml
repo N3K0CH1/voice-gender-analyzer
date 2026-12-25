@@ -235,6 +235,35 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Write Android emulator smoke script
+        run: |
+          cat <<'EOF' > smoke.sh
+          #!/usr/bin/env bash
+          set -euo pipefail
+          adb logcat -c
+          adb install -r VoiceGenderAnalyzer-android-x86_64.apk
+          adb shell am start -W -n com.n3k0ch1.voicegenderanalyzer/com.n3k0ch1.vga.MainActivity
+          sleep 6
+          PID="$(adb shell pidof com.n3k0ch1.voicegenderanalyzer 2>/dev/null | tr -d '\r' || true)"
+          if [ -z "$PID" ]; then
+            adb logcat -d | tail -n 120
+            echo "ERROR: App process died after launch!" >&2
+            exit 1
+          fi
+          echo "Android app alive with PID=$PID"
+          LOGCAT="$(adb logcat -d)"
+          if printf '%s\n' "$LOGCAT" | grep -iE "VgaNative.*(failed|error|panic)"; then
+            echo "ERROR: VgaNative initialization/runtime failure detected in Android logcat!" >&2
+            exit 1
+          fi
+          if printf '%s\n' "$LOGCAT" | grep -E "com\.n3k0ch1\.voicegenderanalyzer|VgaNative|\b${PID}\b" | grep -E "FATAL EXCEPTION|Fatal signal (11|6|4|7)|UnsatisfiedLinkError"; then
+            echo "ERROR: Crash signature detected for PID=$PID in Android logcat!" >&2
+            exit 1
+          fi
+          echo "Android x86_64 emulator boot smoke test PASS"
+          EOF
+          chmod +x smoke.sh
+
       - name: Boot Android API 34 x86_64 emulator & verify clean app launch
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
@@ -243,29 +272,7 @@ jobs:
           target: default
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            set -eu
-            adb logcat -c
-            adb install -r VoiceGenderAnalyzer-android-x86_64.apk
-            adb shell am start -W -n com.n3k0ch1.voicegenderanalyzer/com.n3k0ch1.vga.MainActivity
-            sleep 6
-            PID="$(adb shell pidof com.n3k0ch1.voicegenderanalyzer 2>/dev/null | tr -d '\r' || true)"
-            if [ -z "$PID" ]; then
-              adb logcat -d | tail -n 120
-              echo "ERROR: App process died after launch!" >&2
-              exit 1
-            fi
-            echo "Android app alive with PID=$PID"
-            LOGCAT="$(adb logcat -d)"
-            if printf '%s\n' "$LOGCAT" | grep -iE "VgaNative.*(failed|error|panic)"; then
-              echo "ERROR: VgaNative initialization/runtime failure detected in Android logcat!" >&2
-              exit 1
-            fi
-            if printf '%s\n' "$LOGCAT" | grep -E "com\.n3k0ch1\.voicegenderanalyzer|VgaNative|\b${PID}\b" | grep -E "FATAL EXCEPTION|Fatal signal (11|6|4|7)|UnsatisfiedLinkError"; then
-              echo "ERROR: Crash signature detected for PID=$PID in Android logcat!" >&2
-              exit 1
-            fi
-            echo "Android x86_64 emulator boot smoke test PASS"
+          script: bash ./smoke.sh
 
   macos-check:
     name: macOS Compile & CoreAudio Check
