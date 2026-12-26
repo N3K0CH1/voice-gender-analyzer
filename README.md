@@ -1,10 +1,12 @@
 <div align="center">
 
-<img src="docs/screenshots/app-icon-256.png" alt="Voice Gender & Acoustic Analyzer Icon" width="96" height="96">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/banner-github-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/banner-github-light.png">
+  <img alt="Voice Gender & Acoustic Analyzer — Vocal Core v3.0 Optical Kinetic Studio" src="docs/screenshots/banner-github-dark.png" width="100%">
+</picture>
 
-# Voice Gender & Acoustic Analyzer
-
-**Vocal Core v3 — Studio-grade, 100% offline 5-pillar psychoacoustic voice resonance, pitch, vowel clarity & privacy-gated coaching suite with a 3-layer OpenGL Optical Kinetic Studio, Voice Journey Observatory, Focus Mirror & WCAG AAA High Contrast — unified pure-Rust + Slint across Linux, Windows & Android.**
+<br><br>
 
 [![Release v3.0.0](https://img.shields.io/badge/Release-v3.0.0-7c5cff?style=flat-square)](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v3.0.0)
 [![CI](https://img.shields.io/github/actions/workflow/status/N3K0CH1/voice-gender-analyzer/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/N3K0CH1/voice-gender-analyzer/actions/workflows/ci.yml)
@@ -14,6 +16,10 @@
 ![100% Offline · Zero Telemetry](https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_Zero_Telemetry-10b981?style=flat-square)
 ![16 Languages](https://img.shields.io/badge/Localization-16_Languages-f59e0b?style=flat-square)
 ![Rust + Slint 1.19](https://img.shields.io/badge/Engine-Rust_%2B_Slint_1.19-ec4899?style=flat-square)
+
+<br>
+
+**3-layer OpenGL Optical Kinetic Acoustic Studio · Voice Journey Observatory · Focus Mirror · WCAG AAA High Contrast · Privacy-Gated Coaching**
 
 [**Downloads**](#direct-binary-downloads) · [**Visual Tour**](#visual-feature-tour) · [**5-Pillar Engine**](#5-pillar-psychoacoustic-dsp-architecture) · [**Security & Privacy**](#security-privacy-and-verification) · [**CLI & Shortcuts**](#keyboard-shortcuts-and-cli-automation) · [**Build & Contribute**](#build-from-source)
 
@@ -34,7 +40,7 @@
 | Zero cloud uploads, zero accounts, zero telemetry. Android APKs declare `0` `INTERNET` permissions and disable cloud backup. | Models **Pitch (`F0`)**, **Vocal Tract (`VTL`)**, **Vowels (`F1`/`F2`)**, **Softness (`H1-H2`/`HNR`)**, and **Sibilants (`CoG`)** with dynamic SNR & bandwidth weighting. | 3-layer Desktop OpenGL shaders + zero-`unsafe` CPU canvas fallback, 5 Studio Atmospheres, **Voice Journey Observatory**, **Focus Mirror**, `Ctrl+K` Command Palette & WCAG AAA High Contrast. | Signed releases with `SHA256SUMS.txt`, GitHub Build Provenance Attestations, `cargo-audit`, `cargo-deny`, and automated `vga-qa` binary verification. |
 
 > [!TIP]
-> **Adaptive Theme Preview:** The hero showcase above automatically switches between **Obsidian Dark** and **Porcelain Light** to match your GitHub theme. Coaching advice remains hidden until you explicitly choose a Voice Goal (`Female`, `Male`, or `Nonbinary`).
+> **Adaptive Theme Preview:** Both the header banner and hero studio showcase above automatically switch between **Obsidian Dark** and **Porcelain Light** to match your GitHub theme. Coaching advice remains hidden until you explicitly choose a Voice Goal (`Female`, `Male`, or `Nonbinary`).
 
 ---
 
