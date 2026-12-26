@@ -85,13 +85,14 @@ fn draw_pitch_histogram_static(
     let max_bin = bins.iter().copied().max().unwrap_or(1).max(1);
     let total_v = res.modal_f0_values.len().max(1);
 
+    let bar_blend = if pal.high_contrast { 0.84 } else { 0.56 };
     let bar_slot = pw / N_BINS as f32;
     for (b, &cnt) in bins.iter().enumerate() {
         if cnt == 0 {
             continue;
         }
         let center_hz = f_lo + (b as f64 + 0.5) * bin_w_hz;
-        let col = pal.chart_bg.blend(pal.pitch_zone_color(center_hz), 0.56);
+        let col = pal.chart_bg.blend(pal.pitch_zone_color(center_hz), bar_blend);
         let bh = (cnt as f32 / max_bin as f32) * (ph * 0.85);
         let bx = px0 + b as f32 * bar_slot + 1.0;
         let bw = (bar_slot - 2.0).max(2.0);
@@ -151,9 +152,10 @@ fn draw_pitch_histogram_static(
         }
     }
     let pill_h = if fsz < 9.5 { 15.0 } else { 17.0 };
-    c.fill_round_rect(lx_m, py0 + 3.0, mw, pill_h, 5.0, pal.chart_bg.color(220));
+    let pill_a = if pal.high_contrast { 255 } else { 220 };
+    c.fill_round_rect(lx_m, py0 + 3.0, mw, pill_h, 5.0, pal.chart_bg.color(pill_a));
     draw_text_c(c, m_lbl, lx_m + 4.0, py0 + 5.0, (mw - 8.0).max(8.0), fsz, true, pal.male, TextAlign::Center);
-    c.fill_round_rect(lx_f, ly_f, fw, pill_h, 5.0, pal.chart_bg.color(220));
+    c.fill_round_rect(lx_f, ly_f, fw, pill_h, 5.0, pal.chart_bg.color(pill_a));
     draw_text_c(c, f_lbl, lx_f + 4.0, ly_f + 2.0, (fw - 8.0).max(8.0), fsz, true, pal.female, TextAlign::Center);
 
     (px0, py0, pw, ph, bins, max_bin, total_v)
@@ -208,13 +210,14 @@ pub fn composite_pitch_histogram_overlay(
             let b = (((mx - base.px0) / base.pw * N_BINS as f32) as usize).min(N_BINS - 1);
             let cnt = base.bins[b];
             if cnt > 0 {
-                let center_hz = f_lo + (b as f64 + 0.5) * bin_w_hz;
-                let col = base.pal.chart_bg.blend(base.pal.pitch_zone_color(center_hz), 0.90);
                 let bar_slot = base.pw / N_BINS as f32;
                 let bh = (cnt as f32 / base.max_bin as f32) * (base.ph * 0.85);
                 let bx = base.px0 + b as f32 * bar_slot + 1.0;
+                let by = base.py0 + base.ph - 1.0 - bh;
                 let bw = (bar_slot - 2.0).max(2.0);
-                c.fill_round_rect(bx, base.py0 + base.ph - 1.0 - bh, bw, bh, 3.0, col.opaque());
+                // Outline + subtle translucent highlight so Gaussian curves, median needle & pills stay crisp
+                c.fill_round_rect(bx, by, bw, bh, 3.0, base.pal.needle.color(if base.pal.high_contrast { 45 } else { 36 }));
+                c.stroke_round_rect(bx, by, bw, bh, 3.0, base.pal.needle.opaque(), 1.6);
             }
             let b0 = f_lo + b as f64 * bin_w_hz;
             let b1 = b0 + bin_w_hz;

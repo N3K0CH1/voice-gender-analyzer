@@ -134,7 +134,6 @@ export global PrefsState {
 export global ModalState {
     in-out property <bool> show-onboarding: false;
     in-out property <bool> show-onboarding-lang-menu: false;
-    in-out property <bool> show-settings: false;
     in-out property <bool> show-help: false;
     in-out property <bool> show-cmd-palette: false;
     in-out property <string> cmd-query: "";
@@ -150,7 +149,7 @@ export global ModalState {
     in-out property <length> scroll-delta: 0px;
 
     out property <bool> any-popover: show-export-menu || show-lang-menu || show-takes-menu || show-prompt-menu;
-    out property <bool> any-modal: show-onboarding || show-onboarding-lang-menu || show-settings || show-help || show-cmd-palette;
+    out property <bool> any-modal: show-onboarding || show-onboarding-lang-menu || show-help || show-cmd-palette;
 
     public function close-popovers() {
         show-export-menu = false;
@@ -162,7 +161,6 @@ export global ModalState {
     public function close-all() {
         show-onboarding = false;
         show-onboarding-lang-menu = false;
-        show-settings = false;
         show-help = false;
         show-cmd-palette = false;
         close-popovers();
@@ -289,7 +287,6 @@ export global AppActions {
     callback cancel-live();
     callback dismiss-toast();
     callback pillar-hover(int, bool);
-    callback inspect-pillar(int);
     callback radar-hover(float, float, bool);
     callback radar-click(float, float);
     callback timeline-hover(float, float, bool);

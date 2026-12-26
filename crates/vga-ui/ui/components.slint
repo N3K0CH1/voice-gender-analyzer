@@ -56,16 +56,6 @@ export component StudioButton inherits Rectangle {
             : (is-default-glass
                 ? (ta.pressed ? Theme.btn-glass-pressed-grad : (ta.has-hover ? Theme.btn-glass-hover-grad : Theme.btn-glass-grad))
                 : (ta.has-hover ? hov-bg : bg)));
-    inner-shadow-blur: (!Theme.high-contrast && enabled) ? 1px : 0px;
-    inner-shadow-offset-y: (!Theme.high-contrast && enabled) ? 1px : 0px;
-    inner-shadow-color: (!Theme.high-contrast && enabled)
-        ? (primary-cta ? rgba(255, 255, 255, 0.30) : Theme.specular-top)
-        : transparent;
-    drop-shadow-blur: (!Theme.high-contrast && enabled && primary-cta)
-        ? (Theme.dark ? (ta.has-hover ? 18px : 12px) * Theme.glow-strength : (ta.has-hover ? 12px : 8px))
-        : 0px;
-    drop-shadow-offset-y: (!Theme.high-contrast && enabled && primary-cta) ? 3px : 0px;
-    drop-shadow-color: primary-cta ? Theme.glow-accent : transparent;
     opacity: enabled ? 1.0 : 0.48;
 
     animate transform-scale { duration: Theme.motion-enabled ? 150ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }

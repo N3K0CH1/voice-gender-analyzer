@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to validate/publish (e.g. v2.2.0)'
+        description: 'Release tag to validate/publish (e.g. v3.1.0)'
         required: true
         type: string
       dry_run:
@@ -178,8 +178,8 @@ jobs:
           components: clippy
           cache-key: windows-release
 
-      - name: Clippy vga-desktop for x86_64-pc-windows-gnu
-        run: cargo clippy --target x86_64-pc-windows-gnu -p vga-desktop --all-targets -- -D warnings
+      - name: Clippy vga-gpu & vga-desktop for x86_64-pc-windows-gnu
+        run: cargo clippy --target x86_64-pc-windows-gnu -p vga-gpu -p vga-desktop --all-targets -- -D warnings
 
       - name: Build Windows PE32+ executable
         run: bash scripts/build_windows.sh
@@ -289,11 +289,11 @@ jobs:
           components: clippy
           cache-key: macos-check
 
-      - name: Clippy vga-app, vga-ui & vga-desktop on macOS
-        run: cargo clippy -p vga-app -p vga-ui -p vga-desktop --all-targets -- -D warnings
+      - name: Clippy vga-app, vga-ui, vga-gpu & vga-desktop on macOS
+        run: cargo clippy -p vga-app -p vga-ui -p vga-gpu -p vga-desktop --all-targets -- -D warnings
 
-      - name: Run vga-app & vga-desktop tests on macOS
-        run: cargo test -p vga-app -p vga-desktop
+      - name: Run vga-app, vga-gpu & vga-desktop tests on macOS
+        run: cargo test -p vga-app -p vga-gpu -p vga-desktop
 
   security-audit:
     name: RustSec & License Audit (Release Gate)

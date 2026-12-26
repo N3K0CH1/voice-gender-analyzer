@@ -41,6 +41,12 @@ pub(crate) fn verify_linux(root: &Path, tmp_dir: &Path) -> Result<String, String
     ]
     .into_iter()
     .collect();
+    if elf.needed.is_empty() || !elf.needed.iter().any(|l| l == "libc.so.6") {
+        return Err(format!(
+            "Linux binary DT_NEEDED table empty or missing libc.so.6 (got: {:?})",
+            elf.needed
+        ));
+    }
     for lib in &elf.needed {
         if !allowed.contains(lib.as_str()) {
             return Err(format!(
@@ -50,7 +56,7 @@ pub(crate) fn verify_linux(root: &Path, tmp_dir: &Path) -> Result<String, String
         }
     }
     if elf.has_glibc_private {
-        return Err("Linux binary references non-portable GLIBC_PRIVATE symbols!".into());
+        return Err("Linux binary references non-portable GLIBC_PRIVATE or GLIBC_ABI_* symbols!".into());
     }
     let (gmaj, gmin, gpat) = elf
         .max_glibc
@@ -325,7 +331,7 @@ pub(crate) fn verify_linux(root: &Path, tmp_dir: &Path) -> Result<String, String
                 "gui_overview_hc_dark.png",
                 "gui_overview_hc_light.png",
                 "gui_cmd_palette_dark.png",
-                "gui_settings_dark.png",
+                "gui_settings_light.png",
                 "gui_help_dark.png",
                 "gui_onboarding_dark.png",
                 "gui_overview_compact.png",
@@ -334,6 +340,8 @@ pub(crate) fn verify_linux(root: &Path, tmp_dir: &Path) -> Result<String, String
                 "gui_mobile_pitch_dark.png",
                 "gui_mobile_live_dark.png",
                 "gui_mobile_focus_dark.png",
+                "gui_mobile_settings_dark.png",
+                "gui_mobile_overview_light.png",
             ];
             for req in EXPECTED_GUI_SHOTS {
                 let _ = fs::remove_file(shot_ref.join(req));

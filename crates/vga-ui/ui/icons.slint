@@ -1,170 +1,85 @@
-// Crisp 24x24 Vector SVG Icons (zero reliance on platform emoji/symbol fonts)
+// Crisp HiDPI Vector-Rasterized Icons (`crates/vga-ui/src/icons.rs`, 64×64 premultiplied RGBA).
+// Single `Image` element per `StudioIcon` (replaces 31 conditional `if kind == ...: Path` branches,
+// eliminating ~2,900 generated Slint sub-components and saving megabytes of compiled binary code).
 
 import { Theme } from "theme.slint";
 
-export component StudioIcon inherits Rectangle {
+export global Icons {
+    in-out property <image> empty;
+    in-out property <image> overview;
+    in-out property <image> coaching;
+    in-out property <image> pitch;
+    in-out property <image> resonance;
+    in-out property <image> details;
+    in-out property <image> journey;
+    in-out property <image> focus;
+    in-out property <image> inspector;
+    in-out property <image> cmd;
+    in-out property <image> shield;
+    in-out property <image> search;
+    in-out property <image> collapse;
+    in-out property <image> expand;
+    in-out property <image> open;
+    in-out property <image> mic;
+    in-out property <image> rec-dot;
+    in-out property <image> export;
+    in-out property <image> globe;
+    in-out property <image> help;
+    in-out property <image> sun;
+    in-out property <image> moon;
+    in-out property <image> gear;
+    in-out property <image> play;
+    in-out property <image> pause;
+    in-out property <image> chevron-down;
+    in-out property <image> cycle;
+    in-out property <image> minimize;
+    in-out property <image> maximize;
+    in-out property <image> restore;
+    in-out property <image> close;
+
+    public pure function get(kind: string) -> image {
+        if (kind == "overview")     { return overview; }
+        if (kind == "coaching")     { return coaching; }
+        if (kind == "pitch")        { return pitch; }
+        if (kind == "resonance")    { return resonance; }
+        if (kind == "details")      { return details; }
+        if (kind == "journey")      { return journey; }
+        if (kind == "focus")        { return focus; }
+        if (kind == "inspector")    { return inspector; }
+        if (kind == "cmd")          { return cmd; }
+        if (kind == "shield")       { return shield; }
+        if (kind == "search")       { return search; }
+        if (kind == "collapse")     { return collapse; }
+        if (kind == "expand")       { return expand; }
+        if (kind == "open")         { return open; }
+        if (kind == "mic")          { return mic; }
+        if (kind == "rec-dot")      { return rec-dot; }
+        if (kind == "export")       { return export; }
+        if (kind == "globe")        { return globe; }
+        if (kind == "help")         { return help; }
+        if (kind == "sun")          { return sun; }
+        if (kind == "moon")         { return moon; }
+        if (kind == "gear")         { return gear; }
+        if (kind == "play")         { return play; }
+        if (kind == "pause")        { return pause; }
+        if (kind == "chevron-down") { return chevron-down; }
+        if (kind == "cycle")        { return cycle; }
+        if (kind == "minimize")     { return minimize; }
+        if (kind == "maximize")     { return maximize; }
+        if (kind == "restore")      { return restore; }
+        if (kind == "close")        { return close; }
+        return empty;
+    }
+}
+
+export component StudioIcon inherits Image {
     in property <string> kind;
     in property <length> size: 15px;
     in property <color> tint: Theme.text;
 
     width: size;
     height: size;
-    background: transparent;
-
-    if kind == "overview": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 1.9px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z";
-    }
-    if kind == "coaching": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 1.9px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2z";
-    }
-    if kind == "pitch": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M3 17 L8 11 L13 14 L21 6 M16 6 L21 6 L21 11";
-    }
-    if kind == "resonance": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M4 10v4 M8.5 6v12 M13 3v18 M17.5 7v10 M21 10v4";
-    }
-    if kind == "details": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M4 6h16 M4 12h16 M4 18h11";
-    }
-    if kind == "journey": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 1.9px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M12 2.5 L14.5 9.5 L21.5 12 L14.5 14.5 L12 21.5 L9.5 14.5 L2.5 12 L9.5 9.5 Z";
-    }
-    if kind == "focus": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 1.9px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M12 2 A10 10 0 1 0 12 22 A10 10 0 1 0 12 2 M12 7 A5 5 0 1 0 12 17 A5 5 0 1 0 12 7";
-    }
-    if kind == "inspector": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 1.9px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M3 4h18v16H3z M15 4v16";
-    }
-    if kind == "cmd": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 1.9px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z";
-    }
-    if kind == "shield": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 1.9px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z";
-    }
-    if kind == "search": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M21 21l-4.35-4.35";
-    }
-    if kind == "collapse": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M18 15l-6-6-6 6";
-    }
-    if kind == "expand": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M6 9l6 6 6-6";
-    }
-    if kind == "expand-diag": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M15 3h6v6 M9 21H3v-6 M21 3l-7 7 M3 21l7-7";
-    }
-    if kind == "open": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 1.9px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z";
-    }
-    if kind == "mic": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 1.9px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3 M8 22h8";
-    }
-    if kind == "rec-dot": Rectangle {
-        width: size * 0.62;
-        height: size * 0.62;
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        border-radius: self.width / 2;
-        background: tint;
-    }
-    if kind == "export": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 1.9px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12";
-    }
-    if kind == "globe": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 1.7px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M12,2 A10,10 0 1,0 12,22 A10,10 0 1,0 12,2 M2.5,12 H21.5 M12,2 C15,5.5 15,18.5 12,22 M12,2 C9,5.5 9,18.5 12,22";
-    }
-    if kind == "help": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 1.9px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3 M12 17h.01";
-    }
-    if kind == "sun": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 1.9px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z M12 1v2 M12 21v2 M4.22 4.22l1.42 1.42 M18.36 18.36l1.42 1.42 M1 12h2 M21 12h2 M4.22 19.78l1.42-1.42 M18.36 5.64l1.42-1.42";
-    }
-    if kind == "moon": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 1.9px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z";
-    }
-    if kind == "gear": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 1.9px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z";
-    }
-    if kind == "play": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24; fill: tint;
-        commands: "M7,5v14l12-7L7,5z";
-    }
-    if kind == "pause": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24; fill: tint;
-        commands: "M6,5h4.5v14H6V5z M13.5,5H18v14h-4.5V5z";
-    }
-    if kind == "chevron-down": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 2.1px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M6 9l6 6 6-6";
-    }
-    if kind == "cycle": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M23 4v6h-6 M1 20v-6h6 M3.51 9a9 9 0 0 1 14.85-3.36L23 10 M1 14l4.64 4.36A9 9 0 0 0 20.49 15";
-    }
-    if kind == "minimize": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 2.2px; stroke-line-cap: round; fill: transparent;
-        commands: "M5 12h14";
-    }
-    if kind == "maximize": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M5 5h14v14H5z";
-    }
-    if kind == "restore": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
-        commands: "M8 8h11v11H8z M5 16H4V4h12v1";
-    }
-    if kind == "close": Path {
-        width: 100%; height: 100%; viewbox-width: 24; viewbox-height: 24;
-        stroke: tint; stroke-width: 2.2px; stroke-line-cap: round; fill: transparent;
-        commands: "M6 6l12 12 M18 6L6 18";
-    }
+    source: Icons.get(kind);
+    colorize: tint;
+    image-fit: contain;
 }

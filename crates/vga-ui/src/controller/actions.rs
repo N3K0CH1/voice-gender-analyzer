@@ -15,11 +15,11 @@ use vga_core::{
     U_TOAST_SAVED_TXT, U_TOAST_SAVE_ERR, VGA_LANG_CODES,
 };
 
-use super::{DirtyFlags, StudioController};
+use super::{DirtyFlags, ResultTab, StudioController, StudioMode};
 use crate::host::{ExportKind, ExportPayload, HostEvent, PlatformHost};
 use crate::shortcuts::{route_shortcut, ShortcutAction, ShortcutContext};
 use crate::ui_model::build_command_items;
-use crate::{AppWindow, I18n, LayoutState, ModalState, PrefsState, ResultState};
+use crate::{AppWindow, I18n, ModalState, PrefsState, ResultState};
 
 impl<H: PlatformHost> StudioController<H> {
     pub fn set_identity(&mut self, id: &str, close_onboarding: bool, ui: &AppWindow) {
@@ -147,11 +147,12 @@ impl<H: PlatformHost> StudioController<H> {
         self.clear_hovers();
         if entering {
             self.stop_playback_now();
-            if self.mode == 1 {
+            if self.mode == StudioMode::Result {
                 self.sync_playback_visuals(ui, true);
             }
         } else if self.is_capturing_effective() {
-            self.mode = 2;
+            self.mode = StudioMode::Live;
+            ui.invoke_scroll_content_top();
         }
         self.focus_mode = entering;
         self.motion.set_focus_mode(self.focus_mode);
@@ -174,50 +175,12 @@ impl<H: PlatformHost> StudioController<H> {
             self.sync_to_ui(ui);
             return;
         }
-        let had_chart_hover = self.hover.scrubber_x.is_some()
-            || self.hover.radar.is_some()
-            || self.hover.timeline.is_some()
-            || self.hover.hist.is_some()
-            || self.hover.vowel.is_some()
-            || self.hover.vtl.is_some();
-        self.clear_hovers();
-        if self.focus_mode {
-            self.focus_mode = false;
-            self.motion.set_focus_mode(false);
-            self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
-            if self.result.is_some() {
-                self.dirty.insert(DirtyFlags::RESULT_MODELS);
-            }
-        }
-        if self.mode == 3 {
-            self.mode = if self.result.is_some() { 1 } else { 0 };
-            ui.invoke_scroll_content_top();
-            self.motion.wake();
-            self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
-            self.sync_to_ui(ui);
-            return;
-        }
-        if ui.global::<LayoutState>().get_show_desktop_rail() {
-            self.stop_playback_now();
-            self.mode = 3;
-            ui.invoke_scroll_content_top();
-            self.motion.wake();
-            self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
-            self.sync_to_ui(ui);
+        let target = if self.mode == StudioMode::Settings && !self.focus_mode {
+            self.home_mode()
         } else {
-            let modals = ui.global::<ModalState>();
-            modals.invoke_close_popovers();
-            modals.set_show_settings(true);
-            if had_chart_hover && self.mode == 1 && self.result.is_some() {
-                self.dirty.insert(DirtyFlags::CHARTS);
-            }
-            if !self.dirty.is_empty() {
-                self.sync_to_ui(ui);
-            } else {
-                self.sync_motion_inputs(ui);
-                self.render_kinetic_canvases_to_ui(ui, false);
-            }
-        }
+            StudioMode::Settings
+        };
+        self.transition_mode(target, ui);
     }
 
     pub fn open_cmd_palette(&mut self, ui: &AppWindow) {
@@ -233,7 +196,7 @@ impl<H: PlatformHost> StudioController<H> {
                 self.result.is_some(),
                 self.prefs.dark,
                 self.prefs.inspector_open,
-                self.mode == 1 && !self.focus_mode,
+                self.mode == StudioMode::Result && !self.focus_mode,
                 self.analyzing || self.is_capturing_effective(),
             ));
             modals.set_show_cmd_palette(true);
@@ -249,7 +212,7 @@ impl<H: PlatformHost> StudioController<H> {
             self.result.is_some(),
             self.prefs.dark,
             self.prefs.inspector_open,
-            self.mode == 1 && !self.focus_mode,
+            self.mode == StudioMode::Result && !self.focus_mode,
             self.analyzing || self.is_capturing_effective(),
         ));
     }
@@ -264,10 +227,10 @@ impl<H: PlatformHost> StudioController<H> {
             "help" => ui.global::<ModalState>().set_show_help(true),
             "hc" => self.set_high_contrast(!self.prefs.high_contrast, ui),
             "goal:cycle" => self.cycle_voice_goal(ui),
-            "inspector" if self.mode == 1 && !self.focus_mode && self.result.is_some() => {
+            "inspector" if self.mode == StudioMode::Result && !self.focus_mode && self.result.is_some() => {
                 self.toggle_inspector(ui)
             }
-            "hero" if self.mode == 1 && !self.focus_mode && self.result.is_some() => {
+            "hero" if self.mode == StudioMode::Result && !self.focus_mode && self.result.is_some() => {
                 self.toggle_compact_hero(ui)
             }
             "export:png" => self.export(ExportKind::Png, ui),
@@ -338,14 +301,11 @@ impl<H: PlatformHost> StudioController<H> {
             self.prefs.prompt_idx = drill.suggested_prompt_idx.clamp(0, 3) as usize;
             self.active_drill = Some(drill);
         }
-        self.mode = 2;
         if in_focus {
             self.focus_mode = true;
             self.motion.set_focus_mode(true);
         }
-        ui.invoke_scroll_content_top();
-        self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
-        self.sync_to_ui(ui);
+        self.transition_mode(StudioMode::Live, ui);
     }
 
     pub fn set_expl(&mut self, mode: &str, ui: &AppWindow) {
@@ -393,7 +353,7 @@ impl<H: PlatformHost> StudioController<H> {
             self.dirty.insert(DirtyFlags::PREFS);
             self.sync_to_ui(ui);
             if self.result.is_some() {
-                if self.mode == 1 {
+                if self.mode == StudioMode::Result {
                     self.spawn_reanalyze_with_gate(ui);
                 } else {
                     self.reanalyze_pending = true;
@@ -416,7 +376,7 @@ impl<H: PlatformHost> StudioController<H> {
         let li = lang_idx(&self.prefs.lang);
         self.set_toast(desk_str(li, DS_RESET_TOAST), false, 2600);
         if prev_gate != self.prefs.gate_idx && self.result.is_some() {
-            if self.mode == 1 {
+            if self.mode == StudioMode::Result {
                 self.spawn_reanalyze_with_gate(ui);
             } else {
                 self.reanalyze_pending = true;
@@ -450,7 +410,7 @@ impl<H: PlatformHost> StudioController<H> {
         let payload = match kind {
             ExportKind::Wav => {
                 let cap = self.host.capture_shared();
-                let prefer_live = self.mode == 2 && cap.len() >= 4410;
+                let prefer_live = self.mode == StudioMode::Live && cap.len() >= 4410;
                 let live_pcm = if prefer_live || self.pcm_raw.is_none() {
                     cap.clone_all_pcm()
                 } else {
@@ -599,7 +559,7 @@ impl<H: PlatformHost> StudioController<H> {
         }
         let ctx = ShortcutContext {
             is_analyzing: ui.get_is_analyzing(),
-            mode: self.mode,
+            mode: self.mode.as_i32(),
             has_result: self.result.is_some(),
             live_active: self.is_capturing_effective(),
             can_export: res_g.get_can_export(),
@@ -609,7 +569,6 @@ impl<H: PlatformHost> StudioController<H> {
             has_toast: !ui.get_toast_msg().is_empty(),
             show_onboarding: modals.get_show_onboarding(),
             show_onboarding_lang_menu: modals.get_show_onboarding_lang_menu(),
-            show_settings: modals.get_show_settings(),
             show_help: modals.get_show_help(),
             show_cmd_palette: modals.get_show_cmd_palette(),
             show_export_menu: modals.get_show_export_menu(),
@@ -627,7 +586,6 @@ impl<H: PlatformHost> StudioController<H> {
             ShortcutAction::CloseLangMenu => modals.set_show_lang_menu(false),
             ShortcutAction::CloseTakesMenu => modals.set_show_takes_menu(false),
             ShortcutAction::ClosePromptMenu => modals.set_show_prompt_menu(false),
-            ShortcutAction::CloseSettings => modals.set_show_settings(false),
             ShortcutAction::CloseHelp => modals.set_show_help(false),
             ShortcutAction::ExitFocusMode => self.toggle_focus_mode(ui),
             ShortcutAction::DismissToast => {
@@ -637,11 +595,8 @@ impl<H: PlatformHost> StudioController<H> {
             }
             ShortcutAction::CancelLive => self.cancel_or_leave_live(ui),
             ShortcutAction::LeaveSettings => {
-                self.clear_hovers();
-                self.mode = if self.result.is_some() { 1 } else { 0 };
-                self.motion.wake();
-                self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
-                self.sync_to_ui(ui);
+                let target = self.home_mode();
+                self.transition_mode(target, ui);
             }
             ShortcutAction::ToggleHelp => {
                 let next = !modals.get_show_help();
@@ -706,17 +661,11 @@ impl<H: PlatformHost> StudioController<H> {
         if self.analyzing {
             return;
         }
-        self.stop_playback_now();
-        self.clear_hovers();
         if self.focus_mode {
             self.focus_mode = false;
             self.motion.set_focus_mode(false);
         }
-        self.mode = 2;
-        ui.invoke_scroll_content_top();
-        self.motion.wake();
-        self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
-        self.sync_to_ui(ui);
+        self.transition_mode(StudioMode::Live, ui);
     }
 
     pub fn select_tab(&mut self, t: i32, ui: &AppWindow) {
@@ -729,7 +678,7 @@ impl<H: PlatformHost> StudioController<H> {
             self.sync_to_ui(ui);
             return;
         }
-        if self.mode == 2 {
+        if self.mode == StudioMode::Live {
             self.clear_live_capture_state();
             if self.result.is_some() {
                 self.dirty.insert(DirtyFlags::RESULT_MODELS);
@@ -739,13 +688,8 @@ impl<H: PlatformHost> StudioController<H> {
             self.focus_mode = false;
             self.motion.set_focus_mode(false);
         }
-        self.clear_hovers();
-        self.mode = 1;
-        self.active_tab = t.clamp(0, 5);
-        ui.invoke_scroll_content_top();
-        self.motion.wake();
-        self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
-        self.sync_to_ui(ui);
+        self.active_tab = ResultTab::from_i32(t.clamp(0, 5));
+        self.transition_mode(StudioMode::Result, ui);
     }
 
     pub fn drain_host_events(&mut self, ui: &AppWindow) {

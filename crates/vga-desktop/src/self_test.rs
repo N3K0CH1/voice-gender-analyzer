@@ -22,8 +22,8 @@ use vga_core::{
     prepare_audio_from_pcm, LiveSnapshot, VgaResult, VGA_APP_VERSION,
 };
 use vga_ui::{
-    studio_icon_image, AppWindow, LayoutState, MockHost, ModalState, StudioController,
-    UiPlatformProfile,
+    studio_icon_image, AppWindow, LayoutState, MockHost, ModalState, ResultTab, StudioController,
+    StudioMode, UiPlatformProfile,
 };
 
 use crate::cli::CliArgs;
@@ -76,8 +76,20 @@ pub fn run_headless_self_test(args: &CliArgs) -> i32 {
                 + 0.10 * (2.0 * PI * 3.0 * f0 * t).sin());
         *s = v as f32;
     }
-    let ad2 = prepare_audio_from_pcm(&pcm2, sr, 1, sr * 16, dur, "wav", "pcm_s16le").unwrap();
-    let prev_res = Arc::new(analyze_audio(&ad2, "take_01.wav", "take_01.wav", 1.0).unwrap());
+    let ad2 = match prepare_audio_from_pcm(&pcm2, sr, 1, sr * 16, dur, "wav", "pcm_s16le") {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("Self-test second PCM prep failed: {e}");
+            return 1;
+        }
+    };
+    let prev_res = match analyze_audio(&ad2, "take_01.wav", "take_01.wav", 1.0) {
+        Ok(r) => Arc::new(r),
+        Err(e) => {
+            eprintln!("Self-test second analysis failed: {e}");
+            return 1;
+        }
+    };
 
     // 2. Render every chart + glossy transparent icon + dark & light 1400x1540 PNG report cards
     let icon = render_studio_icon_rgba(256);
@@ -284,8 +296,8 @@ fn verify_slint_software_render(
     ctrl.pcm_sr = LIVE_SR;
     ctrl.proc_ms = 14.8;
     ctrl.analysis_date = "2026-12-23 14:00:00".to_string();
-    ctrl.mode = 1;
-    ctrl.active_tab = 0;
+    ctrl.mode = StudioMode::Result;
+    ctrl.active_tab = ResultTab::Overview;
     ctrl.live_snap = *snap;
     ctrl.live_hist.extend(hist.iter().copied());
     ctrl.display_rms = 0.14;
@@ -355,42 +367,42 @@ fn verify_slint_software_render(
     }
     ctrl.prefs.inspector_open = false;
 
-    ctrl.active_tab = 1;
+    ctrl.active_tab = ResultTab::Coaching;
     if !render_frame(&mut ctrl, 1280, 860, Some("gui_coaching_dark.png")) {
         return false;
     }
-    ctrl.active_tab = 2;
+    ctrl.active_tab = ResultTab::Pitch;
     if !render_frame(&mut ctrl, 1280, 860, Some("gui_pitch_dark.png")) {
         return false;
     }
-    ctrl.active_tab = 3;
+    ctrl.active_tab = ResultTab::Resonance;
     if !render_frame(&mut ctrl, 1280, 860, Some("gui_resonance_dark.png")) {
         return false;
     }
-    ctrl.active_tab = 4;
+    ctrl.active_tab = ResultTab::Details;
     if !render_frame(&mut ctrl, 1280, 860, Some("gui_details_dark.png")) {
         return false;
     }
-    ctrl.active_tab = 5;
+    ctrl.active_tab = ResultTab::Journey;
     if !render_frame(&mut ctrl, 1280, 860, Some("gui_journey_dark.png")) {
         return false;
     }
-    ctrl.mode = 2;
+    ctrl.mode = StudioMode::Live;
     if !render_frame(&mut ctrl, 1280, 860, Some("gui_live_dark.png")) {
         return false;
     }
-    ctrl.mode = 3;
+    ctrl.mode = StudioMode::Settings;
     if !render_frame(&mut ctrl, 1280, 860, Some("gui_settings_full_dark.png")) {
         return false;
     }
-    ctrl.mode = 0;
+    ctrl.mode = StudioMode::Welcome;
     if !render_frame(&mut ctrl, 1280, 860, Some("gui_welcome_dark.png")) {
         return false;
     }
 
     // Focus Practice Mirror (Obsidian Dark & Porcelain Paperweight Light)
-    ctrl.mode = 1;
-    ctrl.active_tab = 0;
+    ctrl.mode = StudioMode::Result;
+    ctrl.active_tab = ResultTab::Overview;
     ctrl.focus_mode = true;
     ctrl.goal_streak_s = 3.6;
     ctrl.motion.set_focus_mode(true);
@@ -409,8 +421,8 @@ fn verify_slint_software_render(
 
     // Porcelain Paper Light Overview
     ctrl.prefs.dark = false;
-    ctrl.mode = 1;
-    ctrl.active_tab = 0;
+    ctrl.mode = StudioMode::Result;
+    ctrl.active_tab = ResultTab::Overview;
     if !render_frame(&mut ctrl, 1280, 860, Some("gui_overview_light.png")) {
         return false;
     }
@@ -433,18 +445,20 @@ fn verify_slint_software_render(
     ctrl.prefs.dark = true;
     ctrl.prefs.high_contrast = false;
 
-    // Command Palette (Ctrl+K), Settings Modal, Help, Onboarding
+    // Command Palette (Ctrl+K), Light SettingsView, Help, Onboarding
     ctrl.open_cmd_palette(&ui);
     if !render_frame(&mut ctrl, 1280, 860, Some("gui_cmd_palette_dark.png")) {
         return false;
     }
     let modals = ui.global::<ModalState>();
     modals.set_show_cmd_palette(false);
-    modals.set_show_settings(true);
-    if !render_frame(&mut ctrl, 1280, 860, Some("gui_settings_dark.png")) {
+    ctrl.prefs.dark = false;
+    ctrl.open_settings_view(&ui);
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_settings_light.png")) {
         return false;
     }
-    modals.set_show_settings(false);
+    ctrl.open_settings_view(&ui);
+    ctrl.prefs.dark = true;
     modals.set_show_help(true);
     if !render_frame(&mut ctrl, 1280, 860, Some("gui_help_dark.png")) {
         return false;
@@ -457,8 +471,8 @@ fn verify_slint_software_render(
     modals.set_show_onboarding(false);
 
     ctrl.prefs.ui_scale_pct = 150;
-    ctrl.mode = 1;
-    ctrl.active_tab = 0;
+    ctrl.mode = StudioMode::Result;
+    ctrl.active_tab = ResultTab::Overview;
     if !render_frame(&mut ctrl, 900, 700, Some("gui_overview_compact.png")) {
         return false;
     }
@@ -479,19 +493,19 @@ fn verify_slint_software_render(
     layout.set_is_mobile(true);
     layout.set_safe_top(24.0);
     layout.set_safe_bottom(16.0);
-    ctrl.mode = 1;
-    ctrl.active_tab = 0;
+    ctrl.mode = StudioMode::Result;
+    ctrl.active_tab = ResultTab::Overview;
     if !render_frame(&mut ctrl, 390, 844, Some("gui_mobile_overview_dark.png")) {
         return false;
     }
     if !render_frame(&mut ctrl, 360, 800, Some("gui_mobile_360_overview_dark.png")) {
         return false;
     }
-    ctrl.active_tab = 2;
+    ctrl.active_tab = ResultTab::Pitch;
     if !render_frame(&mut ctrl, 390, 844, Some("gui_mobile_pitch_dark.png")) {
         return false;
     }
-    ctrl.mode = 2;
+    ctrl.mode = StudioMode::Live;
     if !render_frame(&mut ctrl, 390, 844, Some("gui_mobile_live_dark.png")) {
         return false;
     }
@@ -502,6 +516,22 @@ fn verify_slint_software_render(
     }
     ctrl.focus_mode = false;
     ctrl.motion.set_focus_mode(false);
+    ctrl.mode = StudioMode::Settings;
+    if !render_frame(&mut ctrl, 390, 844, Some("gui_mobile_settings_dark.png")) {
+        return false;
+    }
+    ctrl.mode = StudioMode::Result;
+    ctrl.active_tab = ResultTab::Overview;
+    ctrl.prefs.dark = false;
+    if !render_frame(&mut ctrl, 390, 844, Some("gui_mobile_overview_light.png")) {
+        return false;
+    }
+    ctrl.prefs.high_contrast = true;
+    if !render_frame(&mut ctrl, 390, 844, None) {
+        return false;
+    }
+    ctrl.prefs.high_contrast = false;
+    ctrl.prefs.dark = true;
     ctrl.host.profile = UiPlatformProfile::Desktop;
     layout.set_is_android(false);
     layout.set_has_desktop_hw(true);

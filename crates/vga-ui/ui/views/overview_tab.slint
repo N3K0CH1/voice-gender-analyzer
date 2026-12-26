@@ -227,7 +227,6 @@ export component OverviewTab inherits VerticalLayout {
                 anim-t: ResultState.pillar-anim-t;
                 compact: false;
                 clicked => {
-                    AppActions.inspect-pillar(pillars[row * 2].index);
                     AppActions.select-tab(pillars[row * 2].target-tab);
                 }
             }
@@ -239,7 +238,6 @@ export component OverviewTab inherits VerticalLayout {
                 anim-t: ResultState.pillar-anim-t;
                 compact: false;
                 clicked => {
-                    AppActions.inspect-pillar(pillars[row * 2 + 1].index);
                     AppActions.select-tab(pillars[row * 2 + 1].target-tab);
                 }
             }

@@ -207,7 +207,12 @@ pub(crate) fn parse_elf64(bytes: &[u8]) -> Result<Elf64Info, String> {
                                     if max_glibc.is_none_or(|m| cur > m) {
                                         max_glibc = Some(cur);
                                     }
+                                } else {
+                                    // Non-numeric GLIBC_* tag (e.g. GLIBC_ABI_DT_RELR) breaks <= 2.28 portability
+                                    has_glibc_private = true;
                                 }
+                            } else {
+                                has_glibc_private = true;
                             }
                         }
                         if vna_next == 0 {

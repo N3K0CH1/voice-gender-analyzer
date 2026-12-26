@@ -826,7 +826,9 @@ pub fn draw_tooltip_c(
     }
     ty = ty.clamp(bound_y0 + 4.0, (bound_y1 - bh - 4.0).max(bound_y0 + 4.0));
 
-    let bg = if pal.dark {
+    let bg = if pal.high_contrast {
+        pal.card_bg.opaque()
+    } else if pal.dark {
         pal.card_bg.color(242)
     } else {
         pal.card_bg.color(248)

@@ -98,6 +98,33 @@ fn test_prefs_ini_roundtrip_and_invalid_values() {
     assert_eq!(safe.expl, "beginner");
     assert_eq!(safe.identity, "");
     assert_eq!(safe.gate_idx, 1);
+
+    // Human-edited boolean words + atmosphere aliases + serialize_ini sanitization
+    let friendly = AppPrefs::parse_ini(
+        "high_contrast=true\nauto_boost=false\ncompact_density=YES\naccent=Ember\nglow=ULTRA\n",
+    );
+    assert!(friendly.high_contrast);
+    assert!(!friendly.auto_boost);
+    assert!(friendly.compact_density);
+    assert_eq!(friendly.accent_variant, "velvet");
+    assert_eq!(friendly.glow_intensity, "ultra");
+
+    let dirty = AppPrefs {
+        lang: "bad\nlang".to_string(),
+        accent_variant: "monochrome".to_string(),
+        glow_intensity: "broken".to_string(),
+        gate_idx: 99,
+        auto_stop_s: 77,
+        ui_scale_pct: 148,
+        ..AppPrefs::default()
+    };
+    let clean_ini = dirty.serialize_ini();
+    assert!(clean_ini.contains("lang=en\n"));
+    assert!(clean_ini.contains("accent=mono\n"));
+    assert!(clean_ini.contains("glow=vivid\n"));
+    assert!(clean_ini.contains("gate_idx=2\n"));
+    assert!(clean_ini.contains("auto_stop=0\n"));
+    assert!(clean_ini.contains("scale=150\n"));
     assert_eq!(safe.auto_stop_s, 0);
     assert_eq!(safe.ui_scale_pct, 175); // normalized to highest valid preset
     assert_eq!(safe.android_mic_mode, 0);

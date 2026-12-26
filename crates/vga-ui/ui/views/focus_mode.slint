@@ -112,6 +112,7 @@ export component FocusModeOverlay inherits Rectangle {
                                 letter-spacing: 0.6px;
                                 color: Theme.text-secondary;
                                 vertical-alignment: center;
+                                overflow: elide;
                             }
                         }
                     }
@@ -323,6 +324,7 @@ export component FocusModeOverlay inherits Rectangle {
                         font-sz: 10.5px;
                         height: 23px;
                         pad-x: 10px;
+                        max-w: min(380px, max(180px, root.width - 240px));
                         bg: Theme.floating-pill-bg;
                         fg: Theme.text-secondary;
                         bdr: Theme.border-card;
@@ -348,7 +350,7 @@ export component FocusModeOverlay inherits Rectangle {
                     border-radius: 16px;
                     background: Theme.high-contrast
                         ? Theme.chart-bg
-                        : (Theme.dark ? rgba(12, 15, 24, 0.56) : rgba(255, 255, 252, 0.72));
+                        : Theme.floating-pill-bg;
                     border-width: Theme.high-contrast ? 1.5px : 1px;
                     border-color: Theme.border-chrome;
                     clip: false;
@@ -559,6 +561,7 @@ export component FocusModeOverlay inherits Rectangle {
                 alignment: center;
                 StudioButton {
                     label: is-mobile ? "Aa" : I18n.s.prompt-mode;
+                    a11y-label: I18n.s.prompt-mode;
                     has-chevron: !is-mobile;
                     min-height: 36px;
                     radius: 18px;

@@ -158,13 +158,13 @@ pub fn render_live_charts_scaled(
         let max_bw = (pw - 16.0).max(48.0);
         let bw = (measure_text_width(&badge, 10.0, true) + 12.0).min(max_bw);
         let bx = (ml + pw - bw - 8.0).max(ml + 8.0);
-        let by = gy_top + 4.0;
+        let by = (gy_top + 4.0).clamp(ty0 + 2.0, (ty0 + th - 20.0).max(ty0 + 2.0));
         Some((gy_top, gy_bot, bcol, badge, bx, by, max_bw))
     } else {
         None
     };
 
-    // Paint target band fill & borders BEFORE reference micro-labels so active goal wash never lowers label contrast
+    // Paint target band fill & borders BEFORE gridlines and traces
     if let Some((gy_top, gy_bot, bcol, _, _, _, _)) = &target_badge_info {
         c.fill_rect(ml + 1.0, *gy_top, pw - 2.0, (*gy_bot - *gy_top).max(1.0), bcol.color(42));
         c.fill_rect(ml + 1.0, *gy_top, 4.0, (*gy_bot - *gy_top).max(1.0), bcol.opaque());
@@ -172,7 +172,43 @@ pub fn render_live_charts_scaled(
         c.draw_dashed_line(ml + 1.0, *gy_bot, ml + pw - 1.0, *gy_bot, bcol.color(200), 1.2, 5.0, 4.0);
     }
 
-    // Crisp backing-chip reference band micro-labels at full alpha (passes WCAG AA normal & AAA high-contrast)
+    for hz in [80, 140, 200, 260, 320] {
+        let gy = y_f0(hz as f64);
+        c.draw_line(ml + 1.0, gy, ml + pw - 1.0, gy, pal.grid.color(120), 1.0);
+        draw_text_c(&mut c, &format!("{hz} Hz"), 4.0, gy - 6.0, ml - 10.0, 9.5, false, pal.muted, TextAlign::Right);
+    }
+
+    let rms_alpha = if pal.high_contrast { 185 } else { 70 };
+    for (k, pt) in hist.iter().enumerate() {
+        if !pt.t.is_finite() || pt.t < t_start {
+            continue;
+        }
+        let sx = x_of(pt.t);
+        if pt.rms.is_finite() {
+            let rh = ((pt.rms * 3.5).clamp(0.0, 1.0) as f32) * (th * 0.25);
+            if rh > 1.0 {
+                c.draw_line(sx, ty0 + th - 1.0, sx, ty0 + th - 1.0 - rh, pal.mint.color(rms_alpha), 2.0);
+            }
+        }
+        if pt.f0.is_finite() && pt.f0 > 0.0 {
+            let cy = y_f0(pt.f0);
+            let col = pal.pitch_zone_color(pt.f0);
+            if k > 0
+                && hist[k - 1].t.is_finite()
+                && hist[k - 1].f0.is_finite()
+                && hist[k - 1].t >= t_start
+                && hist[k - 1].f0 > 0.0
+                && (pt.t - hist[k - 1].t) <= 0.35
+                && (pt.f0 - hist[k - 1].f0).abs() < 60.0
+            {
+                c.draw_line(x_of(hist[k - 1].t), y_f0(hist[k - 1].f0), sx, cy, col.opaque(), 2.3);
+            } else {
+                c.fill_circle(sx, cy, 2.3, col.opaque());
+            }
+        }
+    }
+
+    // Paint band micro-labels & active target badge AFTER gridlines/traces so labels remain unoccluded
     let chip_bg = pal.chart_bg.color(if pal.high_contrast {
         255
     } else if pal.dark {
@@ -204,48 +240,13 @@ pub fn render_live_charts_scaled(
             by,
             &badge,
             10.0,
-            pal.card_bg.color(230),
+            pal.card_bg.color(if pal.high_contrast { 255 } else { 230 }),
             Some(bcol.opaque()),
             bcol,
             6.0,
             18.0,
             Some(max_bw),
         );
-    }
-
-    for hz in [80, 140, 200, 260, 320] {
-        let gy = y_f0(hz as f64);
-        c.draw_line(ml + 1.0, gy, ml + pw - 1.0, gy, pal.grid.color(120), 1.0);
-        draw_text_c(&mut c, &format!("{hz} Hz"), 4.0, gy - 6.0, ml - 10.0, 9.5, false, pal.muted, TextAlign::Right);
-    }
-
-    for (k, pt) in hist.iter().enumerate() {
-        if !pt.t.is_finite() || pt.t < t_start {
-            continue;
-        }
-        let sx = x_of(pt.t);
-        if pt.rms.is_finite() {
-            let rh = ((pt.rms * 3.5).clamp(0.0, 1.0) as f32) * (th * 0.25);
-            if rh > 1.0 {
-                c.draw_line(sx, ty0 + th - 1.0, sx, ty0 + th - 1.0 - rh, pal.mint.color(70), 2.0);
-            }
-        }
-        if pt.f0.is_finite() && pt.f0 > 0.0 {
-            let cy = y_f0(pt.f0);
-            let col = pal.pitch_zone_color(pt.f0);
-            if k > 0
-                && hist[k - 1].t.is_finite()
-                && hist[k - 1].f0.is_finite()
-                && hist[k - 1].t >= t_start
-                && hist[k - 1].f0 > 0.0
-                && (pt.t - hist[k - 1].t) <= 0.35
-                && (pt.f0 - hist[k - 1].f0).abs() < 60.0
-            {
-                c.draw_line(x_of(hist[k - 1].t), y_f0(hist[k - 1].f0), sx, cy, col.opaque(), 2.3);
-            } else {
-                c.fill_circle(sx, cy, 2.3, col.opaque());
-            }
-        }
     }
 
     // --- BOTTOM: Real-Time % Female vs. % Male ---
@@ -311,6 +312,8 @@ pub fn render_live_charts_scaled(
             && (pt.t - hist[k - 1].t) <= 0.35
         {
             c.draw_line(x_of(hist[k - 1].t), y_p(hist[k - 1].f_pct), sx, y_p(pt.f_pct), col.opaque(), 2.3);
+        } else {
+            c.fill_circle(sx, y_p(pt.f_pct), 2.3, col.opaque());
         }
     }
 

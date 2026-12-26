@@ -5079,7 +5079,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vga-android"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "jni 0.22.5",
  "slint",
@@ -5090,7 +5090,7 @@ dependencies = [
 
 [[package]]
 name = "vga-app"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "chrono",
  "cpal",
@@ -5100,7 +5100,7 @@ dependencies = [
 
 [[package]]
 name = "vga-charts"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "parley",
  "swash",
@@ -5112,7 +5112,7 @@ dependencies = [
 
 [[package]]
 name = "vga-core"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "png",
  "realfft",
@@ -5122,31 +5122,41 @@ dependencies = [
 
 [[package]]
 name = "vga-desktop"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "arboard",
- "glow",
  "libc",
  "rfd",
  "slint",
  "vga-app",
  "vga-charts",
  "vga-core",
+ "vga-gpu",
  "vga-icon",
  "vga-tokens",
  "vga-ui",
 ]
 
 [[package]]
+name = "vga-gpu"
+version = "3.1.0"
+dependencies = [
+ "glow",
+ "slint",
+ "vga-tokens",
+ "vga-ui",
+]
+
+[[package]]
 name = "vga-icon"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "png",
 ]
 
 [[package]]
 name = "vga-qa"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "serde_json",
  "vga-core",
@@ -5154,11 +5164,11 @@ dependencies = [
 
 [[package]]
 name = "vga-tokens"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vga-ui"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "slint",
  "slint-build",

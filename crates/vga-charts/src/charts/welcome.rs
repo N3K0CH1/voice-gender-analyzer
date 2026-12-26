@@ -65,7 +65,7 @@ pub fn render_welcome_wave_scaled(
             }
         }
         if let Some(path) = pb.finish() {
-            if dark {
+            if dark && !pal.high_contrast {
                 let mut glow = Paint {
                     anti_alias: true,
                     ..Paint::default()

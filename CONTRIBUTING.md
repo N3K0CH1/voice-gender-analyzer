@@ -11,7 +11,8 @@ The repository is a single Cargo workspace (`Cargo.toml`) serving **Linux**, **W
 - [`crates/vga-icon/`](crates/vga-icon/) — Zero-`unsafe`, zero-dependency procedural studio icon rasterizer (RGBA, multi-size Windows ICO, Android adaptive PNGs).
 - [`crates/vga-charts/`](crates/vga-charts/) — Zero-`unsafe` `tiny-skia` + `parley` + `swash` HiDPI chart & `1400×1540` PNG report card renderer.
 - [`crates/vga-app/`](crates/vga-app/) — Shared lock-free audio state (Linux `dlopen` PulseAudio/ALSA + Windows/macOS `cpal`), atomic `settings.ini` persistence, 5-take session ring, and offline `ffmpeg` fallback.
-- [`crates/vga-ui/`](crates/vga-ui/) — Shared Desktop + Android Slint 1.19 declarative UI (`ui/`), `PlatformHost` trait, `ChartCache`, `ShortcutRouter`, and `StudioController`.
+- [`crates/vga-ui/`](crates/vga-ui/) — Shared Desktop + Android Slint 1.19 declarative UI (`ui/`), `tiny-skia` vector-rasterized icon atlas (`icons.rs`), Rust-resolved `Theme` sync (`theme_sync.rs`), `PlatformHost` trait, `ChartCache`, `ShortcutRouter`, and typed `StudioController`.
+- [`crates/vga-gpu/`](crates/vga-gpu/) — Modular 3-layer OpenGL ES 3.0 / Desktop GL 3.3 shader pipeline (`glow 0.18`, 6 external GLSL shaders in `src/shaders/`).
 - [`crates/vga-desktop/`](crates/vga-desktop/) — Thin Desktop host (Linux X11/Wayland, Windows DWM/Win32, macOS CoreAudio, CLI, headless GUI self-test).
 - [`crates/vga-android/`](crates/vga-android/) + [`android/`](android/) — Thin Android `NativeActivity` Rust bridge (`jni 0.22`) + 5-class zero-Gradle Java OS service shim.
 - [`crates/vga-qa/`](crates/vga-qa/) — Native Rust parallel ELF64, PE32+ (`.rsrc`), and 3-APK ZIP/signature QA verifier.
@@ -37,7 +38,7 @@ make test
 
 ## Adding or Improving Translations
 
-All 16 languages live as structured JSON catalogs under [`crates/vga-core/i18n/`](crates/vga-core/i18n/). After editing any JSON catalog, regenerate and verify the packed Rust string pool:
+All 16 languages live as structured JSON catalogs under [`crates/vga-core/i18n/`](crates/vga-core/i18n/) (with `UiStrings` mappings in `ui_strings_manifest.json`). After editing any JSON catalog or manifest, regenerate and verify all generated Rust & Slint files:
 
 ```bash
 python3 scripts/gen_i18n.py
@@ -48,7 +49,7 @@ python3 scripts/gen_i18n.py --check
 
 Please preserve these core guarantees in every PR:
 
-1. **Zero `unsafe` in Core Crates:** `vga-tokens`, `vga-core`, `vga-icon`, and `vga-charts` must remain 100% safe Rust (`#![forbid(unsafe_code)]` / zero `unsafe` blocks).
+1. **Zero `unsafe` in Core Crates:** `vga-tokens`, `vga-core`, `vga-icon`, `vga-charts`, and `vga-qa` must remain 100% safe Rust (`#![forbid(unsafe_code)]` / zero `unsafe` blocks).
 2. **100% Offline & Private:** No network calls, telemetry, or Android `INTERNET` permissions.
 3. **Zero Warnings:** `cargo clippy --workspace --all-targets -- -D warnings` (plus Windows/Android targets) and `javac -Xlint:all,-serial,-options -Werror` must pass cleanly.
 4. **Portability:** Linux release binaries must maintain `GLIBC <= 2.28` with zero `libasound.so.2` `DT_NEEDED` or `RPATH`; Windows binaries must have zero MinGW DLL dependencies; Android APKs must keep `16 KB` alignment and zero-Gradle builds.

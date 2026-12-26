@@ -30,12 +30,13 @@ use vga_charts::LiveHistoryPoint;
 use vga_core::{
     analyze_audio, encode_png_rgba_mem, prepare_audio_from_pcm, LiveSnapshot, VgaResult,
 };
-use vga_desktop::gpu_renderer::{
-    attach_gpu_renderer_with_hooks, borrowed_gl_image, lock_gpu, GpuNotifierEvent, GpuSharedState,
+use vga_gpu::{
+    attach_gpu_renderer_with_hooks, borrowed_gl_image, detach_gpu_textures_from_ui, lock_gpu,
+    GpuNotifierEvent, GpuSharedState,
 };
 use vga_ui::{
     studio_icon_image, AppWindow, DirtyFlags, LayoutState, MockHost, ModalState, ResultState,
-    StudioController, Theme, UiPlatformProfile,
+    StudioController, StudioMode, ResultTab, UiPlatformProfile,
 };
 
 fn save_rgba_png(w: u32, h: u32, rgba: &[u8], path: &Path) {
@@ -48,6 +49,15 @@ fn save_rgba_png(w: u32, h: u32, rgba: &[u8], path: &Path) {
 }
 
 fn spawn_ffmpeg_writer(w: u32, h: u32, out_mp4: &Path) -> Child {
+    let safe_out = if out_mp4.is_relative()
+        && out_mp4
+            .to_str()
+            .is_some_and(|s| s.starts_with('-'))
+    {
+        PathBuf::from(".").join(out_mp4)
+    } else {
+        out_mp4.to_path_buf()
+    };
     Command::new("ffmpeg")
         .args([
             "-y",
@@ -73,8 +83,8 @@ fn spawn_ffmpeg_writer(w: u32, h: u32, out_mp4: &Path) -> Child {
             "medium",
             "-movflags",
             "+faststart",
-            out_mp4.to_str().expect("utf8 mp4 path"),
         ])
+        .arg(safe_out.as_os_str())
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::inherit())
@@ -241,10 +251,39 @@ fn build_demo_live_snapshot(clip: bool, t: f64) -> (LiveSnapshot, Vec<LiveHistor
 }
 
 fn main() {
-    let out_dir = std::env::args()
-        .nth(1)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp/vocal_core_v3_showcase"));
+    let mut out_dir_opt: Option<PathBuf> = None;
+    let mut stills_only = std::env::var("SKIP_VIDEO").is_ok_and(|v| v == "1");
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let mut i = 0;
+    while i < raw_args.len() {
+        match raw_args[i].as_str() {
+            "-h" | "--help" => {
+                println!(
+                    "Usage: render_gpu_showcase [--out-dir <dir> | <dir>] [--stills-only]"
+                );
+                return;
+            }
+            "--stills-only" => stills_only = true,
+            "--out-dir" => {
+                i += 1;
+                let dir = raw_args
+                    .get(i)
+                    .filter(|s| !s.trim().is_empty() && !s.starts_with('-'))
+                    .expect("Missing valid directory after --out-dir");
+                out_dir_opt = Some(PathBuf::from(dir));
+            }
+            arg if arg.starts_with('-') => {
+                panic!("Unknown flag for render_gpu_showcase: {arg}");
+            }
+            pos => {
+                out_dir_opt = Some(PathBuf::from(pos));
+            }
+        }
+        i += 1;
+    }
+    let out_dir = out_dir_opt.unwrap_or_else(|| {
+        std::env::temp_dir().join(format!("vocal_core_v3_showcase_{}", std::process::id()))
+    });
     std::fs::create_dir_all(&out_dir).expect("create out_dir");
 
     slint::BackendSelector::new()
@@ -267,12 +306,7 @@ fn main() {
     attach_gpu_renderer_with_hooks(ui.window(), Arc::clone(&gpu_shared), move |ev| {
         if matches!(ev, GpuNotifierEvent::Teardown) {
             if let Some(u) = uw_teardown.upgrade() {
-                let res_g = u.global::<ResultState>();
-                res_g.set_core_image(slint::Image::default());
-                res_g.set_mini_core_image(slint::Image::default());
-                res_g.set_pitch_ribbon_image(slint::Image::default());
-                res_g.set_journey_sky_image(slint::Image::default());
-                u.global::<Theme>().set_gpu_atmosphere_active(false);
+                detach_gpu_textures_from_ui(&u);
             }
         }
     })
@@ -442,7 +476,7 @@ fn main() {
                     lock_gpu(&gpu_rc).bound_starmap_tex_id = tex_id;
                 }
             }
-            w.global::<Theme>().set_gpu_atmosphere_active(true);
+            vga_ui::set_theme_gpu_atmosphere(&w, true);
             ctrl_rc.borrow_mut().gpu_managed_canvases = true;
             *bound_gpu.borrow_mut() = true;
             w.window().request_redraw();
@@ -489,7 +523,7 @@ fn main() {
                 c.live_active_flag = false;
                 c.motion.reset_transient_state();
                 c.motion.set_focus_mode(false);
-                w.global::<Theme>().set_alert_blend(0.0);
+                vga_ui::set_theme_alert_blend(&w, 0.0);
                 w.global::<ResultState>().set_clip_alert_active(false);
                 w.global::<ResultState>().set_goal_streak_active(false);
                 w.global::<ResultState>().set_goal_streak_badge(SharedString::default());
@@ -498,8 +532,8 @@ fn main() {
                 // Restore full analyzed result for shots 1+; keep pure empty state for shot 0!
                 if shot == 0 {
                     c.result = None;
-                    c.mode = 0;
-                    c.active_tab = 0;
+                    c.mode = StudioMode::Welcome;
+                    c.active_tab = ResultTab::Overview;
                 } else {
                     c.result = Some(Arc::clone(&main_res));
                 }
@@ -507,41 +541,41 @@ fn main() {
                 match shot {
                     0 => {}
                     1 => {
-                        c.mode = 1;
-                        c.active_tab = 0;
+                        c.mode = StudioMode::Result;
+                        c.active_tab = ResultTab::Overview;
                         c.hovered_pillar = Some(0);
                     }
                     2 => {
-                        c.mode = 1;
-                        c.active_tab = 0;
+                        c.mode = StudioMode::Result;
+                        c.active_tab = ResultTab::Overview;
                         c.prefs.inspector_open = true;
                     }
                     3 => {
-                        c.mode = 1;
-                        c.active_tab = 0;
+                        c.mode = StudioMode::Result;
+                        c.active_tab = ResultTab::Overview;
                         c.breakthrough_active = true;
                         c.goal_streak_s = 4.2;
                     }
                     4 => {
-                        c.mode = 1;
+                        c.mode = StudioMode::Result;
                         c.focus_mode = true;
                         c.motion.set_focus_mode(true);
                         c.goal_streak_s = 4.6;
                     }
                     5 => {
                         c.prefs.dark = false;
-                        c.mode = 1;
+                        c.mode = StudioMode::Result;
                         c.focus_mode = true;
                         c.motion.set_focus_mode(true);
                         c.goal_streak_s = 3.8;
                     }
                     6 => {
-                        c.mode = 1;
-                        c.active_tab = 5;
+                        c.mode = StudioMode::Result;
+                        c.active_tab = ResultTab::Journey;
                         c.hovered_journey_take = Some(4);
                     }
                     7 => {
-                        c.mode = 2;
+                        c.mode = StudioMode::Live;
                         let (snap_c, hist_c) = build_demo_live_snapshot(true, 1.4);
                         c.live_snap = snap_c;
                         c.live_hist = hist_c.into_iter().collect();
@@ -549,53 +583,53 @@ fn main() {
                         c.display_peak = 0.99;
                     }
                     8 => {
-                        c.mode = 1;
-                        c.active_tab = 1;
+                        c.mode = StudioMode::Result;
+                        c.active_tab = ResultTab::Coaching;
                     }
                     9 => {
-                        c.mode = 1;
-                        c.active_tab = 2;
+                        c.mode = StudioMode::Result;
+                        c.active_tab = ResultTab::Pitch;
                     }
                     10 => {
-                        c.mode = 1;
-                        c.active_tab = 3;
+                        c.mode = StudioMode::Result;
+                        c.active_tab = ResultTab::Resonance;
                     }
                     11 => {
-                        c.mode = 1;
-                        c.active_tab = 4;
+                        c.mode = StudioMode::Result;
+                        c.active_tab = ResultTab::Details;
                         c.play_pos_s = 0.72;
                     }
                     12 => {
-                        c.mode = 3;
+                        c.mode = StudioMode::Settings;
                     }
                     13 => {
-                        c.mode = 1;
-                        c.active_tab = 0;
+                        c.mode = StudioMode::Result;
+                        c.active_tab = ResultTab::Overview;
                         c.open_cmd_palette(&w);
                     }
                     14 => {
                         c.prefs.dark = false;
-                        c.mode = 1;
-                        c.active_tab = 0;
+                        c.mode = StudioMode::Result;
+                        c.active_tab = ResultTab::Overview;
                         c.prefs.inspector_open = true;
                     }
                     15 => {
                         c.prefs.accent_variant = "velvet".to_string();
-                        c.mode = 1;
-                        c.active_tab = 0;
+                        c.mode = StudioMode::Result;
+                        c.active_tab = ResultTab::Overview;
                         c.prefs.inspector_open = true;
                     }
                     16 => {
                         c.prefs.high_contrast = true;
-                        c.mode = 1;
-                        c.active_tab = 0;
+                        c.mode = StudioMode::Result;
+                        c.active_tab = ResultTab::Overview;
                         c.prefs.inspector_open = true;
                     }
                     _ => {
                         c.prefs.dark = false;
                         c.prefs.high_contrast = true;
-                        c.mode = 1;
-                        c.active_tab = 0;
+                        c.mode = StudioMode::Result;
+                        c.active_tab = ResultTab::Overview;
                         c.prefs.inspector_open = true;
                     }
                 }
@@ -655,7 +689,7 @@ fn main() {
                     c.motion.scene.record_flare = 0.0;
                     c.motion.scene.voice_energy = 1.15;
                     c.motion.scene.time_secs = 2.42;
-                    w.global::<Theme>().set_alert_blend(1.0);
+                    vga_ui::set_theme_alert_blend(&w, 1.0);
                     w.global::<ResultState>().set_clip_alert_active(true);
                 } else {
                     c.motion.scene.voice_energy = 0.42;
@@ -694,7 +728,7 @@ fn main() {
                     c.motion.scene.alert_blend = 1.0;
                     c.motion.scene.alert_agitation = 0.96;
                     c.motion.scene.record_flare = 0.0;
-                    w.global::<Theme>().set_alert_blend(1.0);
+                    vga_ui::set_theme_alert_blend(&w, 1.0);
                     w.global::<ResultState>().set_clip_alert_active(true);
                 } else if shot == 0 {
                     c.motion.scene.has_result = false;
@@ -753,7 +787,7 @@ fn main() {
         // ═══════════════════════════════════════════════════════════════════════
         // STAGE 17: 60fps Showcase Video (960 real dGPU frames = 16.0 seconds)
         // ═══════════════════════════════════════════════════════════════════════
-        if std::env::var("SKIP_VIDEO").is_ok_and(|v| v == "1") {
+        if stills_only {
             let _ = slint::quit_event_loop();
             return;
         }
@@ -784,8 +818,8 @@ fn main() {
                     c.prefs.inspector_open = false;
                     c.focus_mode = false;
                     c.result = None;
-                    c.mode = 0;
-                    c.active_tab = 0;
+                    c.mode = StudioMode::Welcome;
+                    c.active_tab = ResultTab::Overview;
                     c.hovered_pillar = None;
                     c.hovered_journey_take = None;
                     c.goal_streak_s = 0.0;
@@ -795,7 +829,7 @@ fn main() {
                     c.dirty = DirtyFlags::ALL;
                     c.sync_to_ui(&w);
                     w.global::<ResultState>().set_takes_count(0);
-                    w.global::<Theme>().set_alert_blend(0.0);
+                    vga_ui::set_theme_alert_blend(&w, 0.0);
                     w.global::<ResultState>().set_clip_alert_active(false);
                     w.global::<ResultState>().set_goal_streak_active(false);
                     w.global::<ResultState>().set_goal_streak_badge(SharedString::default());
@@ -824,8 +858,8 @@ fn main() {
                 w.set_drop_hover(false);
                 c.motion.set_drop_hover(false);
                 c.result = Some(Arc::clone(&main_res));
-                c.mode = 1;
-                c.active_tab = 0;
+                c.mode = StudioMode::Result;
+                c.active_tab = ResultTab::Overview;
                 c.dirty = DirtyFlags::ALL;
                 c.sync_to_ui(&w);
             } else if cur_f == 150 {
@@ -851,7 +885,7 @@ fn main() {
                 c.motion.trigger_breakthrough(orig, dest, true);
             } else if cur_f == 370 {
                 // 6.16s: Live Studio + Full-Chrome Crimson Clipping Alert & Hectic Core!
-                c.mode = 2;
+                c.mode = StudioMode::Live;
                 c.breakthrough_active = false;
                 c.goal_streak_s = 0.0;
                 c.motion.reset_transient_state();
@@ -883,7 +917,7 @@ fn main() {
             } else if cur_f == 480 {
                 // 8.00s: Enter Focus Practice Mirror (F) in Obsidian Dark!
                 c.motion.reset_transient_state();
-                c.mode = 1;
+                c.mode = StudioMode::Result;
                 c.focus_mode = true;
                 c.motion.set_focus_mode(true);
                 c.goal_streak_s = 3.8;
@@ -904,8 +938,8 @@ fn main() {
                 c.prefs.dark = true;
                 c.focus_mode = false;
                 c.motion.set_focus_mode(false);
-                c.mode = 1;
-                c.active_tab = 5;
+                c.mode = StudioMode::Result;
+                c.active_tab = ResultTab::Journey;
                 c.hovered_journey_take = Some(4);
                 c.dirty = DirtyFlags::PREFS.union(DirtyFlags::RESULT_MODELS);
                 c.sync_to_ui(&w);
@@ -915,7 +949,7 @@ fn main() {
             } else if cur_f == 815 {
                 // 13.58s: Full-Stage Optical Settings — cycle Studio Atmospheres live!
                 c.hovered_journey_take = None;
-                c.mode = 3;
+                c.mode = StudioMode::Settings;
                 c.prefs.accent_variant = "aurora".to_string();
                 c.dirty = DirtyFlags::PREFS;
                 c.sync_to_ui(&w);
@@ -927,8 +961,8 @@ fn main() {
                 // 15.0s: Finale — Porcelain Paper Light Overview with Prism Atmosphere + Inspector!
                 c.prefs.accent_variant = "prism".to_string();
                 c.prefs.dark = false;
-                c.mode = 1;
-                c.active_tab = 0;
+                c.mode = StudioMode::Result;
+                c.active_tab = ResultTab::Overview;
                 c.prefs.inspector_open = true;
                 c.dirty = DirtyFlags::PREFS.union(DirtyFlags::CHARTS);
                 c.sync_to_ui(&w);
@@ -944,7 +978,7 @@ fn main() {
                         c.goal_streak_s
                     )));
                 }
-            } else if c.mode == 1 && c.active_tab == 5 {
+            } else if c.mode == StudioMode::Result && c.active_tab == ResultTab::Journey {
                 let hov = c.hovered_journey_take;
                 for st in &mut c.motion.scene.stars {
                     st.hovered = hov == Some(st.index);
@@ -956,21 +990,21 @@ fn main() {
             );
             c.motion.wake();
             c.sync_motion_inputs(&w);
-            if c.mode == 0 {
+            if c.mode == StudioMode::Welcome {
                 c.motion.scene.has_result = false;
                 c.motion.scene.satellites.clear();
-            } else if c.mode == 2 {
+            } else if c.mode == StudioMode::Live {
                 c.motion.scene.live_active = true;
             }
             c.motion.step(1.0 / 60.0);
-            w.global::<Theme>().set_alert_blend(c.motion.scene.alert_blend);
+            vga_ui::set_theme_alert_blend(&w, c.motion.scene.alert_blend);
             w.global::<ResultState>().set_clip_alert_active(
                 c.motion.scene.clip_alert || c.motion.scene.alert_blend > 0.2,
             );
             sync_fbo_dims_and_scene(&w, &mut c, &gpu_rc);
-            if c.mode == 0 {
+            if c.mode == StudioMode::Welcome {
                 lock_gpu(&gpu_rc).scene.satellites.clear();
-            } else if c.mode == 2 {
+            } else if c.mode == StudioMode::Live {
                 lock_gpu(&gpu_rc).scene.live_active = true;
             }
         }

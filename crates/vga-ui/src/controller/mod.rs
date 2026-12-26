@@ -9,6 +9,7 @@ mod bindings;
 mod charts;
 mod live;
 mod playback;
+mod state;
 mod sync;
 mod workers;
 
@@ -32,63 +33,13 @@ use crate::host::{AnalysisOutcome, PlatformHost};
 use crate::motion::{is_female_pct_in_goal, pitch_goal_band_for_mode, MotionEngine};
 use crate::software_canvas::{render_observatory_sky, render_pitch_ribbon, render_vocal_core};
 use crate::ui_model::{build_satellite_pills, rendered_to_slint_image, UiPlatformProfile};
-use crate::{AppWindow, LayoutState, ModalState, ResultState, SegmentRow, Theme};
+use crate::{AppWindow, LayoutState, ModalState, ResultState, SegmentRow};
 
 pub use bindings::bind_ui_callbacks;
+pub use state::{DirtyFlags, HoverState, ResultTab, StudioMode};
 
 #[cfg(test)]
 pub(crate) use workers::is_supported_native_header;
-
-/// Bitflags tracking which subsets of Slint UI properties require synchronization.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DirtyFlags(pub(super) u8);
-
-impl DirtyFlags {
-    pub const NONE: Self = Self(0);
-    pub const STRINGS: Self = Self(1 << 0);
-    pub const PREFS: Self = Self(1 << 1);
-    pub const RESULT_MODELS: Self = Self(1 << 2);
-    pub const CHARTS: Self = Self(1 << 3);
-    pub const LIVE: Self = Self(1 << 4);
-    pub const TOAST: Self = Self(1 << 5);
-    pub const ALL: Self = Self(0b0011_1111);
-
-    #[inline]
-    pub const fn contains(self, other: Self) -> bool {
-        (self.0 & other.0) == other.0
-    }
-    #[inline]
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-    #[inline]
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-    #[inline]
-    pub fn insert(&mut self, other: Self) {
-        self.0 |= other.0;
-    }
-    #[inline]
-    pub fn clear(&mut self) {
-        self.0 = 0;
-    }
-}
-
-#[derive(Default)]
-pub struct HoverState {
-    pub scrubber_x: Option<f32>,
-    pub radar: Option<(f32, f32)>,
-    pub radar_axis: Option<usize>,
-    pub timeline: Option<(f32, f32)>,
-    pub timeline_plot_x: f32,
-    pub timeline_plot_w: f32,
-    pub timeline_tmax: f64,
-    pub timeline_scrubbing: bool,
-    pub hist: Option<(f32, f32)>,
-    pub vowel: Option<(f32, f32)>,
-    pub vtl: Option<(f32, f32)>,
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct SatelliteSig {
@@ -108,8 +59,8 @@ struct SatelliteSig {
 pub struct StudioController<H: PlatformHost> {
     pub host: H,
     pub prefs: AppPrefs,
-    pub mode: i32,       // 0=welcome, 1=result, 2=live, 3=settings
-    pub active_tab: i32, // 0..5 (Overview, Coach, Pitch, Res, Details, Journey)
+    pub mode: StudioMode,
+    pub active_tab: ResultTab,
     pub analyzing: bool,
     pub reanalyze_pending: bool,
     pub pending_uri: Option<String>,
@@ -203,8 +154,8 @@ impl<H: PlatformHost> StudioController<H> {
         Self {
             host,
             prefs,
-            mode: 0,
-            active_tab: 0,
+            mode: StudioMode::Welcome,
+            active_tab: ResultTab::Overview,
             analyzing: false,
             reanalyze_pending: false,
             pending_uri: None,
@@ -269,6 +220,7 @@ impl<H: PlatformHost> StudioController<H> {
     }
 
     pub fn init_ui(&mut self, ui: &AppWindow) {
+        crate::icons::init_icons(ui);
         let is_android = self.host.profile() == UiPlatformProfile::Android;
         let layout = ui.global::<LayoutState>();
         layout.set_is_android(is_android);
@@ -286,6 +238,40 @@ impl<H: PlatformHost> StudioController<H> {
         if !self.prefs.identity_confirmed {
             ui.global::<ModalState>().set_show_onboarding(true);
         }
+    }
+
+    pub fn home_mode(&self) -> StudioMode {
+        if self.result.is_some() {
+            StudioMode::Result
+        } else {
+            StudioMode::Welcome
+        }
+    }
+
+    /// Single invariant-enforcing mode transition used across Settings, Live, Result & Shortcuts:
+    /// clears hovers, exits Focus Mode when leaving active studio/live modes, stops playback when
+    /// leaving Result, closes transient popovers, scrolls to top, and marks prefs + charts dirty.
+    pub fn transition_mode(&mut self, next: StudioMode, ui: &AppWindow) {
+        self.clear_hovers();
+        if next != StudioMode::Result {
+            self.stop_playback_now();
+        }
+        if self.focus_mode && matches!(next, StudioMode::Welcome | StudioMode::Settings) {
+            self.focus_mode = false;
+            self.motion.set_focus_mode(false);
+            if self.result.is_some() {
+                self.dirty.insert(DirtyFlags::RESULT_MODELS);
+            }
+        }
+        ui.global::<ModalState>().invoke_close_popovers();
+        self.mode = next;
+        ui.invoke_scroll_content_top();
+        self.motion.wake();
+        self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
+        if next == StudioMode::Live {
+            self.dirty.insert(DirtyFlags::LIVE);
+        }
+        self.sync_to_ui(ui);
     }
 
     pub fn set_result_arc(&mut self, res: Arc<VgaResult>) {
@@ -348,8 +334,14 @@ impl<H: PlatformHost> StudioController<H> {
                 self.host.default_chart_scale()
             };
             let layout = ui.global::<LayoutState>();
-            layout.set_win_width(sz.width as f32 / raw_sf);
-            layout.set_win_height(sz.height as f32 / raw_sf);
+            let w = sz.width as f32 / raw_sf;
+            let h = sz.height as f32 / raw_sf;
+            if (layout.get_win_width() - w).abs() > 0.25 {
+                layout.set_win_width(w);
+            }
+            if (layout.get_win_height() - h).abs() > 0.25 {
+                layout.set_win_height(h);
+            }
         }
     }
 
@@ -437,6 +429,9 @@ impl<H: PlatformHost> StudioController<H> {
         self.display_rms = 0.0;
         self.display_peak = 0.0;
         self.goal_streak_s = 0.0;
+        if self.motion.scene.clip_alert {
+            self.motion.trigger_clip_alert(false);
+        }
         self.motion.scene.pitch_ribbon_samples.clear();
     }
 
@@ -604,14 +599,17 @@ impl<H: PlatformHost> StudioController<H> {
         let scale = self.chart_scale(ui).clamp(1.0, 2.0);
         let core_px = if self.focus_mode {
             (220.0 * scale).round() as u32
-        } else if self.mode == 0 {
+        } else if self.mode == StudioMode::Welcome {
             (164.0 * scale).round() as u32
         } else {
             (116.0 * scale).round() as u32
         };
         let res_g = ui.global::<ResultState>();
         res_g.set_core_image(render_vocal_core(&self.motion.scene, core_px));
-        if force_all || self.mode == 3 || ui.global::<LayoutState>().get_show_desktop_rail() {
+        if force_all
+            || self.mode == StudioMode::Settings
+            || ui.global::<LayoutState>().get_show_desktop_rail()
+        {
             res_g.set_mini_core_image(render_vocal_core(&self.motion.scene, 72));
         }
         if force_all || self.focus_mode {
@@ -619,7 +617,11 @@ impl<H: PlatformHost> StudioController<H> {
             let rh = (88.0 * scale.min(1.5)).round() as u32;
             res_g.set_pitch_ribbon_image(render_pitch_ribbon(&self.motion.scene, rw, rh));
         }
-        if force_all || (self.mode == 1 && self.active_tab == 5 && self.show_journey_sky) {
+        if force_all
+            || (self.mode == StudioMode::Result
+                && self.active_tab == ResultTab::Journey
+                && self.show_journey_sky)
+        {
             let sw = ((ui.get_starmap_logical_w().max(240.0)) * scale.min(1.5)).round() as u32;
             let sh = ((ui.get_starmap_logical_h().max(120.0)) * scale.min(1.5)).round() as u32;
             res_g.set_journey_sky_image(render_observatory_sky(&self.motion.scene, sw, sh));
@@ -631,26 +633,33 @@ impl<H: PlatformHost> StudioController<H> {
             return false;
         }
         let modals = ui.global::<ModalState>();
-        let welcome_anim = self.mode == 0
-            && !modals.get_show_settings()
+        let welcome_anim = self.mode == StudioMode::Welcome
+            && !self.focus_mode
+            && !self.prefs.high_contrast
+            && self.prefs.glow_intensity != "none"
             && !modals.get_show_help()
-            && !modals.get_show_onboarding();
-        let result_anim = self.mode == 1
+            && !modals.get_show_onboarding()
+            && !modals.get_show_cmd_palette();
+        let result_anim = self.mode == StudioMode::Result
             && (self.anim_result_t < 1.0
                 || self.is_playing_effective()
                 || ui.global::<ResultState>().get_is_playing());
-        let live_anim = (self.mode == 2 || self.focus_mode)
+        let live_anim = (self.mode == StudioMode::Live || self.focus_mode)
             && (self.is_capturing_effective()
                 || ui.get_live_active()
                 || self.display_rms > 0.0005
                 || self.display_peak > 0.0005);
+        let ready_reanalyze = self.reanalyze_pending
+            && !self.analyzing
+            && !self.is_capturing_effective()
+            && self.mode == StudioMode::Result;
         welcome_anim
             || result_anim
             || live_anim
             || self.motion.is_active()
             || self.pending_breakthrough.is_some()
             || self.analyzing
-            || self.reanalyze_pending
+            || ready_reanalyze
             || self.toast_until.is_some()
             || self.copied_until.is_some()
             || !self.dirty.is_empty()
@@ -691,7 +700,7 @@ impl<H: PlatformHost> StudioController<H> {
         if self.reanalyze_pending
             && !self.analyzing
             && !self.is_capturing_effective()
-            && self.mode == 1
+            && self.mode == StudioMode::Result
         {
             self.reanalyze_pending = false;
             self.spawn_reanalyze_with_gate(ui);
@@ -706,11 +715,13 @@ impl<H: PlatformHost> StudioController<H> {
         }
 
         let modals = ui.global::<ModalState>();
-        if self.mode == 0
+        if self.mode == StudioMode::Welcome
             && !self.focus_mode
-            && !modals.get_show_settings()
+            && !self.prefs.high_contrast
+            && self.prefs.glow_intensity != "none"
             && !modals.get_show_help()
             && !modals.get_show_onboarding()
+            && !modals.get_show_cmd_palette()
         {
             self.anim_phase += 0.045;
             let scale = self.chart_scale(ui);
@@ -726,7 +737,7 @@ impl<H: PlatformHost> StudioController<H> {
             ui.set_welcome_wave_image(rendered_to_slint_image(wave));
         }
 
-        if self.mode == 1 && self.anim_result_t < 1.0 {
+        if self.mode == StudioMode::Result && self.anim_result_t < 1.0 {
             self.anim_result_t = (self.anim_result_t + 0.08).min(1.0);
             let ease = 1.0 - (1.0 - self.anim_result_t).powi(3);
             if let Some(ref res) = self.result {
@@ -735,7 +746,7 @@ impl<H: PlatformHost> StudioController<H> {
                 res_g.set_needle_pos((0.5 + (target - 0.5) * ease) as f32);
                 res_g.set_pillar_anim_t(ease as f32);
             }
-            if self.active_tab == 0 {
+            if self.active_tab == ResultTab::Overview {
                 self.render_radar_to_ui(ui);
             }
         }
@@ -748,7 +759,7 @@ impl<H: PlatformHost> StudioController<H> {
             if self.last_viewport != Some(vp) {
                 self.last_viewport = Some(vp);
                 match self.mode {
-                    0 => {
+                    StudioMode::Welcome => {
                         let scale = self.chart_scale(ui);
                         let wave =
                             vga_charts::palette::with_high_contrast(self.prefs.high_contrast, || {
@@ -762,41 +773,41 @@ impl<H: PlatformHost> StudioController<H> {
                             });
                         ui.set_welcome_wave_image(rendered_to_slint_image(wave));
                     }
-                    1 if self.result.is_some() => {
+                    StudioMode::Result if self.result.is_some() => {
                         self.render_scrubber_to_ui(ui);
                         match self.active_tab {
-                            0 => self.render_radar_to_ui(ui),
-                            2 => {
+                            ResultTab::Overview => self.render_radar_to_ui(ui),
+                            ResultTab::Pitch => {
                                 self.render_pitch_timeline_to_ui(ui);
                                 self.render_pitch_hist_to_ui(ui);
                             }
-                            3 => {
+                            ResultTab::Resonance => {
                                 self.render_vowel_to_ui(ui);
                                 self.render_vtl_to_ui(ui);
                             }
                             _ => {}
                         }
                     }
-                    2 => self.sync_live_views(ui),
+                    StudioMode::Live => self.sync_live_views(ui),
                     _ => {}
                 }
             }
         }
 
         // Playback progress + playhead updates
-        if self.mode == 1 && self.is_playing_effective() {
+        if self.mode == StudioMode::Result && self.is_playing_effective() {
             if let Some(pos) = self.host.playback_pos_sec() {
                 self.play_pos_s = pos;
             }
             self.sync_playback_visuals(ui, false);
-        } else if self.mode == 1 && ui.global::<ResultState>().get_is_playing() {
+        } else if self.mode == StudioMode::Result && ui.global::<ResultState>().get_is_playing() {
             self.stop_playback_now();
             self.play_pos_s = 0.0;
             self.sync_playback_visuals(ui, true);
         }
 
         // Live 24-LED meter & clipping alert (works in both Live Studio and Focus Mirror!)
-        if self.mode == 2 || self.focus_mode {
+        if self.mode == StudioMode::Live || self.focus_mode {
             let cap = self.host.capture_shared();
             if self.is_capturing_effective() {
                 self.display_rms = cap.smooth_rms();
@@ -805,7 +816,7 @@ impl<H: PlatformHost> StudioController<H> {
                     self.motion.trigger_clip_alert(true);
                 }
                 self.sync_live_meter(ui);
-            } else if ui.get_live_active() {
+            } else if ui.get_live_active() && !self.analyzing {
                 self.host.stop_live_mic();
                 self.clear_live_capture_state();
                 self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
@@ -834,8 +845,7 @@ impl<H: PlatformHost> StudioController<H> {
             self.motion.trigger_breakthrough(origin, target, is_gold);
         }
         if self.motion.step(dt) {
-            ui.global::<Theme>()
-                .set_alert_blend(self.motion.scene.alert_blend);
+            crate::theme_sync::set_theme_alert_blend(ui, self.motion.scene.alert_blend);
             let res_g = ui.global::<ResultState>();
             res_g.set_clip_alert_active(self.motion.scene.clip_alert);
             self.render_kinetic_canvases_to_ui(ui, false);

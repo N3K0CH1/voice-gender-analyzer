@@ -1,0 +1,15 @@
+[package]
+name = "vga-gpu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Vocal Core v3 — Modular 3-layer OpenGL ES 3.0 / Desktop GL 3.3 optical shader pipeline for Slint"
+
+[dependencies]
+glow = { workspace = true }
+slint = { workspace = true, features = ["compat-1-2", "std"] }
+vga-tokens = { workspace = true }
+vga-ui = { workspace = true }

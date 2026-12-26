@@ -6,7 +6,7 @@ OUT="${VGA_LINUX_OUT:-${ROOT_DIR}/VoiceGenderAnalyzer-linux-x86_64}"
 mkdir -p "$(dirname "${OUT}")"
 
 export PATH="$HOME/.cargo/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
-if [ -d "/home/linuxbrew/.linuxbrew/lib/pkgconfig" ]; then
+if ! pkg-config --exists fontconfig 2>/dev/null && [ -d "/home/linuxbrew/.linuxbrew/lib/pkgconfig" ]; then
     export PKG_CONFIG_PATH="/home/linuxbrew/.linuxbrew/lib/pkgconfig:/home/linuxbrew/.linuxbrew/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 fi
 
@@ -78,10 +78,10 @@ if grep -qvE '\[(libfontconfig\.so\.1|libgcc_s\.so\.1|libm\.so\.6|libc\.so\.6|li
     exit 1
 fi
 
-# Strict GLIBC <= 2.28.0 symbol version ceiling check (and reject GLIBC_PRIVATE)
+# Strict GLIBC <= 2.28.0 symbol version ceiling check (and reject GLIBC_PRIVATE / GLIBC_ABI_*)
 VERS_OUT="$(LC_ALL=C readelf -V "${TMP_OUT}")"
-if grep -q 'GLIBC_PRIVATE' <<< "${VERS_OUT}"; then
-    echo "ERROR: Linux binary references non-portable GLIBC_PRIVATE symbols!" >&2
+if grep -qE 'GLIBC_(PRIVATE|ABI_)' <<< "${VERS_OUT}"; then
+    echo "ERROR: Linux binary references non-portable GLIBC_PRIVATE or GLIBC_ABI_* symbols!" >&2
     exit 1
 fi
 GLIBC_VERS="$(printf '%s\n' "${VERS_OUT}" | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' | sort -u || true)"

@@ -14,7 +14,6 @@ pub struct ShortcutContext {
     pub has_toast: bool,
     pub show_onboarding: bool,
     pub show_onboarding_lang_menu: bool,
-    pub show_settings: bool,
     pub show_help: bool,
     pub show_cmd_palette: bool,
     pub show_export_menu: bool,
@@ -33,7 +32,6 @@ pub enum ShortcutAction {
     CloseLangMenu,
     CloseTakesMenu,
     ClosePromptMenu,
-    CloseSettings,
     CloseHelp,
     ExitFocusMode,
     DismissToast,
@@ -92,9 +90,6 @@ pub fn route_shortcut(ctx: &ShortcutContext, key: &str, ctrl: bool) -> ShortcutA
         if ctx.show_prompt_menu {
             return ShortcutAction::ClosePromptMenu;
         }
-        if ctx.show_settings {
-            return ShortcutAction::CloseSettings;
-        }
         if ctx.show_help {
             return ShortcutAction::CloseHelp;
         }
@@ -137,7 +132,7 @@ pub fn route_shortcut(ctx: &ShortcutContext, key: &str, ctrl: bool) -> ShortcutA
         if ctx.show_export_menu {
             return ShortcutAction::CloseExportMenu;
         }
-        if ctx.can_export && !ctx.show_settings && !ctx.show_help && !ctx.show_onboarding {
+        if ctx.can_export && !ctx.show_help && !ctx.show_onboarding && ctx.mode != 3 && !ctx.focus_mode {
             return ShortcutAction::ToggleExportMenu;
         }
         return ShortcutAction::None;
@@ -145,7 +140,6 @@ pub fn route_shortcut(ctx: &ShortcutContext, key: &str, ctrl: bool) -> ShortcutA
 
     let modal_open = ctx.show_onboarding
         || ctx.show_onboarding_lang_menu
-        || ctx.show_settings
         || ctx.show_help
         || ctx.show_export_menu
         || ctx.show_lang_menu

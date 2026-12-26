@@ -47,21 +47,7 @@ fn f32_to_u8_rgb(rgb: [f32; 3]) -> [u8; 3] {
 }
 
 fn atmosphere_triad(accent_index: u32, dark: bool, hc: bool) -> ([u8; 3], [u8; 3], [u8; 3]) {
-    if hc {
-        return if dark {
-            ([56, 189, 248], [96, 165, 250], [255, 255, 255])
-        } else {
-            ([3, 105, 161], [30, 58, 138], [0, 0, 0])
-        };
-    }
-    let atmo = match accent_index {
-        1 => StudioAtmosphere::Aurora,
-        2 => StudioAtmosphere::Velvet,
-        3 => StudioAtmosphere::Mint,
-        4 => StudioAtmosphere::Mono,
-        _ => StudioAtmosphere::Prism,
-    };
-    atmo.rgb_u8(dark)
+    StudioAtmosphere::from_index(accent_index).triad_u8(dark, hc)
 }
 
 /// Renders the **Vocal Resonance Core**:
@@ -190,20 +176,11 @@ pub fn render_vocal_core(scene: &VisualSceneState, size: u32) -> Image {
         }
     }
 
-    // 3. Goal Target Arc / Acoustic Alignment Sweep around the Bezel
+    // 3. Goal Target Arc / Acoustic Alignment Sweep around the Bezel (shared with `vga-gpu`)
     let arc_frac = if scene.analyzing {
         0.35
-    } else if scene.has_result || scene.live_active {
-        let f = (scene.female_pct / 100.0).clamp(0.0, 1.0);
-        let align = match scene.goal_mode {
-            1 => f,
-            2 => 1.0 - f,
-            3 => 1.0 - (f - 0.5).abs() * 2.0,
-            _ => f.max(1.0 - f),
-        };
-        align.clamp(0.10, 0.96)
     } else {
-        (0.22 + energy * 0.50).clamp(0.16, 0.88)
+        crate::motion::goal_arc_span(scene)
     };
     let start_ang = -std::f32::consts::FRAC_PI_2 + if scene.analyzing { t * 2.8 } else { 0.0 };
     let mut arc_pb = PathBuilder::new();
@@ -486,12 +463,12 @@ pub fn render_vocal_core(scene: &VisualSceneState, size: u32) -> Image {
 
     // 5. 5 Orbiting Psychoacoustic Pillar Satellites + Luminous Filaments
     if s >= 76 && !scene.satellites.is_empty() {
-        let orbit_r = bezel_r * 1.15;
+        let orbit_r = bezel_r * 1.10;
         let sat_count = scene.satellites.len().max(1);
         for (idx, sat) in scene.satellites.iter().enumerate() {
             let base_ang = (idx as f32 / sat_count as f32) * std::f32::consts::TAU
                 - std::f32::consts::FRAC_PI_2;
-            let ang = base_ang + sat.phase_offset + if hc { 0.0 } else { t * (0.22 + energy * 0.25) };
+            let ang = base_ang + if hc { 0.0 } else { t * (0.22 + energy * 0.25) };
             let sx = bez_cx + ang.cos() * orbit_r;
             let sy = bez_cy + ang.sin() * orbit_r;
             let s_rgb = if hc {
@@ -1050,7 +1027,17 @@ pub fn render_observatory_sky(scene: &VisualSceneState, width: u32, height: u32)
                 GOLD_LIGHT_U8
             }
         } else if hc {
-            if dark { [128, 204, 255] } else { [29, 64, 175] }
+            match st.verdict_kind {
+                1 => {
+                    if dark { [255, 148, 206] } else { [131, 24, 67] }
+                }
+                2 => {
+                    if dark { [128, 204, 255] } else { [29, 64, 175] }
+                }
+                _ => {
+                    if dark { [203, 178, 255] } else { [91, 33, 182] }
+                }
+            }
         } else {
             f32_to_u8_rgb(st.rgb)
         };

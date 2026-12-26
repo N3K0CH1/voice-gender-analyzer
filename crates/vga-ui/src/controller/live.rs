@@ -14,7 +14,7 @@ use vga_core::{
     X_STREAK_IN_GOAL,
 };
 
-use super::{DirtyFlags, StudioController};
+use super::{DirtyFlags, StudioController, StudioMode};
 use crate::chart_cache::live_dims;
 use crate::host::PlatformHost;
 use crate::motion::is_female_pct_in_goal;
@@ -52,7 +52,7 @@ impl<H: PlatformHost> StudioController<H> {
             }
         }
         if !self.focus_mode {
-            self.mode = 2;
+            self.mode = StudioMode::Live;
         }
         self.motion.wake();
         self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
@@ -71,18 +71,15 @@ impl<H: PlatformHost> StudioController<H> {
             return;
         }
         self.clear_live_capture_state();
-        self.clear_hovers();
-        self.mode = if self.result.is_some() { 1 } else { 0 };
-        self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
         if self.result.is_some() {
             self.dirty.insert(DirtyFlags::RESULT_MODELS);
         }
-        ui.invoke_scroll_content_top();
-        self.sync_to_ui(ui);
+        let target = self.home_mode();
+        self.transition_mode(target, ui);
     }
 
     pub fn tick_100ms(&mut self, ui: &AppWindow) {
-        if (self.mode != 2 && !self.focus_mode) || !self.is_capturing_effective() {
+        if (self.mode != StudioMode::Live && !self.focus_mode) || !self.is_capturing_effective() {
             return;
         }
         let cap = self.host.capture_shared();
@@ -318,7 +315,7 @@ impl<H: PlatformHost> StudioController<H> {
 
         self.sync_live_meter(ui);
 
-        if self.mode == 2 {
+        if self.mode == StudioMode::Live {
             let scale = self.chart_scale(ui);
             let (lw, lh) = live_dims(self.is_narrow_charts(ui));
             let hist_vec: Vec<LiveHistoryPoint> = self.live_hist.iter().copied().collect();

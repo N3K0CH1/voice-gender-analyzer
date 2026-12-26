@@ -390,8 +390,14 @@ public final class AudioMediaHelper {
         if ("file".equalsIgnoreCase(scheme) || (scheme == null && uri.getPath() != null && uri.getPath().startsWith("/"))) {
             File f = resolveLocalFileUri(ctx, uri);
             ParcelFileDescriptor pfd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
-            int fd = pfd.detachFd();
-            return new DetachedFd(fd, 0L, f.length());
+            try {
+                int fd = pfd.detachFd();
+                return new DetachedFd(fd, 0L, f.length());
+            } catch (Throwable t) {
+                try { pfd.close(); } catch (Throwable ignored) {}
+                if (t instanceof IOException) throw (IOException) t;
+                throw new IOException(t.getMessage(), t);
+            }
         }
         if ("content".equalsIgnoreCase(scheme)) {
             AssetFileDescriptor afd;
@@ -568,15 +574,52 @@ public final class AudioMediaHelper {
         MediaCodec codec = null;
         AssetFileDescriptor afd = null;
         ParcelFileDescriptor pfd = null;
+        File tempSpool = null;
         try {
             String scheme = (uri != null) ? uri.getScheme() : null;
             if ("content".equalsIgnoreCase(scheme)) {
-                afd = ctx.getContentResolver().openAssetFileDescriptor(uri, "r");
-                if (afd == null) {
-                    throw new FileNotFoundException("Cannot open asset descriptor for media decode.");
+                boolean dataSourceSet = false;
+                try {
+                    afd = ctx.getContentResolver().openAssetFileDescriptor(uri, "r");
+                    if (afd != null) {
+                        // API 24+ native overload preserves startOffset even when declaredLength < 0
+                        extractor.setDataSource(afd);
+                        dataSourceSet = true;
+                    }
+                } catch (Throwable t) {
+                    if (isPermissionDeniedError(t)) {
+                        throw t;
+                    }
+                    if (afd != null) {
+                        try { afd.close(); } catch (Throwable ignored) {}
+                        afd = null;
+                    }
                 }
-                // API 24+ native overload preserves startOffset even when declaredLength < 0
-                extractor.setDataSource(afd);
+                if (!dataSourceSet) {
+                    // Release potentially tainted extractor before retrying on spooled file
+                    try { extractor.release(); } catch (Exception ignored) {}
+                    extractor = new MediaExtractor();
+                    // Stream bounded content directly into private cache file (~128 KB RAM, single temp file)
+                    tempSpool = File.createTempFile("vga_mc_", ".tmp", ctx.getCacheDir());
+                    try (InputStream raw = openUriInputStream(ctx, uri);
+                         BufferedInputStream bis = new BufferedInputStream(raw, IO_BUFFER_BYTES);
+                         FileOutputStream fos = new FileOutputStream(tempSpool);
+                         BufferedOutputStream bos = new BufferedOutputStream(fos, IO_BUFFER_BYTES)) {
+                        byte[] copyBuf = new byte[IO_BUFFER_BYTES];
+                        int total = 0;
+                        int n;
+                        while ((n = bis.read(copyBuf)) > 0) {
+                            total += n;
+                            if (total > MAX_FILE_BYTES) {
+                                throw new IOException("Audio file is larger than 80 MB limit.");
+                            }
+                            bos.write(copyBuf, 0, n);
+                        }
+                        bos.flush();
+                    }
+                    pfd = ParcelFileDescriptor.open(tempSpool, ParcelFileDescriptor.MODE_READ_ONLY);
+                    extractor.setDataSource(pfd.getFileDescriptor());
+                }
             } else {
                 pfd = openUriFileDescriptor(ctx, uri);
                 extractor.setDataSource(pfd.getFileDescriptor());
@@ -765,9 +808,14 @@ public final class AudioMediaHelper {
                 try { codec.stop(); } catch (Exception ignored) {}
                 try { codec.release(); } catch (Exception ignored) {}
             }
-            try { extractor.release(); } catch (Exception ignored) {}
+            if (extractor != null) {
+                try { extractor.release(); } catch (Exception ignored) {}
+            }
             if (afd != null) { try { afd.close(); } catch (Exception ignored) {} }
             if (pfd != null) { try { pfd.close(); } catch (Exception ignored) {} }
+            if (tempSpool != null && tempSpool.exists()) {
+                try { tempSpool.delete(); } catch (Throwable ignored) {}
+            }
         }
     }
 }

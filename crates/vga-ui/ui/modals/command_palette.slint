@@ -89,6 +89,8 @@ export component CommandPaletteOverlay inherits Rectangle {
                             color: Theme.text;
                             font-size: 13.5px;
                             single-line: true;
+                            accessible-label: I18n.s.cmd-title;
+                            accessible-placeholder-text: I18n.s.cmd-placeholder;
                             text <=> ModalState.cmd-query;
                             edited => {
                                 ModalState.cmd-selected-idx = 0;

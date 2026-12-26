@@ -15,6 +15,8 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
     ui: &AppWindow,
     ctrl: Rc<RefCell<StudioController<H>>>,
 ) {
+    crate::icons::init_icons(ui);
+    crate::theme_sync::sync_resolved_theme(ui);
     let actions = ui.global::<AppActions>();
 
     macro_rules! wire0 {
@@ -212,12 +214,6 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
             }
         });
     }
-    wire1!(on_inspect_pillar, |c, u, idx| {
-        c.hovered_pillar = if idx >= 0 { Some(idx as usize) } else { None };
-        c.motion.wake();
-        c.sync_motion_inputs(&u);
-        c.render_kinetic_canvases_to_ui(&u, false);
-    });
 
     // Interactive chart hover & click callbacks
     {

@@ -381,7 +381,7 @@ public class MainActivity extends NativeActivity {
         }
         setKeepScreenOn(true);
         final AtomicBoolean errReported = new AtomicBoolean(false);
-        boolean ok = recorder.start(micMode, new AudioEngine.LiveRecorder.ChunkSink() {
+        boolean ok = recorder.start(getApplicationContext(), micMode, new AudioEngine.LiveRecorder.ChunkSink() {
             @Override public void onStarted(boolean osDenoised) {
                 nativeOnLiveStarted(seq, osDenoised);
             }
@@ -390,8 +390,10 @@ public class MainActivity extends NativeActivity {
             }
             @Override public void onErrorCode(String code, int errNum, String detail) {
                 errReported.set(true);
+                final boolean wasWanted = liveMicWanted;
+                liveMicWanted = false;
                 setKeepScreenOn(false);
-                if (liveMicWanted && !activityPaused && !activityDestroyed) {
+                if (wasWanted && !activityPaused && !activityDestroyed) {
                     nativeOnLiveErrorCode(seq, code, errNum, detail != null ? detail : "");
                 }
             }
@@ -614,6 +616,7 @@ public class MainActivity extends NativeActivity {
         activityPaused = true;
         liveMicWanted = false;
         awaitingMicPermission = false;
+        pendingSave = null;
         loadSeq.incrementAndGet();
         player.setPaused(true);
         recorder.setPaused(true);

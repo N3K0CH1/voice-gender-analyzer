@@ -23,8 +23,8 @@ vga-core = { workspace = true, features = ["png-export", "full-codecs"] }
 vga-charts = { workspace = true, features = ["png-export"] }
 vga-app = { workspace = true, features = ["desktop"] }
 vga-ui = { workspace = true }
+vga-gpu = { workspace = true }
 arboard = { workspace = true }
-glow = { workspace = true }
 slint = { workspace = true, features = [
     "compat-1-2",
     "std",

@@ -9,7 +9,16 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'deny.toml'
+      - 'LICENSE'
+      - 'NOTICE'
+      - 'assets/fonts/OFL-*.txt'
+      - 'android/AndroidManifest.xml'
       - 'crates/*/Cargo.toml'
+      - 'crates/vga-tokens/**/*.rs'
+      - 'crates/vga-core/**/*.rs'
+      - 'crates/vga-icon/**/*.rs'
+      - 'crates/vga-charts/**/*.rs'
+      - 'crates/vga-qa/**/*.rs'
       - '.github/workflows/security.yml'
   pull_request:
     branches: [main]
@@ -17,7 +26,16 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'deny.toml'
+      - 'LICENSE'
+      - 'NOTICE'
+      - 'assets/fonts/OFL-*.txt'
+      - 'android/AndroidManifest.xml'
       - 'crates/*/Cargo.toml'
+      - 'crates/vga-tokens/**/*.rs'
+      - 'crates/vga-core/**/*.rs'
+      - 'crates/vga-icon/**/*.rs'
+      - 'crates/vga-charts/**/*.rs'
+      - 'crates/vga-qa/**/*.rs'
       - '.github/workflows/security.yml'
   workflow_dispatch:
 
@@ -67,3 +85,25 @@ jobs:
 
       - name: Verify SPDX licenses, crate bans, sources & advisories
         run: cargo deny check
+
+      - name: Verify zero-unsafe crate invariants, legal notices & manifest parity
+        run: |
+          set -euo pipefail
+          for f in \
+            crates/vga-tokens/src/lib.rs \
+            crates/vga-tokens/build.rs \
+            crates/vga-core/src/lib.rs \
+            crates/vga-icon/src/lib.rs \
+            crates/vga-icon/src/bin/gen_android_icons.rs \
+            crates/vga-charts/src/lib.rs \
+            crates/vga-qa/src/main.rs
+          do
+            grep -q '#!\[forbid(unsafe_code)\]' "$f" || { echo "Missing forbid(unsafe_code) in $f" >&2; exit 1; }
+          done
+          for f in LICENSE NOTICE assets/fonts/OFL-SpaceGrotesk.txt assets/fonts/OFL-Inter.txt assets/fonts/OFL-JetBrainsMono.txt; do
+            test -s "$f" || { echo "Missing legal notice file: $f" >&2; exit 1; }
+          done
+          grep -Fq 'N3K0CH1' NOTICE
+          CARGO_VER="$(awk -F'"' '/^version =/{print $2; exit}' Cargo.toml)"
+          MAN_VER="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml)"
+          test "$CARGO_VER" = "$MAN_VER" || { echo "Version mismatch: Cargo.toml=$CARGO_VER vs AndroidManifest=$MAN_VER" >&2; exit 1; }

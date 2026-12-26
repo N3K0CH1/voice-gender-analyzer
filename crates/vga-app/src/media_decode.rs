@@ -166,6 +166,7 @@ pub fn decode_path_with_fallback(path: &Path) -> Result<AudioData, String> {
         .read_to_end(&mut bytes)
         .map_err(|_| format!("Could not read file: {}", path.display()))?;
     if (bytes.len() as u64) > MAX_INMEM_BYTES {
+        drop(bytes);
         return decode_via_ffmpeg_fallback(path).map_err(|_| {
             "Audio file exceeds 128 MB in-memory limit and ffmpeg fallback failed.".to_string()
         });

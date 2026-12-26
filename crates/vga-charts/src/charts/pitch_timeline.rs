@@ -150,18 +150,23 @@ fn draw_pitch_timeline_static(
     }
 
     let max_ticks = (pw / 38.0).floor().max(3.0) as f64;
-    let raw_step = (t_max / max_ticks).max(1.0);
-    let dt_step = [1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0, 60.0]
+    let raw_step = (t_max / max_ticks).max(0.25);
+    let dt_step = [0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0, 60.0]
         .into_iter()
         .find(|&s| s >= raw_step)
         .unwrap_or_else(|| (raw_step / 10.0).ceil() * 10.0);
     let mut t_tick = 0.0f64;
-    while t_tick <= t_max + 0.01 {
+    while t_tick <= t_max + 0.005 {
         let gx = x_of(t_tick);
         c.draw_line(gx, py0 + 1.0, gx, py0 + ph - 1.0, pal.grid.color(100), 1.0);
+        let tick_lbl = if dt_step < 1.0 {
+            format!("{t_tick:.1}s")
+        } else {
+            format!("{t_tick:.0}s")
+        };
         draw_text_c(
             c,
-            &format!("{t_tick:.0}s"),
+            &tick_lbl,
             gx - 16.0,
             py0 + ph + 5.0,
             32.0,
@@ -180,7 +185,10 @@ fn draw_pitch_timeline_static(
         .map(|p| if p.rms.is_finite() { p.rms } else { 0.0 })
         .fold(0.01f64, f64::max);
     let sil_h = ph * 0.21;
-    let sil_col = pal.chart_bg.blend(pal.mint, 0.34).opaque();
+    let sil_col = pal
+        .chart_bg
+        .blend(pal.mint, if pal.high_contrast { 0.72 } else { 0.34 })
+        .opaque();
     let step_rms = (res.pitch_curve.len() / (pw as usize).max(1)).max(1);
     let mut pb_rms = PathBuilder::new();
     let mut i = 0;
@@ -280,8 +288,14 @@ fn draw_pitch_timeline_static(
         c.fill_circle(dx, dy, 2.2, zone_cols[zi].opaque());
     }
 
-    // Translucent backing pills behind reference band labels (drawn AFTER contour so text is always legible!)
-    let pill_bg = pal.chart_bg.color(if pal.dark { 205 } else { 222 });
+    // Translucent backing pills behind reference band labels (opaque in WCAG AAA HC!)
+    let pill_bg = pal.chart_bg.color(if pal.high_contrast {
+        255
+    } else if pal.dark {
+        205
+    } else {
+        222
+    });
     let max_pill_w = Some((pw - 12.0).max(32.0));
     let fb_x0 = px0 + 6.0;
     let fb_y0 = yf_hi + 3.0;

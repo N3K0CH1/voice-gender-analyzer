@@ -6,7 +6,7 @@ use vga_core::{
     U_CHART_RES, U_NOT_MEASURED, U_VTL_SUB, U_YOU_WORD,
 };
 use crate::palette::{Canvas, ThemePalette};
-use crate::text::{draw_pill_badge_c, draw_text_c, draw_tooltip_c, measure_text_width, TextAlign};
+use crate::text::{draw_text_c, draw_tooltip_c, measure_text_width, TextAlign};
 use super::{fin_hover, new_scaled_pixmap, RenderedImage};
 
 /// Cached VTL Ladder base.
@@ -126,10 +126,16 @@ fn draw_vtl_ladder_core(
         c.fill_round_rect(xu - 3.0, bar_y - 3.0, 6.0, bar_h + 6.0, 3.0, pal.needle.opaque());
         c.stroke_round_rect(xu - 3.0, bar_y - 3.0, 6.0, bar_h + 6.0, 3.0, pal.mint.opaque(), 1.2);
         let lbl = format!("{:.2} cm", res.vtl_cm);
-        let bw = measure_text_width(&lbl, 10.0, true) + 12.0;
-        let bx = (xu - bw * 0.5).clamp(vx0, (vx0 + vw - bw).max(vx0));
-        let pill_y = (bar_y + bar_h + 20.0).min(y + h - 20.0);
-        draw_pill_badge_c(
+        let max_bw = (vw - 4.0).max(36.0);
+        let bw = (measure_text_width(&lbl, 10.0, true) + 12.0).min(max_bw);
+        let below_y = bar_y + bar_h + 20.0;
+        let (bx, pill_y) = if below_y + 18.0 <= y + h - 2.0 {
+            ((xu - bw * 0.5).clamp(vx0, (vx0 + vw - bw).max(vx0)), below_y)
+        } else {
+            // Compact height: dock readout cleanly on the right above the bar so tick labels stay clear
+            ((vx0 + vw - bw).max(vx0), (bar_y - 22.0).max(y + 4.0))
+        };
+        crate::text::draw_pill_badge_clamped_c(
             c,
             bx,
             pill_y,
@@ -140,6 +146,7 @@ fn draw_vtl_ladder_core(
             pal.mint,
             6.0,
             18.0,
+            Some(max_bw),
         );
     }
 

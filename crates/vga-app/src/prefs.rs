@@ -113,21 +113,48 @@ impl AppPrefs {
     }
 
     pub fn serialize_ini(&self) -> String {
+        let lang = if VGA_LANG_CODES.contains(&self.lang.as_str()) {
+            self.lang.as_str()
+        } else {
+            "en"
+        };
+        let expl = if matches!(self.expl.as_str(), "beginner" | "combined" | "expert") {
+            self.expl.as_str()
+        } else {
+            "combined"
+        };
+        let identity = if matches!(self.identity.as_str(), "female" | "male" | "nonbinary") {
+            self.identity.as_str()
+        } else {
+            ""
+        };
+        let accent = match self.accent_variant.trim().to_ascii_lowercase().as_str() {
+            "aurora" => "aurora",
+            "velvet" | "ember" => "velvet",
+            "mint" => "mint",
+            "mono" | "monochrome" => "mono",
+            _ => "prism",
+        };
+        let glow = match self.glow_intensity.trim().to_ascii_lowercase().as_str() {
+            "none" => "none",
+            "subtle" => "subtle",
+            "ultra" => "ultra",
+            _ => "vivid",
+        };
+        let auto_stop = if matches!(self.auto_stop_s, 0 | 10 | 15 | 30 | 60) {
+            self.auto_stop_s
+        } else {
+            0
+        };
         format!(
-            "lang={}\ntheme={}\nexpl={}\nidentity={}\nidentity_confirmed={}\ngate_idx={}\nauto_stop={}\nauto_boost={}\nscale={}\nmic_mode={}\naccent={}\nhigh_contrast={}\nglow={}\ncompact_density={}\ncompact_hero={}\ninspector={}\n",
-            self.lang,
+            "lang={lang}\ntheme={}\nexpl={expl}\nidentity={identity}\nidentity_confirmed={}\ngate_idx={}\nauto_stop={auto_stop}\nauto_boost={}\nscale={}\nmic_mode={}\naccent={accent}\nhigh_contrast={}\nglow={glow}\ncompact_density={}\ncompact_hero={}\ninspector={}\n",
             if self.dark { "dark" } else { "light" },
-            self.expl,
-            self.identity,
             if self.identity_confirmed { 1 } else { 0 },
-            self.gate_idx,
-            self.auto_stop_s,
+            self.gate_idx.min(2),
             if self.auto_boost { 1 } else { 0 },
-            self.ui_scale_pct,
+            normalize_scale_pct(self.ui_scale_pct),
             self.android_mic_mode.min(1),
-            self.accent_variant,
             if self.high_contrast { 1 } else { 0 },
-            self.glow_intensity,
             if self.compact_density { 1 } else { 0 },
             if self.compact_hero { 1 } else { 0 },
             if self.inspector_open { 1 } else { 0 },
@@ -135,6 +162,16 @@ impl AppPrefs {
     }
 
     pub fn parse_ini(txt: &str) -> Self {
+        fn parse_bool_ini(v: &str, default: bool) -> bool {
+            if let Ok(n) = v.parse::<i32>() {
+                return n != 0;
+            }
+            match v.to_ascii_lowercase().as_str() {
+                "true" | "yes" | "on" => true,
+                "false" | "no" | "off" => false,
+                _ => default,
+            }
+        }
         let txt = txt.strip_prefix('\u{FEFF}').unwrap_or(txt);
         let mut p = Self::default();
         let mut saw_idc = false;
@@ -172,7 +209,7 @@ impl AppPrefs {
                 }
                 "identity_confirmed" => {
                     saw_idc = true;
-                    p.identity_confirmed = v.parse::<i32>().unwrap_or(0) != 0;
+                    p.identity_confirmed = parse_bool_ini(v, false);
                 }
                 "gate_idx" | "gate" => {
                     if let Ok(gi) = v.parse::<usize>() {
@@ -189,7 +226,7 @@ impl AppPrefs {
                     }
                 }
                 "auto_boost" | "boost" => {
-                    p.auto_boost = v.parse::<i32>().unwrap_or(1) != 0;
+                    p.auto_boost = parse_bool_ini(v, true);
                 }
                 "scale" => {
                     if let Ok(sc) = v.parse::<i32>() {
@@ -203,27 +240,31 @@ impl AppPrefs {
                         }
                     }
                 }
-                "accent" | "atmosphere" => {
-                    if matches!(v, "prism" | "aurora" | "velvet" | "mint" | "mono") {
-                        p.accent_variant = v.to_string();
-                    }
-                }
+                "accent" | "atmosphere" => match v.to_ascii_lowercase().as_str() {
+                    "prism" => p.accent_variant = "prism".to_string(),
+                    "aurora" => p.accent_variant = "aurora".to_string(),
+                    "velvet" | "ember" => p.accent_variant = "velvet".to_string(),
+                    "mint" => p.accent_variant = "mint".to_string(),
+                    "mono" | "monochrome" => p.accent_variant = "mono".to_string(),
+                    _ => {}
+                },
                 "high_contrast" => {
-                    p.high_contrast = v.parse::<i32>().unwrap_or(0) != 0;
+                    p.high_contrast = parse_bool_ini(v, false);
                 }
                 "glow" | "glow_intensity" => {
-                    if matches!(v, "none" | "subtle" | "vivid" | "ultra") {
-                        p.glow_intensity = v.to_string();
+                    let gl = v.to_ascii_lowercase();
+                    if matches!(gl.as_str(), "none" | "subtle" | "vivid" | "ultra") {
+                        p.glow_intensity = gl;
                     }
                 }
                 "compact_density" => {
-                    p.compact_density = v.parse::<i32>().unwrap_or(0) != 0;
+                    p.compact_density = parse_bool_ini(v, false);
                 }
                 "compact_hero" => {
-                    p.compact_hero = v.parse::<i32>().unwrap_or(0) != 0;
+                    p.compact_hero = parse_bool_ini(v, false);
                 }
                 "inspector" | "inspector_open" => {
-                    p.inspector_open = v.parse::<i32>().unwrap_or(0) != 0;
+                    p.inspector_open = parse_bool_ini(v, false);
                 }
                 _ => {}
             }

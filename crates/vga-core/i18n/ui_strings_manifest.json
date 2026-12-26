@@ -1,0 +1,690 @@
+[
+  {
+    "field": "app_title",
+    "source": "u:U_APP_TITLE"
+  },
+  {
+    "field": "open_audio",
+    "source": "u:U_OPEN_AUDIO"
+  },
+  {
+    "field": "live_record",
+    "source": "u:U_LIVE_RECORD"
+  },
+  {
+    "field": "tab_overview",
+    "source": "u:U_TAB_OVERVIEW"
+  },
+  {
+    "field": "tab_coaching",
+    "source": "u:U_TAB_COACHING"
+  },
+  {
+    "field": "tab_pitch",
+    "source": "u:U_TAB_PITCH"
+  },
+  {
+    "field": "tab_formants",
+    "source": "u:U_TAB_FORMANTS"
+  },
+  {
+    "field": "tab_details",
+    "source": "u:U_TAB_DETAILS"
+  },
+  {
+    "field": "tab_journey",
+    "source": "x:X_TAB_JOURNEY"
+  },
+  {
+    "field": "export_btn",
+    "source": "u:U_EXPORT_BTN"
+  },
+  {
+    "field": "welcome_desc",
+    "source": "u:U_WELCOME_DESC",
+    "android": "x:X_AND_WELCOME_DESC"
+  },
+  {
+    "field": "choose_file",
+    "source": "u:U_CHOOSE_FILE"
+  },
+  {
+    "field": "record_live",
+    "source": "u:U_RECORD_LIVE"
+  },
+  {
+    "field": "analyzing",
+    "source": "u:U_ANALYZING"
+  },
+  {
+    "field": "trust_offline",
+    "source": "d:DS_TRUST_OFFLINE"
+  },
+  {
+    "field": "trust_formats",
+    "source": "d:DS_TRUST_FORMATS",
+    "android": "x:X_AND_FORMATS_PILL"
+  },
+  {
+    "field": "trust_pillars",
+    "source": "d:DS_TRUST_PILLARS"
+  },
+  {
+    "field": "hint_shortcuts",
+    "source": "u:U_HINT_SHORTCUTS"
+  },
+  {
+    "field": "female_likelihood",
+    "source": "u:U_FEMALE_LIKELIHOOD"
+  },
+  {
+    "field": "male_likelihood",
+    "source": "u:U_MALE_LIKELIHOOD"
+  },
+  {
+    "field": "gauge_l",
+    "source": "u:U_GAUGE_L"
+  },
+  {
+    "field": "gauge_m",
+    "source": "u:U_GAUGE_M"
+  },
+  {
+    "field": "gauge_r",
+    "source": "u:U_GAUGE_R"
+  },
+  {
+    "field": "play_btn",
+    "source": "d:DS_PLAY_BTN"
+  },
+  {
+    "field": "pause_btn",
+    "source": "d:DS_PAUSE_BTN"
+  },
+  {
+    "field": "goal_short",
+    "source": "d:DS_GOAL_SHORT"
+  },
+  {
+    "field": "boost_on",
+    "source": "d:DS_BOOST_ON"
+  },
+  {
+    "field": "boost_off",
+    "source": "d:DS_BOOST_OFF"
+  },
+  {
+    "field": "summary_title",
+    "source": "u:U_SUMMARY_TITLE"
+  },
+  {
+    "field": "expl_beg",
+    "source": "u:U_EXPL_BEG"
+  },
+  {
+    "field": "expl_comb",
+    "source": "u:U_EXPL_COMB"
+  },
+  {
+    "field": "expl_exp",
+    "source": "u:U_EXPL_EXP"
+  },
+  {
+    "field": "coach_callout",
+    "source": "u:U_COACH_CALLOUT"
+  },
+  {
+    "field": "obs_title",
+    "source": "u:U_OBS_TITLE"
+  },
+  {
+    "field": "coach_title",
+    "source": "u:U_COACH_TITLE"
+  },
+  {
+    "field": "coach_desc",
+    "source": "u:U_COACH_DESC"
+  },
+  {
+    "field": "id_f",
+    "source": "u:U_ID_F"
+  },
+  {
+    "field": "id_m",
+    "source": "u:U_ID_M"
+  },
+  {
+    "field": "id_nb",
+    "source": "u:U_ID_NB"
+  },
+  {
+    "field": "hide_tips",
+    "source": "u:U_HIDE_TIPS"
+  },
+  {
+    "field": "locked_msg",
+    "source": "u:U_LOCKED_MSG"
+  },
+  {
+    "field": "drill_lbl",
+    "source": "u:U_DRILL_LBL"
+  },
+  {
+    "field": "practice_live",
+    "source": "u:U_PRACTICE_LIVE"
+  },
+  {
+    "field": "practice_focus",
+    "source": "x:X_PRACTICE_FOCUS"
+  },
+  {
+    "field": "copy_report",
+    "source": "u:U_COPY_REPORT"
+  },
+  {
+    "field": "copied",
+    "source": "u:U_COPIED"
+  },
+  {
+    "field": "det_sec1",
+    "source": "u:U_DET_SEC1"
+  },
+  {
+    "field": "det_sec2",
+    "source": "u:U_DET_SEC2"
+  },
+  {
+    "field": "det_sec3",
+    "source": "u:U_DET_SEC3"
+  },
+  {
+    "field": "det_noseg",
+    "source": "u:U_DET_NOSEG"
+  },
+  {
+    "field": "col_win",
+    "source": "u:U_COL_WIN"
+  },
+  {
+    "field": "col_f0",
+    "source": "u:U_COL_F0"
+  },
+  {
+    "field": "col_rms",
+    "source": "lit:RMS"
+  },
+  {
+    "field": "col_hnr",
+    "source": "u:U_COL_HNR"
+  },
+  {
+    "field": "col_fmt",
+    "source": "u:U_COL_FMT"
+  },
+  {
+    "field": "col_locf",
+    "source": "u:U_COL_LOCF"
+  },
+  {
+    "field": "rpt_date",
+    "source": "u:U_RPT_DATE"
+  },
+  {
+    "field": "live_title",
+    "source": "u:U_LIVE_TITLE"
+  },
+  {
+    "field": "prompt_mode",
+    "source": "u:U_PROMPT_MODE"
+  },
+  {
+    "field": "active_drill",
+    "source": "d:DS_ACTIVE_DRILL"
+  },
+  {
+    "field": "start_rec",
+    "source": "u:U_START_REC"
+  },
+  {
+    "field": "stop_reeval",
+    "source": "u:U_STOP_REEVAL"
+  },
+  {
+    "field": "back_btn",
+    "source": "u:U_BACK"
+  },
+  {
+    "field": "cancel_btn",
+    "source": "d:DS_CANCEL"
+  },
+  {
+    "field": "set_title",
+    "source": "u:U_SET_TITLE"
+  },
+  {
+    "field": "set_lang",
+    "source": "u:U_SET_LANG"
+  },
+  {
+    "field": "set_theme",
+    "source": "u:U_SET_THEME"
+  },
+  {
+    "field": "set_expl",
+    "source": "u:U_SET_EXPL"
+  },
+  {
+    "field": "set_scale",
+    "source": "u:U_SET_SCALE"
+  },
+  {
+    "field": "set_identity",
+    "source": "d:DS_SET_IDENTITY"
+  },
+  {
+    "field": "set_grp2",
+    "source": "u:U_SET_GRP2"
+  },
+  {
+    "field": "set_mic",
+    "source": "u:U_SET_MIC"
+  },
+  {
+    "field": "set_out",
+    "source": "u:U_SET_OUT"
+  },
+  {
+    "field": "set_boost",
+    "source": "u:U_SET_BOOST"
+  },
+  {
+    "field": "set_refr",
+    "source": "u:U_SET_REFR"
+  },
+  {
+    "field": "refr_btn",
+    "source": "u:U_REFR_BTN"
+  },
+  {
+    "field": "set_auto",
+    "source": "u:U_SET_AUTO"
+  },
+  {
+    "field": "manual_lbl",
+    "source": "u:U_MANUAL"
+  },
+  {
+    "field": "set_gate",
+    "source": "u:U_SET_GATE"
+  },
+  {
+    "field": "set_gate_sub",
+    "source": "u:U_SET_GATE_SUB"
+  },
+  {
+    "field": "gate_0",
+    "source": "u:U_GATE_0"
+  },
+  {
+    "field": "gate_1",
+    "source": "u:U_GATE_1"
+  },
+  {
+    "field": "gate_2",
+    "source": "u:U_GATE_2"
+  },
+  {
+    "field": "reset_def",
+    "source": "d:DS_RESET_DEF"
+  },
+  {
+    "field": "mic_mode_filter",
+    "source": "x:X_AND_MIC_MODE_FILTER"
+  },
+  {
+    "field": "mic_mode_raw",
+    "source": "x:X_AND_MIC_MODE_RAW"
+  },
+  {
+    "field": "mic_mode_hint_filter",
+    "source": "x:X_AND_MIC_MODE_HINT_FILTER"
+  },
+  {
+    "field": "mic_mode_hint_raw",
+    "source": "x:X_AND_MIC_MODE_HINT_RAW"
+  },
+  {
+    "field": "help_title",
+    "source": "u:U_HELP_TITLE"
+  },
+  {
+    "field": "author_badge",
+    "source": "u:U_AUTHOR_BADGE"
+  },
+  {
+    "field": "help_about",
+    "source": "u:U_HELP_ABOUT"
+  },
+  {
+    "field": "help_app_k",
+    "source": "u:U_HELP_APP_K"
+  },
+  {
+    "field": "help_ver_k",
+    "source": "u:U_HELP_VER_K"
+  },
+  {
+    "field": "help_auth_k",
+    "source": "u:U_HELP_AUTH_K"
+  },
+  {
+    "field": "help_eng_k",
+    "source": "u:U_HELP_ENG_K"
+  },
+  {
+    "field": "help_eng_v",
+    "source": "u:U_HELP_ENG_V"
+  },
+  {
+    "field": "help_guide",
+    "source": "u:U_HELP_GUIDE"
+  },
+  {
+    "field": "g1_t",
+    "source": "u:U_G1_T"
+  },
+  {
+    "field": "g1_s",
+    "source": "u:U_G1_S",
+    "android": "x:X_AND_GUIDE_STEP1_SUB"
+  },
+  {
+    "field": "g2_t",
+    "source": "u:U_G2_T"
+  },
+  {
+    "field": "g2_s",
+    "source": "u:U_G2_S"
+  },
+  {
+    "field": "g3_t",
+    "source": "u:U_G3_T"
+  },
+  {
+    "field": "g3_s",
+    "source": "u:U_G3_S"
+  },
+  {
+    "field": "close_lbl",
+    "source": "u:U_CLOSE"
+  },
+  {
+    "field": "onb_title",
+    "source": "d:DS_ONB_TITLE"
+  },
+  {
+    "field": "onb_sub",
+    "source": "d:DS_ONB_SUB"
+  },
+  {
+    "field": "onb_female",
+    "source": "d:DS_ONB_FEMALE"
+  },
+  {
+    "field": "onb_female_desc",
+    "source": "d:DS_ONB_FEMALE_DESC"
+  },
+  {
+    "field": "onb_male",
+    "source": "d:DS_ONB_MALE"
+  },
+  {
+    "field": "onb_male_desc",
+    "source": "d:DS_ONB_MALE_DESC"
+  },
+  {
+    "field": "onb_nb",
+    "source": "d:DS_ONB_NB"
+  },
+  {
+    "field": "onb_nb_desc",
+    "source": "d:DS_ONB_NB_DESC"
+  },
+  {
+    "field": "exp_audio_t",
+    "source": "u:U_EXP_AUDIO_T"
+  },
+  {
+    "field": "exp_audio_s",
+    "source": "u:U_EXP_AUDIO_S"
+  },
+  {
+    "field": "exp_img_t",
+    "source": "u:U_EXP_IMG_T"
+  },
+  {
+    "field": "exp_img_s",
+    "source": "u:U_EXP_IMG_S"
+  },
+  {
+    "field": "exp_txt_t",
+    "source": "u:U_EXP_TXT_T"
+  },
+  {
+    "field": "exp_txt_s",
+    "source": "u:U_EXP_TXT_S"
+  },
+  {
+    "field": "exp_json_t",
+    "source": "u:U_EXP_JSON_T"
+  },
+  {
+    "field": "exp_json_s",
+    "source": "u:U_EXP_JSON_S"
+  },
+  {
+    "field": "save_lbl",
+    "source": "d:DS_SAVE"
+  },
+  {
+    "field": "share_lbl",
+    "source": "x:X_AND_SHARE"
+  },
+  {
+    "field": "lang_title",
+    "source": "d:DS_LANG_TITLE"
+  },
+  {
+    "field": "takes_title",
+    "source": "d:DS_TAKES_TITLE"
+  },
+  {
+    "field": "version_str",
+    "source": "version"
+  },
+  {
+    "field": "click_timeline_hint",
+    "source": "d:DS_CLICK_TIMELINE_HINT",
+    "android": "x:X_AND_TAP_SEGMENT_HINT"
+  },
+  {
+    "field": "focus_title",
+    "source": "x:X_FOCUS_TITLE"
+  },
+  {
+    "field": "focus_badge",
+    "source": "x:X_FOCUS_BADGE"
+  },
+  {
+    "field": "focus_exit",
+    "source": "x:X_FOCUS_EXIT"
+  },
+  {
+    "field": "focus_return",
+    "source": "x:X_FOCUS_RETURN"
+  },
+  {
+    "field": "focus_open",
+    "source": "x:X_FOCUS_OPEN"
+  },
+  {
+    "field": "theme_obsidian",
+    "source": "x:X_THEME_OBSIDIAN"
+  },
+  {
+    "field": "theme_porcelain",
+    "source": "x:X_THEME_PORCELAIN"
+  },
+  {
+    "field": "set_atmosphere",
+    "source": "x:X_SET_ATMOSPHERE"
+  },
+  {
+    "field": "set_atmosphere_desc",
+    "source": "x:X_SET_ATMOSPHERE_DESC"
+  },
+  {
+    "field": "atmo_prism",
+    "source": "x:X_SET_ATMO_PRISM"
+  },
+  {
+    "field": "atmo_aurora",
+    "source": "x:X_SET_ATMO_AURORA"
+  },
+  {
+    "field": "atmo_velvet",
+    "source": "x:X_SET_ATMO_VELVET"
+  },
+  {
+    "field": "atmo_mint",
+    "source": "x:X_SET_ATMO_MINT"
+  },
+  {
+    "field": "atmo_mono",
+    "source": "x:X_SET_ATMO_MONO"
+  },
+  {
+    "field": "set_high_contrast",
+    "source": "x:X_SET_HIGH_CONTRAST"
+  },
+  {
+    "field": "set_high_contrast_desc",
+    "source": "x:X_SET_HIGH_CONTRAST_DESC"
+  },
+  {
+    "field": "set_glow",
+    "source": "x:X_SET_GLOW"
+  },
+  {
+    "field": "glow_none",
+    "source": "x:X_SET_GLOW_NONE"
+  },
+  {
+    "field": "glow_subtle",
+    "source": "x:X_SET_GLOW_SUBTLE"
+  },
+  {
+    "field": "glow_vivid",
+    "source": "x:X_SET_GLOW_VIVID"
+  },
+  {
+    "field": "glow_ultra",
+    "source": "x:X_SET_GLOW_ULTRA"
+  },
+  {
+    "field": "set_density",
+    "source": "x:X_SET_DENSITY"
+  },
+  {
+    "field": "density_comfort",
+    "source": "x:X_SET_DENSITY_COMFORT"
+  },
+  {
+    "field": "density_compact",
+    "source": "x:X_SET_DENSITY_COMPACT"
+  },
+  {
+    "field": "set_live_preview",
+    "source": "x:X_SET_LIVE_PREVIEW"
+  },
+  {
+    "field": "inspector_title",
+    "source": "x:X_INSPECTOR_TITLE"
+  },
+  {
+    "field": "inspector_pull",
+    "source": "x:X_INSPECTOR_PULL"
+  },
+  {
+    "field": "inspector_pipeline",
+    "source": "x:X_INSPECTOR_PIPELINE"
+  },
+  {
+    "field": "inspector_controls",
+    "source": "x:X_INSPECTOR_CONTROLS"
+  },
+  {
+    "field": "inspector_set_base",
+    "source": "x:X_INSPECTOR_SET_BASE"
+  },
+  {
+    "field": "inspector_open",
+    "source": "x:X_INSPECTOR_OPEN"
+  },
+  {
+    "field": "cmd_placeholder",
+    "source": "x:X_CMD_PLACEHOLDER"
+  },
+  {
+    "field": "cmd_title",
+    "source": "x:X_CMD_TITLE"
+  },
+  {
+    "field": "journey_subtitle",
+    "source": "x:X_JOURNEY_SUBTITLE"
+  },
+  {
+    "field": "journey_hide_sky",
+    "source": "x:X_JOURNEY_HIDE_SKY"
+  },
+  {
+    "field": "journey_show_sky",
+    "source": "x:X_JOURNEY_SHOW_SKY"
+  },
+  {
+    "field": "journey_best_align",
+    "source": "x:X_JOURNEY_BEST_ALIGN"
+  },
+  {
+    "field": "journey_steadiest",
+    "source": "x:X_JOURNEY_STEADIEST"
+  },
+  {
+    "field": "journey_takes_count",
+    "source": "x:X_JOURNEY_TAKES_COUNT"
+  },
+  {
+    "field": "journey_empty",
+    "source": "x:X_JOURNEY_EMPTY"
+  },
+  {
+    "field": "streak_in_goal",
+    "source": "x:X_STREAK_IN_GOAL"
+  },
+  {
+    "field": "breakthrough_lbl",
+    "source": "x:X_BREAKTHROUGH"
+  },
+  {
+    "field": "clip_alert",
+    "source": "x:X_CLIP_ALERT"
+  },
+  {
+    "field": "offline_shield",
+    "source": "x:X_OFFLINE_SHIELD"
+  },
+  {
+    "field": "collapse_hero",
+    "source": "x:X_COLLAPSE_HERO"
+  }
+]

@@ -19,9 +19,6 @@ export component GlassSurface inherits Rectangle {
     border-width: Theme.high-contrast ? 1.5px : 1px;
     border-color: surface-border;
     backdrop-blur: blur-amount;
-    inner-shadow-blur: (show-specular && !Theme.high-contrast) ? 1px : 0px;
-    inner-shadow-offset-y: (show-specular && !Theme.high-contrast) ? 1px : 0px;
-    inner-shadow-color: (show-specular && !Theme.high-contrast) ? Theme.specular-top : transparent;
     drop-shadow-blur: Theme.surface-shadow-blur;
     drop-shadow-offset-y: Theme.dark ? 4px : 6px;
     drop-shadow-color: Theme.surface-shadow-color;
@@ -55,9 +52,6 @@ export component StudioCard inherits Rectangle {
     background: selected ? Theme.card-selected : (is-hovered ? Theme.card-hover : bg);
     border-width: Theme.high-contrast ? 1.5px : 1px;
     border-color: selected ? Theme.accent-b : (is-hovered ? Theme.border-strong : bdr);
-    inner-shadow-blur: Theme.high-contrast ? 0px : 1px;
-    inner-shadow-offset-y: Theme.high-contrast ? 0px : 1px;
-    inner-shadow-color: Theme.high-contrast ? transparent : Theme.specular-top;
     drop-shadow-blur: Theme.high-contrast ? 0px
         : (selected
             ? (16px * Theme.glow-strength + 6px)
@@ -155,9 +149,6 @@ export component GlassTooltipOverlay inherits Rectangle {
         border-width: 1px;
         border-color: Theme.border-strong;
         backdrop-blur: Theme.blur-chrome;
-        inner-shadow-blur: Theme.high-contrast ? 0px : 1px;
-        inner-shadow-offset-y: Theme.high-contrast ? 0px : 1px;
-        inner-shadow-color: Theme.specular-top;
         drop-shadow-blur: Theme.high-contrast ? 0px : 16px;
         drop-shadow-offset-y: Theme.high-contrast ? 0px : 4px;
         drop-shadow-color: Theme.shadow-deep;

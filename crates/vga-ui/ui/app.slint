@@ -3,6 +3,7 @@
 // Vocal Core Horizon + Slide-in Acoustic Inspector + Focus Practice Mirror + Voice Journey Observatory.
 
 import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
 import {
     UiStrings, PillarItem, CoachCardItem, KpiItem, MetricRow, SegmentRow,
     TakeItem, JourneyTakeItem, SatellitePill, CommandItem, LangItem, PromptItem
@@ -25,7 +26,6 @@ import { SettingsView } from "views/settings_view.slint";
 import { AcousticInspectorDrawer } from "views/inspector.slint";
 import { FocusModeOverlay } from "views/focus_mode.slint";
 import { OnboardingModal } from "modals/onboarding.slint";
-import { SettingsModal } from "modals/settings.slint";
 import { HelpModal } from "modals/help.slint";
 import { CommandPaletteOverlay } from "modals/command_palette.slint";
 import {
@@ -34,7 +34,7 @@ import {
 } from "modals/popovers.slint";
 
 export {
-    Theme, I18n, LayoutState, PrefsState, ModalState, ResultState, TooltipState, AppActions,
+    Theme, Icons, I18n, LayoutState, PrefsState, ModalState, ResultState, TooltipState, AppActions,
     UiStrings, PillarItem, CoachCardItem, KpiItem, MetricRow, SegmentRow,
     TakeItem, JourneyTakeItem, SatellitePill, CommandItem, LangItem, PromptItem
 }
@@ -576,7 +576,6 @@ export component AppWindow inherits Window {
         if ModalState.show-takes-menu: TakesPopover { width: 100%; height: 100%; }
         if ModalState.show-prompt-menu: PromptPopover { width: 100%; height: 100%; has-active-drill: root.has-active-drill; }
         if ModalState.show-cmd-palette: CommandPaletteOverlay { width: 100%; height: 100%; }
-        if ModalState.show-settings: SettingsModal { width: 100%; height: 100%; }
         if ModalState.show-help: HelpModal { width: 100%; height: 100%; app-icon: root.app-icon; }
         if ModalState.show-onboarding: OnboardingModal { width: 100%; height: 100%; app-icon: root.app-icon; }
 
@@ -595,7 +594,11 @@ export component AppWindow inherits Window {
             is-error: root.toast-is-error;
             max-toast-w: max(160px, LayoutState.inner-width - 40px);
             x: LayoutState.eff-safe-left + (LayoutState.inner-width - self.width) / 2;
-            y: parent.height - self.height - ((LayoutState.mobile-layout && root.has-result) ? (72px + LayoutState.eff-safe-bottom) : (30px + LayoutState.eff-safe-bottom));
+            y: parent.height - self.height - (PrefsState.focus-mode
+                ? ((LayoutState.mobile-layout ? 84px : 80px) + LayoutState.eff-safe-bottom)
+                : ((LayoutState.mobile-layout && root.has-result)
+                    ? (72px + LayoutState.eff-safe-bottom)
+                    : (30px + LayoutState.eff-safe-bottom)));
             dismiss => { AppActions.dismiss-toast(); }
         }
 

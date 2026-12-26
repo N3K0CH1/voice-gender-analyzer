@@ -18,7 +18,7 @@ use vga_core::{
     U_TOAST_REANALYZING,
 };
 
-use super::{DirtyFlags, StudioController};
+use super::{DirtyFlags, StudioController, StudioMode};
 use crate::host::{AnalysisOk, AnalysisOutcome, PlatformHost};
 use crate::{AppWindow, ModalState};
 
@@ -120,6 +120,7 @@ impl<H: PlatformHost> StudioController<H> {
             self.host.stop_live_mic();
             self.clear_live_capture_state();
         }
+        ui.set_live_active(false);
         self.analyzing = true;
         ui.set_is_analyzing(true);
         true
@@ -397,6 +398,7 @@ impl<H: PlatformHost> StudioController<H> {
         let cap = self.host.capture_shared();
         cap.active.store(false, Ordering::Release);
         self.live_active_flag = false;
+        ui.set_live_active(false);
         let mut pcm = cap.clone_all_pcm();
         let li = lang_idx(&self.prefs.lang);
         if pcm.len() < 11025 {
@@ -670,7 +672,7 @@ impl<H: PlatformHost> StudioController<H> {
                         self.focus_mode = false;
                         self.motion.set_focus_mode(false);
                     }
-                    self.mode = 1;
+                    self.mode = StudioMode::Result;
                     ui.invoke_scroll_content_top();
                 }
                 self.anim_result_t = if is_reanalysis { 1.0 } else { 0.0 };

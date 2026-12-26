@@ -97,7 +97,7 @@ jobs:
       - name: Build portable Linux ELF64 binary
         run: bash scripts/build_linux.sh
 
-      - name: Run vga-qa (Linux ELF64, 16 langs, 7+96s formats, 37 GUI shots)
+      - name: Run vga-qa (Linux ELF64, 16 langs, 7+96s formats, 39 GUI shots)
         run: cargo run --profile qa -p vga-qa -- --only linux .
 
       - name: Upload Linux CI artifact
@@ -126,8 +126,8 @@ jobs:
           components: clippy
           cache-key: windows-release
 
-      - name: Clippy vga-desktop for x86_64-pc-windows-gnu
-        run: cargo clippy --target x86_64-pc-windows-gnu -p vga-desktop --all-targets -- -D warnings
+      - name: Clippy vga-gpu & vga-desktop for x86_64-pc-windows-gnu
+        run: cargo clippy --target x86_64-pc-windows-gnu -p vga-gpu -p vga-desktop --all-targets -- -D warnings
 
       - name: Cross-compile standalone Windows PE32+ executable
         run: bash scripts/build_windows.sh
@@ -287,8 +287,8 @@ jobs:
           components: clippy
           cache-key: macos-check
 
-      - name: Clippy vga-app, vga-ui & vga-desktop on macOS
-        run: cargo clippy -p vga-app -p vga-ui -p vga-desktop --all-targets -- -D warnings
+      - name: Clippy vga-app, vga-ui, vga-gpu & vga-desktop on macOS
+        run: cargo clippy -p vga-app -p vga-ui -p vga-gpu -p vga-desktop --all-targets -- -D warnings
 
-      - name: Run vga-app & vga-desktop tests on macOS
-        run: cargo test -p vga-app -p vga-desktop
+      - name: Run vga-app, vga-gpu & vga-desktop tests on macOS
+        run: cargo test -p vga-app -p vga-gpu -p vga-desktop

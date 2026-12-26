@@ -111,6 +111,7 @@ fn draw_vowel_space_static(
         c.fill_circle(x_of(vp.f2), y_of(vp.f1), 2.8, pal.mint.color(198));
     }
 
+    let badge_a = if pal.high_contrast { 255 } else { 225 };
     for (lbl, f2, f1) in [("/i/", 2540.0, 250.0), ("/a/", 1340.0, 845.0), ("/u/", 860.0, 310.0)] {
         let cx = x_of(f2).clamp(px0 + 16.0, px0 + pw - 16.0);
         let cy = y_of(f1).clamp(py0 + 10.0, py0 + ph - 12.0);
@@ -120,7 +121,7 @@ fn draw_vowel_space_static(
             cy - 8.0,
             lbl,
             9.5,
-            pal.card_bg.color(225),
+            pal.card_bg.color(badge_a),
             Some(pal.grid.opaque()),
             pal.text,
             5.0,
@@ -133,7 +134,7 @@ fn draw_vowel_space_static(
         let leg_h = 34.0f32;
         let lx = px0 + 8.0;
         let ly = py0 + ph - leg_h - 8.0;
-        c.fill_round_rect(lx, ly, leg_w, leg_h, 6.0, pal.card_bg.color(225));
+        c.fill_round_rect(lx, ly, leg_w, leg_h, 6.0, pal.card_bg.color(badge_a));
         c.stroke_round_rect(lx, ly, leg_w, leg_h, 6.0, pal.grid.opaque(), 1.0);
         c.fill_circle(lx + 9.0, ly + 10.0, 3.2, pal.male.opaque());
         draw_text_c(c, lm, lx + 17.0, ly + 4.0, (leg_w - 22.0).max(20.0), 9.5, true, pal.male, TextAlign::Left);
@@ -143,8 +144,9 @@ fn draw_vowel_space_static(
 
     if res.vowel_points.is_empty() {
         let lbl = ui_str(li, U_NOT_MEASURED);
-        let tw = measure_text_width(lbl, 11.0, true) + 20.0;
-        draw_pill_badge_c(
+        let max_pw = (pw - 12.0).max(40.0);
+        let tw = (measure_text_width(lbl, 11.0, true) + 20.0).min(max_pw);
+        crate::text::draw_pill_badge_clamped_c(
             c,
             px0 + (pw - tw) * 0.5,
             py0 + (ph - 24.0) * 0.5,
@@ -155,6 +157,7 @@ fn draw_vowel_space_static(
             pal.muted,
             10.0,
             24.0,
+            Some(max_pw),
         );
         return (px0, py0, pw, ph);
     }
@@ -166,20 +169,22 @@ fn draw_vowel_space_static(
         c.fill_circle(cx, cy, 4.8, pal.needle.opaque());
         c.stroke_circle(cx, cy, 4.8, pal.mint.opaque(), 1.6);
         let lbl = fmt_c_template(desk_str(li, DS_OPEN_F1_FMT), &[FmtArg::Float(res.f1_open_median)]);
-        let bw = measure_text_width(&lbl, 10.0, true) + 12.0;
+        let max_bw = (pw - 8.0).max(40.0);
+        let bw = (measure_text_width(&lbl, 10.0, true) + 12.0).min(max_bw);
         let bx = (cx - bw * 0.5).clamp(px0 + 4.0, (px0 + pw - bw - 4.0).max(px0 + 4.0));
         let by = (cy - 26.0).max(py0 + 4.0);
-        draw_pill_badge_c(
+        crate::text::draw_pill_badge_clamped_c(
             c,
             bx,
             by,
             &lbl,
             10.0,
-            pal.card_bg.color(235),
+            pal.card_bg.color(if pal.high_contrast { 255 } else { 235 }),
             Some(pal.mint.opaque()),
             pal.text,
             6.0,
             18.0,
+            Some(max_bw),
         );
     }
 

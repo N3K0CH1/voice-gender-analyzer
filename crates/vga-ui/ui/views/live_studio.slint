@@ -218,12 +218,13 @@ export component LiveStudioView inherits VerticalLayout {
 
                 VerticalLayout {
                     horizontal-stretch: 1;
+                    min-width: 0px;
                     alignment: center;
                     spacing: 6px;
                     HorizontalLayout {
                         alignment: center;
                         spacing: 8px;
-                        Text { text: live-elapsed-line; font-family: Theme.font-mono; color: Theme.muted; font-size: 11.5px; vertical-alignment: center; }
+                        Text { text: live-elapsed-line; font-family: Theme.font-mono; color: Theme.muted; font-size: 11.5px; vertical-alignment: center; min-width: 0px; overflow: elide; }
                         if ResultState.goal-streak-active && ResultState.goal-streak-badge != "": PillBadge {
                             label: "✦ " + ResultState.goal-streak-badge;
                             mono: true; font-sz: 10px; height: 21px; pad-x: 8px;

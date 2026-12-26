@@ -111,12 +111,13 @@ pub fn composite_waveform_scrubber_overlay(
     };
     let show_playhead = playing || pos > 0.001;
 
+    let unplayed_blend = if pal.high_contrast { 0.72 } else { 0.36 };
     for &(bx, bh, u_mid, base_col) in &base.bars {
         let played = show_playhead && u_mid <= frac;
         let col = if played {
             base_col
         } else {
-            pal.chart_bg.blend(base_col, 0.36)
+            pal.chart_bg.blend(base_col, unplayed_blend)
         };
         c.fill_round_rect(bx, cy - bh * 0.5, base.bar_w, bh, base.bar_w * 0.5, col.opaque());
     }

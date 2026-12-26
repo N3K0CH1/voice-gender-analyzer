@@ -8,27 +8,35 @@ slint::include_modules!();
 pub mod chart_cache;
 pub mod controller;
 pub mod host;
+pub mod icons;
 pub mod motion;
 pub mod shortcuts;
 pub mod software_canvas;
+pub mod theme_sync;
 pub mod ui_model;
+mod ui_strings_gen;
 
 #[cfg(test)]
 mod tests;
 
 pub use chart_cache::{ChartCache, CommonChartKey};
-pub use controller::{bind_ui_callbacks, DirtyFlags, HoverState, StudioController};
+pub use controller::{
+    bind_ui_callbacks, DirtyFlags, HoverState, ResultTab, StudioController, StudioMode,
+};
 pub use host::{
     AnalysisOk, AnalysisOutcome, ExportKind, ExportPayload, HostEvent, MockHost, PathDecoderFn,
     PlatformHost,
 };
+pub use icons::init_icons;
 pub use motion::{
-    glow_scale_from_str, is_female_pct_in_goal, pitch_goal_band_for_mode, semantic_acoustic_rgb,
-    CoreSatellite, MotionEngine, ObservatoryStar, OverlayFxState, Spring, SpringPreset,
-    VisualSceneState,
+    compute_satellites_layout, glow_scale_from_str, goal_arc_span, is_female_pct_in_goal,
+    observatory_goal_band_for_mode, pitch_goal_band_for_mode, semantic_acoustic_rgb, CoreSatellite,
+    MotionEngine, ObservatoryStar,
+    OverlayFxState, SatelliteProjection, Spring, SpringPreset, VisualSceneState,
 };
 pub use shortcuts::{route_shortcut, ShortcutAction, ShortcutContext};
 pub use software_canvas::{render_observatory_sky, render_pitch_ribbon, render_vocal_core};
+pub use theme_sync::{set_theme_alert_blend, set_theme_gpu_atmosphere, sync_resolved_theme};
 pub use ui_model::{
     build_coaching_model, build_command_items, build_details_models, build_journey_models,
     build_lang_model, build_pillars_model, build_pitch_kpis, build_prompt_model, build_res_kpis,

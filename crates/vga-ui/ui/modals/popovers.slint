@@ -279,7 +279,7 @@ export component DropHoverOverlay inherits Rectangle {
         border-color: Theme.high-contrast ? Theme.border-strong : Theme.accent-a.with-alpha(0.85);
         background: Theme.high-contrast
             ? transparent
-            : (Theme.dark ? rgba(34, 211, 238, 0.04) : rgba(79, 70, 229, 0.04));
+            : Theme.accent-a.with-alpha(0.04);
 
         GlassSurface {
             width: min(parent.width - 32px, 430px);

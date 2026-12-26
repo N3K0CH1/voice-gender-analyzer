@@ -87,14 +87,14 @@ component RailItem inherits Rectangle {
             border-radius: 8px;
             background: Theme.accent-a;
             border-width: 1.5px;
-            border-color: Theme.dark ? #0e111a : #fbf9f4;
+            border-color: Theme.badge-ring;
 
             b-txt := Text {
                 text: root.badge-count;
                 font-family: Theme.font-mono;
                 font-size: 9px;
                 font-weight: 800;
-                color: Theme.dark ? #08090d : #ffffff;
+                color: Theme.badge-ink;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }

@@ -119,14 +119,25 @@ fn test_shortcut_router_full_matrix() {
         ShortcutAction::CloseOnboarding
     );
 
-    // 4. F1 toggles Help even with Settings open; Ctrl+E toggles Export
+    // 4. F1 toggles Help even with Help/Settings open; Escape leaves Settings (mode == 3);
+    //    Ctrl+E must NOT open Export popover on top of SettingsView.
     let settings = ShortcutContext {
-        show_settings: true,
+        mode: 3,
         can_export: true,
         ..Default::default()
     };
     assert_eq!(route_shortcut(&settings, "f1", false), ShortcutAction::ToggleHelp);
+    assert_eq!(route_shortcut(&settings, "escape", false), ShortcutAction::LeaveSettings);
     assert_eq!(route_shortcut(&settings, "e", true), ShortcutAction::None);
+
+    let focus_ctx = ShortcutContext {
+        mode: 1,
+        has_result: true,
+        can_export: true,
+        focus_mode: true,
+        ..Default::default()
+    };
+    assert_eq!(route_shortcut(&focus_ctx, "e", true), ShortcutAction::None);
 
     let mut res_ctx = ShortcutContext {
         mode: 1,
@@ -304,8 +315,8 @@ fn test_studio_controller_end_to_end_with_mock_host_and_software_render() {
         c.set_result_arc(r2);
         c.pcm_raw = Some(Arc::new(vec![1200i16; 44100]));
         c.pcm_boost = Some(Arc::new(vec![4800i16; 44100]));
-        c.mode = 1;
-        c.active_tab = 0;
+        c.mode = crate::StudioMode::Result;
+        c.active_tab = crate::ResultTab::Overview;
         c.anim_result_t = 1.0;
         c.toast_until = None;
         c.sync_all_to_ui(&ui);
@@ -359,6 +370,27 @@ fn test_studio_controller_end_to_end_with_mock_host_and_software_render() {
     ctrl.borrow_mut().tick_20ms(&ui);
     assert!(ui.get_toast_msg().is_empty());
 
+    // Every rasterized vector icon must have crisp non-empty alpha coverage & clean 0-alpha outer corners
+    {
+        let icons = ui.global::<crate::Icons>();
+        for (name, img) in [
+            ("overview", icons.get_overview()),
+            ("cmd", icons.get_cmd()),
+            ("moon", icons.get_moon()),
+            ("sun", icons.get_sun()),
+            ("gear", icons.get_gear()),
+            ("mic", icons.get_mic()),
+        ] {
+            let buf = img.to_rgba8_premultiplied().expect("icon buffer");
+            assert_eq!(buf.width(), 64, "{name} icon width");
+            assert_eq!(buf.height(), 64, "{name} icon height");
+            let px = buf.as_slice();
+            assert_eq!(px[0].a, 0, "{name} top-left corner must be transparent");
+            let lit = px.iter().filter(|p| p.a > 128).count();
+            assert!(lit > 40 && lit < 3000, "{name} icon unexpected coverage: {lit} px");
+        }
+    }
+
     // Software render check: renders non-blank desktop & mobile frames with zero panic
     slint::platform::update_timers_and_animations();
     let mut fb = vec![Rgb8Pixel::new(0, 0, 0); 1220 * 880];
@@ -398,7 +430,7 @@ fn test_studio_controller_end_to_end_with_mock_host_and_software_render() {
     );
     // Return to result view before testing Android URI/FD pipeline
     ui.global::<AppActions>().invoke_cancel_live();
-    assert_eq!(ctrl.borrow().mode, 1);
+    assert_eq!(ctrl.borrow().mode, crate::StudioMode::Result);
 
     // Android P0/P1 two-phase URI pipeline:
     // StartUriLoad -> BackPressed ignored while analyzing -> AnalyzeNativeFd (MP4 header -> MediaCodec fallback)
@@ -534,10 +566,17 @@ fn test_studio_controller_end_to_end_with_mock_host_and_software_render() {
     assert_eq!(ctrl.borrow().prefs.accent_variant, "velvet");
     ui.global::<ModalState>().invoke_close_all();
 
-    // Voice Journey Observatory tab + sky toggle + custom A/B baseline
+    // Voice Journey Observatory tab + sky toggle + custom A/B baseline + star verdict_kind encoding
     ui.global::<AppActions>().invoke_select_tab(5);
-    assert_eq!(ctrl.borrow().active_tab, 5);
+    assert_eq!(ctrl.borrow().active_tab, crate::ResultTab::Journey);
     assert!(!ctrl.borrow().motion.scene.stars.is_empty());
+    for st in &ctrl.borrow().motion.scene.stars {
+        assert!(
+            matches!(st.verdict_kind, 1..=3),
+            "ObservatoryStar verdict_kind must use repo-wide 1/2/3 encoding, got {}",
+            st.verdict_kind
+        );
+    }
     ui.global::<AppActions>().invoke_toggle_journey_sky();
     assert!(!ctrl.borrow().show_journey_sky);
     ui.global::<AppActions>().invoke_toggle_journey_sky();
@@ -558,7 +597,7 @@ fn test_studio_controller_end_to_end_with_mock_host_and_software_render() {
 
     // Regression: set_gate from full-stage Desktop Settings (mode == 3) sets reanalyze_pending
     ui.global::<AppActions>().invoke_open_settings_view();
-    assert_eq!(ctrl.borrow().mode, 3);
+    assert_eq!(ctrl.borrow().mode, crate::StudioMode::Settings);
     let prev_gate = ctrl.borrow().prefs.gate_idx as i32;
     let next_gate = if prev_gate == 2 { 0 } else { 2 };
     ui.global::<AppActions>().invoke_set_gate(next_gate);
@@ -566,22 +605,41 @@ fn test_studio_controller_end_to_end_with_mock_host_and_software_render() {
         ctrl.borrow().reanalyze_pending,
         "Changing gate in Desktop Settings (mode == 3) must schedule re-analysis"
     );
+    // Regression: reanalyze_pending must NOT spin needs_20ms_timer while staying on Settings (mode == 3)
+    {
+        let mut c = ctrl.borrow_mut();
+        c.toast_until = None;
+        c.pending_breakthrough = None;
+        c.tick_20ms(&ui);
+        c.motion.snap_settled();
+    }
+    assert!(ctrl.borrow().reanalyze_pending);
+    assert!(
+        !ctrl.borrow().needs_20ms_timer(&ui),
+        "reanalyze_pending should not break 0 Hz idle freeze in Settings"
+    );
+    // Regression: entering Focus Mode from Settings and invoking open_settings_view must return to Settings
+    ui.global::<AppActions>().invoke_toggle_focus_mode();
+    assert!(ctrl.borrow().focus_mode);
+    ui.global::<AppActions>().invoke_open_settings_view();
+    assert!(!ctrl.borrow().focus_mode);
+    assert_eq!(ctrl.borrow().mode, crate::StudioMode::Settings);
     ctrl.borrow_mut().reanalyze_pending = false;
 
     // Regression: exiting Focus Mode during active Live Recording must land in mode == 2 (not strand mic!)
     ui.global::<AppActions>().invoke_select_tab(0);
-    assert_eq!(ctrl.borrow().mode, 1);
+    assert_eq!(ctrl.borrow().mode, crate::StudioMode::Result);
     ui.global::<AppActions>().invoke_toggle_focus_mode();
     assert!(ctrl.borrow().focus_mode);
     ui.global::<AppActions>().invoke_start_live();
     assert!(ctrl.borrow().is_capturing_effective());
     // open_settings_view must block while capturing!
     ui.global::<AppActions>().invoke_open_settings_view();
-    assert_ne!(ctrl.borrow().mode, 3);
+    assert_ne!(ctrl.borrow().mode, crate::StudioMode::Settings);
     // Exiting Focus Mode while capturing transitions cleanly to Live Studio (mode == 2)
     ui.global::<AppActions>().invoke_toggle_focus_mode();
     assert!(!ctrl.borrow().focus_mode);
-    assert_eq!(ctrl.borrow().mode, 2);
+    assert_eq!(ctrl.borrow().mode, crate::StudioMode::Live);
     assert!(ctrl.borrow().is_capturing_effective());
     ui.global::<AppActions>().invoke_cancel_live();
     assert!(!ctrl.borrow().is_capturing_effective());
@@ -668,6 +726,10 @@ fn test_motion_engine_physics_fx_and_idle_freeze() {
     assert!(is_female_pct_in_goal(50.0, 3));
     let [lo, hi] = pitch_goal_band_for_mode(1);
     assert!(lo > 0.3 && hi > lo && hi < 0.9);
+    assert_eq!(crate::motion::observatory_goal_band_for_mode(0), [0.0, 0.0]);
+    let [obs_lo, obs_hi] = crate::motion::observatory_goal_band_for_mode(1);
+    assert!((obs_lo - (175.0 - 80.0) / 220.0).abs() < 1e-4);
+    assert!((obs_hi - (255.0 - 80.0) / 220.0).abs() < 1e-4);
 }
 
 #[test]
@@ -699,6 +761,7 @@ fn test_software_canvas_renders_non_empty_images() {
                 y: 0.65,
                 size: 0.6,
                 rgb: [0.65, 0.55, 0.98],
+                verdict_kind: 3,
                 in_goal: false,
                 is_active: false,
                 is_baseline: true,
@@ -710,6 +773,7 @@ fn test_software_canvas_renders_non_empty_images() {
                 y: 0.30,
                 size: 0.9,
                 rgb: [0.96, 0.72, 0.26],
+                verdict_kind: 1,
                 in_goal: true,
                 is_active: true,
                 is_baseline: false,

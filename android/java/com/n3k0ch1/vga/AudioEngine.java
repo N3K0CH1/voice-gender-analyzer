@@ -3,7 +3,6 @@ package com.n3k0ch1.vga;
 
 import android.content.Context;
 import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
@@ -28,6 +27,42 @@ import java.util.concurrent.atomic.AtomicInteger;
  * - AudioPlayer caches both raw and boosted PCM16 buffers in Java ONCE per clip (zero JNI copy on play/boost).
  */
 public final class AudioEngine {
+    /**
+     * API 26+ AudioFocusRequest helper isolated in its own inner class so API 24-25 ART
+     * never tries to resolve android.media.AudioFocusRequest while verifying audio threads.
+     */
+    private static final class Api26FocusHelper {
+        static Object request(AudioManager am, int focusGain, AudioAttributes attrs,
+                              AudioManager.OnAudioFocusChangeListener listener) {
+            android.media.AudioFocusRequest req =
+                new android.media.AudioFocusRequest.Builder(focusGain)
+                    .setAudioAttributes(attrs)
+                    .setOnAudioFocusChangeListener(listener)
+                    .build();
+            return (am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+                ? req : null;
+        }
+
+        static void abandon(AudioManager am, Object token) {
+            if (token instanceof android.media.AudioFocusRequest) {
+                am.abandonAudioFocusRequest((android.media.AudioFocusRequest) token);
+            }
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static boolean requestLegacyFocus(AudioManager am, int focusGain,
+                                              AudioManager.OnAudioFocusChangeListener listener) {
+        return am.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, focusGain)
+            == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void abandonLegacyFocus(AudioManager am,
+                                           AudioManager.OnAudioFocusChangeListener listener) {
+        am.abandonAudioFocus(listener);
+    }
+
     private static final ExecutorService CTL_EXEC = Executors.newSingleThreadExecutor(new ThreadFactory() {
         @Override
         public Thread newThread(Runnable r) {
@@ -89,7 +124,7 @@ public final class AudioEngine {
             }
         }
 
-        public boolean start(final int micMode, final ChunkSink sink) {
+        public boolean start(final Context ctx, final int micMode, final ChunkSink sink) {
             final AudioRecord prevRec;
             final Thread prevThread;
             synchronized (this) {
@@ -206,7 +241,36 @@ public final class AudioEngine {
                                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
                             } catch (Throwable ignored) {}
                             short[] chunk = new short[readChunk];
+                            AudioManager am = (ctx != null)
+                                ? (AudioManager) ctx.getApplicationContext().getSystemService(Context.AUDIO_SERVICE)
+                                : null;
+                            Object focusToken = null;
+                            boolean focusGranted = false;
+                            final AudioManager.OnAudioFocusChangeListener focusListener = new AudioManager.OnAudioFocusChangeListener() {
+                                @Override
+                                public void onAudioFocusChange(int focusChange) {
+                                    // Best-effort pause of background media only; never kill user recording on ducking.
+                                }
+                            };
                             try {
+                                if (am != null) {
+                                    try {
+                                        if (Build.VERSION.SDK_INT >= 26) {
+                                            AudioAttributes attrs = new AudioAttributes.Builder()
+                                                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                                .build();
+                                            focusToken = Api26FocusHelper.request(
+                                                am, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE, attrs, focusListener
+                                            );
+                                            focusGranted = (focusToken != null);
+                                        } else {
+                                            focusGranted = requestLegacyFocus(
+                                                am, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE, focusListener
+                                            );
+                                        }
+                                    } catch (Throwable ignored) {}
+                                }
                                 synchronized (recordLock) {
                                     if (activeRecord != rec || !active.get() || sessionGen.get() != myGen) {
                                         return;
@@ -252,6 +316,15 @@ public final class AudioEngine {
                                     if (sessionNs != null) { try { sessionNs.release(); } catch (Throwable ignored) {} }
                                     if (sessionAec != null) { try { sessionAec.release(); } catch (Throwable ignored) {} }
                                     try { rec.release(); } catch (Exception ignored) {}
+                                }
+                                if (am != null && focusGranted) {
+                                    try {
+                                        if (Build.VERSION.SDK_INT >= 26 && focusToken != null) {
+                                            Api26FocusHelper.abandon(am, focusToken);
+                                        } else {
+                                            abandonLegacyFocus(am, focusListener);
+                                        }
+                                    } catch (Throwable ignored) {}
                                 }
                             }
                         }
@@ -500,7 +573,7 @@ public final class AudioEngine {
                         AudioManager am = (ctx != null)
                             ? (AudioManager) ctx.getApplicationContext().getSystemService(Context.AUDIO_SERVICE)
                             : null;
-                        AudioFocusRequest focusReq = null;
+                        Object focusToken = null;
                         boolean focusGranted = false;
                         final AudioManager.OnAudioFocusChangeListener focusListener = new AudioManager.OnAudioFocusChangeListener() {
                             @Override
@@ -547,14 +620,14 @@ public final class AudioEngine {
                             if (am != null) {
                                 try {
                                     if (Build.VERSION.SDK_INT >= 26) {
-                                        focusReq = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                                            .setAudioAttributes(attrs)
-                                            .setOnAudioFocusChangeListener(focusListener)
-                                            .build();
-                                        focusGranted = (am.requestAudioFocus(focusReq) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+                                        focusToken = Api26FocusHelper.request(
+                                            am, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT, attrs, focusListener
+                                        );
+                                        focusGranted = (focusToken != null);
                                     } else {
-                                        focusGranted = (am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC,
-                                            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+                                        focusGranted = requestLegacyFocus(
+                                            am, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT, focusListener
+                                        );
                                     }
                                 } catch (Exception ignored) {}
                             }
@@ -676,10 +749,10 @@ public final class AudioEngine {
                             }
                             if (am != null && focusGranted) {
                                 try {
-                                    if (Build.VERSION.SDK_INT >= 26 && focusReq != null) {
-                                        am.abandonAudioFocusRequest(focusReq);
+                                    if (Build.VERSION.SDK_INT >= 26 && focusToken != null) {
+                                        Api26FocusHelper.abandon(am, focusToken);
                                     } else {
-                                        am.abandonAudioFocus(focusListener);
+                                        abandonLegacyFocus(am, focusListener);
                                     }
                                 } catch (Exception ignored) {}
                             }

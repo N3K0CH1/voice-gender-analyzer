@@ -93,6 +93,17 @@ pub fn spectral_denoise_f64(buf: &mut [f64], sr: u32) -> bool {
     if !should_spectral_denoise_f64(buf, sr) {
         return false;
     }
+    spectral_denoise_unchecked_f64(buf, sr)
+}
+
+/// Runs STFT Wiener spectral denoising directly after the caller has already verified
+/// `should_spectral_denoise_f64` (avoids duplicate RMS+sort pass on the 16 kHz primary track).
+pub(crate) fn spectral_denoise_unchecked_f64(buf: &mut [f64], sr: u32) -> bool {
+    for s in buf.iter_mut() {
+        if !s.is_finite() {
+            *s = 0.0;
+        }
+    }
     let n = buf.len();
     let nfft: usize = if sr > 24000 { 1024 } else { 512 };
     let hop = nfft / 4;

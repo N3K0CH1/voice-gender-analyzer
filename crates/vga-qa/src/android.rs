@@ -236,6 +236,9 @@ fn verify_one_apk(
                     entry.name, elf.e_machine
                 ));
             }
+            if elf.has_rpath_or_runpath {
+                return Err(format!("{} embeds unexpected RPATH/RUNPATH", entry.name));
+            }
             if elf.load_aligns.is_empty() || elf.load_aligns.iter().any(|&a| a < 16384) {
                 return Err(format!(
                     "{} PT_LOAD alignment < 16384: {:?}",

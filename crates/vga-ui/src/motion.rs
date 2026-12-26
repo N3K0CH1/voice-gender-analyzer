@@ -129,10 +129,11 @@ pub struct CoreSatellite {
 #[derive(Debug, Clone)]
 pub struct ObservatoryStar {
     pub index: usize,
-    pub x: f32, // normalized 0.08..0.92 (chronological take progression)
-    pub y: f32, // normalized 0.14..0.86 (pitch 80..300 Hz mapped top=high, bottom=low)
+    pub x: f32, // normalized 0.12..0.88 (chronological take progression)
+    pub y: f32, // normalized 0.16..0.84 (pitch 80..300 Hz mapped top=high, bottom=low)
     pub size: f32, // 0.35..1.0 (voiced duration weight)
     pub rgb: [f32; 3],
+    pub verdict_kind: i32, // 1=female, 2=male, 3=balanced (matches repo-wide verdict encoding)
     pub in_goal: bool,
     pub is_active: bool,
     pub is_baseline: bool,
@@ -179,7 +180,7 @@ impl Default for OverlayFxState {
 }
 
 /// Complete live visual scene snapshot shared between `StudioController`, `software_canvas`,
-/// and Desktop's 3-layer OpenGL `gpu_renderer`.
+/// and Desktop's 3-layer OpenGL `vga-gpu` shader pipeline.
 #[derive(Debug, Clone)]
 pub struct VisualSceneState {
     pub time_secs: f32,
@@ -642,6 +643,18 @@ pub fn pitch_goal_band_for_mode(goal_mode: i32) -> [f32; 2] {
     }
 }
 
+/// Goal target pitch band normalized to `[0, 1]` on the `80..300 Hz` Observatory Star Map scale
+/// (matching `ObservatoryStar.y = 0.84 - ((f0 - 80)/220)*0.68`). Returns `[0.0, 0.0]` when no goal is set.
+pub fn observatory_goal_band_for_mode(goal_mode: i32) -> [f32; 2] {
+    let norm = |hz: f32| ((hz - 80.0) / 220.0).clamp(0.0, 1.0);
+    match goal_mode {
+        1 => [norm(175.0), norm(255.0)], // Female typical target band
+        2 => [norm(95.0), norm(150.0)],  // Male typical target band
+        3 => [norm(148.0), norm(188.0)], // Balanced / Non-binary overlap band
+        _ => [0.0, 0.0],
+    }
+}
+
 /// Returns `true` when `female_pct` lies within the selected Voice Goal's psychoacoustic zone.
 pub fn is_female_pct_in_goal(female_pct: f32, goal_mode: i32) -> bool {
     match goal_mode {
@@ -649,5 +662,66 @@ pub fn is_female_pct_in_goal(female_pct: f32, goal_mode: i32) -> bool {
         2 => female_pct <= 35.0,
         3 => (38.0..=62.0).contains(&female_pct),
         _ => false,
+    }
+}
+
+/// Shared 3D orbital projection for the up-to-5 Psychoacoustic Pillar Satellites,
+/// consumed by both `vga-gpu` shaders and `software_canvas` so CPU & GPU geometry cannot drift.
+#[derive(Clone, Copy, Debug)]
+pub struct SatelliteProjection {
+    pub count: i32,
+    pub pos_rad: [f32; 20],
+    pub color_hi: [f32; 20],
+    pub any_hover: f32,
+}
+
+pub fn compute_satellites_layout(scene: &VisualSceneState) -> SatelliteProjection {
+    let mut pos_rad = [0.0f32; 20];
+    let mut color_hi = [0.0f32; 20];
+    let mut any_hover = 0.0f32;
+    let count = scene.satellites.len().min(5);
+    for (i, sat) in scene.satellites.iter().take(5).enumerate() {
+        let speed_mult = 0.58 + scene.voice_energy.min(1.2) * 0.72 + (i as f32) * 0.14;
+        let ang = scene.time_secs * speed_mult + sat.phase_offset;
+        let orbit_rx = 0.66 + (i % 3) as f32 * 0.075;
+        let orbit_ry = orbit_rx * 0.44;
+        let tilt = (i as f32 - 2.0) * 0.36;
+        let lx = ang.cos() * orbit_rx;
+        let ly = ang.sin() * orbit_ry;
+        let sx = lx * tilt.cos() - ly * tilt.sin();
+        let sy = lx * tilt.sin() + ly * tilt.cos();
+        let sz = ang.sin(); // -1 behind Core, +1 in front
+        let sr = 0.038 + sat.weight.clamp(0.10, 0.40) * 0.085;
+        pos_rad[i * 4] = sx;
+        pos_rad[i * 4 + 1] = sy;
+        pos_rad[i * 4 + 2] = sz;
+        pos_rad[i * 4 + 3] = sr;
+
+        color_hi[i * 4] = sat.rgb[0];
+        color_hi[i * 4 + 1] = sat.rgb[1];
+        color_hi[i * 4 + 2] = sat.rgb[2];
+        color_hi[i * 4 + 3] = if sat.highlighted { 1.0 } else { 0.0 };
+        if sat.highlighted {
+            any_hover = 1.0;
+        }
+    }
+    SatelliteProjection {
+        count: count as i32,
+        pos_rad,
+        color_hi,
+        any_hover,
+    }
+}
+
+/// Shared Voice Goal bezel alignment arc span `[0.18..0.96]` for both `vga-gpu` and `software_canvas`.
+pub fn goal_arc_span(scene: &VisualSceneState) -> f32 {
+    if !scene.has_result && !scene.live_active {
+        return 0.28 + 0.08 * (scene.time_secs * 0.6).sin().abs();
+    }
+    match scene.goal_mode {
+        1 => (scene.female_pct / 100.0).clamp(0.18, 0.96),
+        2 => ((100.0 - scene.female_pct) / 100.0).clamp(0.18, 0.96),
+        3 => (1.0 - (scene.female_pct - 50.0).abs() / 50.0).clamp(0.18, 0.96),
+        _ => (0.35 + (scene.female_pct - 50.0).abs() / 85.0).clamp(0.24, 0.92),
     }
 }

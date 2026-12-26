@@ -7,13 +7,14 @@ members = [
     "crates/vga-charts",
     "crates/vga-app",
     "crates/vga-ui",
+    "crates/vga-gpu",
     "crates/vga-desktop",
     "crates/vga-android",
     "crates/vga-qa",
 ]
 
 [workspace.package]
-version = "3.0.0"
+version = "3.1.0"
 edition = "2021"
 rust-version = "1.96"
 authors = ["N3K0CH1"]
@@ -27,6 +28,7 @@ vga-core = { path = "crates/vga-core", default-features = false }
 vga-charts = { path = "crates/vga-charts", default-features = false }
 vga-app = { path = "crates/vga-app", default-features = false }
 vga-ui = { path = "crates/vga-ui" }
+vga-gpu = { path = "crates/vga-gpu" }
 
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

@@ -105,7 +105,12 @@ fn draw_radar_static(
         pb.close();
         if let Some(path) = pb.finish() {
             let mut paint = Paint { anti_alias: true, ..Paint::default() };
-            paint.set_color(if ring == 4 { pal.muted.color(110) } else { pal.grid.opaque() });
+            let outer_col = if pal.high_contrast {
+                pal.card_border.opaque()
+            } else {
+                pal.muted.color(110)
+            };
+            paint.set_color(if ring == 4 { outer_col } else { pal.grid.opaque() });
             let lw = if ring == 2 { 1.3 } else { 1.0 };
             c.pm.stroke_path(&path, &paint, &Stroke { width: lw, ..Stroke::default() }, xf, None);
         }

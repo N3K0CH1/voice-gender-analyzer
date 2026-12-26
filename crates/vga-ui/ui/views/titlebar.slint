@@ -254,7 +254,7 @@ export component TitleBar inherits Rectangle {
                             if (self.has-hover) {
                                 TooltipState.show(I18n.s.focus-open, self.absolute-position.x + self.width / 2, self.absolute-position.y, self.height);
                             } else {
-                                TooltipState.hide();
+                                TooltipState.hide-if(I18n.s.focus-open);
                             }
                         }
                         clicked => {
@@ -292,7 +292,7 @@ export component TitleBar inherits Rectangle {
                             if (self.has-hover) {
                                 TooltipState.show(tip, self.absolute-position.x + self.width / 2, self.absolute-position.y, self.height);
                             } else {
-                                TooltipState.hide();
+                                TooltipState.hide-if(tip);
                             }
                         }
                         clicked => {

@@ -190,55 +190,70 @@ impl ThemePalette {
         high_contrast: false,
     };
 
-    /// WCAG AAA High Contrast (Dark).
+    /// WCAG AAA High Contrast (Dark) — sourced directly from `vga-tokens` (`tokens.toml`).
     pub const HC_DARK: Self = Self {
-        win_bg: Rgb::new(4, 5, 7),
-        header_bg: Rgb::new(11, 13, 18),
-        card_bg: Rgb::new(12, 15, 22),
-        card_border: Rgb::new(205, 214, 230),
-        sum_bg: Rgb::new(14, 17, 26),
-        sum_border: Rgb::new(180, 198, 255),
-        chart_bg: Rgb::new(6, 8, 12),
-        grid: Rgb::new(98, 112, 138),
-        text: Rgb::new(255, 255, 255),
-        muted: Rgb::new(226, 232, 244),
-        female: Rgb::new(255, 148, 206),
-        male: Rgb::new(128, 204, 255),
-        purple_txt: Rgb::new(196, 181, 253),
-        nb_accent: Rgb::new(196, 181, 253),
-        overlap: Rgb::new(255, 204, 92),
-        mint: Rgb::new(110, 242, 216),
-        green: Rgb::new(102, 240, 182),
-        coral: Rgb::new(255, 140, 158),
-        gold: Rgb::new(255, 214, 102),
+        win_bg: Rgb::from_arr(vga_tokens::HC_DARK_BG_BASE_U8),
+        header_bg: Rgb::from_arr(vga_tokens::HC_DARK_BG_ELEVATED_U8),
+        card_bg: Rgb::from_arr(vga_tokens::HC_DARK_CHART_CARD_BG_U8),
+        card_border: Rgb::from_arr(vga_tokens::HC_DARK_CHART_CARD_BORDER_U8),
+        sum_bg: Rgb::from_arr(vga_tokens::HC_DARK_CHART_SUM_BG_U8),
+        sum_border: Rgb::from_arr(vga_tokens::HC_DARK_CHART_SUM_BORDER_U8),
+        chart_bg: Rgb::from_arr(vga_tokens::HC_DARK_CHART_BG_U8),
+        grid: Rgb::from_arr(vga_tokens::HC_DARK_GRID_LINE_U8),
+        text: Rgb::from_arr(vga_tokens::HC_DARK_TEXT_PRIMARY_U8),
+        muted: Rgb::from_arr(vga_tokens::HC_DARK_TEXT_SECONDARY_U8),
+        primary_bg: Rgb::from_arr(vga_tokens::HC_DARK_ACCENT_B_U8),
+        needle: Rgb::from_arr(vga_tokens::HC_DARK_TEXT_PRIMARY_U8),
+        female: Rgb::from_arr(vga_tokens::HC_DARK_FEMALE_U8),
+        female_bg: Rgb::from_arr(vga_tokens::HC_DARK_FEMALE_BG_U8),
+        male: Rgb::from_arr(vga_tokens::HC_DARK_MALE_U8),
+        male_bg: Rgb::from_arr(vga_tokens::HC_DARK_MALE_BG_U8),
+        purple_txt: Rgb::from_arr(vga_tokens::HC_DARK_BALANCED_U8),
+        purple_bg: Rgb::from_arr(vga_tokens::HC_DARK_BALANCED_BG_U8),
+        nb_accent: Rgb::from_arr(vga_tokens::HC_DARK_BALANCED_U8),
+        overlap: Rgb::from_arr(vga_tokens::HC_DARK_OVERLAP_U8),
+        overlap_bg: Rgb::from_arr(vga_tokens::HC_DARK_OVERLAP_BG_U8),
+        mint: Rgb::from_arr(vga_tokens::HC_DARK_MINT_U8),
+        green: Rgb::from_arr(vga_tokens::HC_DARK_EMERALD_U8),
+        green_bg: Rgb::from_arr(vga_tokens::HC_DARK_EMERALD_BG_U8),
+        coral: Rgb::from_arr(vga_tokens::HC_DARK_CORAL_U8),
+        coral_bg: Rgb::from_arr(vga_tokens::HC_DARK_CORAL_BG_U8),
+        gold: Rgb::from_arr(vga_tokens::HC_DARK_GOLD_U8),
+        gold_hi: Rgb::from_arr(vga_tokens::HC_DARK_GOLD_HI_U8),
         high_contrast: true,
         ..Self::DARK
     };
 
-    /// WCAG AAA High Contrast (Light).
+    /// WCAG AAA High Contrast (Light) — sourced directly from `vga-tokens` (`tokens.toml`).
     pub const HC_LIGHT: Self = Self {
-        win_bg: Rgb::new(255, 255, 255),
-        header_bg: Rgb::new(255, 255, 255),
-        card_bg: Rgb::new(255, 255, 255),
-        card_border: Rgb::new(16, 20, 30),
-        sum_bg: Rgb::new(246, 248, 252),
-        sum_border: Rgb::new(24, 28, 44),
-        chart_bg: Rgb::new(255, 255, 255),
-        grid: Rgb::new(128, 136, 154),
-        text: Rgb::new(0, 0, 0),
-        muted: Rgb::new(24, 30, 44),
-        female: Rgb::new(131, 24, 67),
-        female_bg: Rgb::new(255, 240, 247),
-        male: Rgb::new(29, 64, 175),
-        purple_txt: Rgb::new(91, 33, 182),
-        nb_accent: Rgb::new(91, 33, 182),
-        overlap: Rgb::new(124, 45, 18),
-        mint: Rgb::new(17, 94, 89),
-        green: Rgb::new(6, 78, 59),
-        green_bg: Rgb::new(237, 251, 245),
-        coral: Rgb::new(136, 19, 55),
-        coral_bg: Rgb::new(255, 240, 243),
-        gold: Rgb::new(113, 63, 18),
+        win_bg: Rgb::from_arr(vga_tokens::HC_LIGHT_BG_BASE_U8),
+        header_bg: Rgb::from_arr(vga_tokens::HC_LIGHT_CHROME_BG_U8),
+        card_bg: Rgb::from_arr(vga_tokens::HC_LIGHT_CHART_CARD_BG_U8),
+        card_border: Rgb::from_arr(vga_tokens::HC_LIGHT_CHART_CARD_BORDER_U8),
+        sum_bg: Rgb::from_arr(vga_tokens::HC_LIGHT_CHART_SUM_BG_U8),
+        sum_border: Rgb::from_arr(vga_tokens::HC_LIGHT_CHART_SUM_BORDER_U8),
+        chart_bg: Rgb::from_arr(vga_tokens::HC_LIGHT_CHART_BG_U8),
+        grid: Rgb::from_arr(vga_tokens::HC_LIGHT_GRID_LINE_U8),
+        text: Rgb::from_arr(vga_tokens::HC_LIGHT_TEXT_PRIMARY_U8),
+        muted: Rgb::from_arr(vga_tokens::HC_LIGHT_TEXT_SECONDARY_U8),
+        primary_bg: Rgb::from_arr(vga_tokens::HC_LIGHT_ACCENT_B_U8),
+        needle: Rgb::from_arr(vga_tokens::HC_LIGHT_TEXT_PRIMARY_U8),
+        female: Rgb::from_arr(vga_tokens::HC_LIGHT_FEMALE_U8),
+        female_bg: Rgb::from_arr(vga_tokens::HC_LIGHT_FEMALE_BG_U8),
+        male: Rgb::from_arr(vga_tokens::HC_LIGHT_MALE_U8),
+        male_bg: Rgb::from_arr(vga_tokens::HC_LIGHT_MALE_BG_U8),
+        purple_txt: Rgb::from_arr(vga_tokens::HC_LIGHT_BALANCED_U8),
+        purple_bg: Rgb::from_arr(vga_tokens::HC_LIGHT_BALANCED_BG_U8),
+        nb_accent: Rgb::from_arr(vga_tokens::HC_LIGHT_BALANCED_U8),
+        overlap: Rgb::from_arr(vga_tokens::HC_LIGHT_OVERLAP_U8),
+        overlap_bg: Rgb::from_arr(vga_tokens::HC_LIGHT_OVERLAP_BG_U8),
+        mint: Rgb::from_arr(vga_tokens::HC_LIGHT_MINT_U8),
+        green: Rgb::from_arr(vga_tokens::HC_LIGHT_EMERALD_U8),
+        green_bg: Rgb::from_arr(vga_tokens::HC_LIGHT_EMERALD_BG_U8),
+        coral: Rgb::from_arr(vga_tokens::HC_LIGHT_CORAL_U8),
+        coral_bg: Rgb::from_arr(vga_tokens::HC_LIGHT_CORAL_BG_U8),
+        gold: Rgb::from_arr(vga_tokens::HC_LIGHT_GOLD_U8),
+        gold_hi: Rgb::from_arr(vga_tokens::HC_LIGHT_GOLD_HI_U8),
         high_contrast: true,
         ..Self::LIGHT
     };
@@ -493,7 +508,9 @@ impl<'a> Canvas<'a> {
         base: Rgb,
         border: Rgb,
     ) {
-        let top = if pal.dark {
+        let top = if pal.high_contrast {
+            base
+        } else if pal.dark {
             base.blend(Rgb::new(255, 255, 255), 0.05)
         } else {
             base
@@ -526,15 +543,17 @@ impl<'a> Canvas<'a> {
             }
         }
         self.stroke_round_rect(x, y, w, h, r, border.opaque(), 1.0);
-        let spec_a: u8 = if pal.dark { 24 } else { 180 };
-        self.draw_line(
-            x + r.max(6.0),
-            y + 1.0,
-            x + w - r.max(6.0),
-            y + 1.0,
-            Color::from_rgba8(255, 255, 255, spec_a),
-            1.0,
-        );
+        if !pal.high_contrast {
+            let spec_a: u8 = if pal.dark { 24 } else { 180 };
+            self.draw_line(
+                x + r.max(6.0),
+                y + 1.0,
+                x + w - r.max(6.0),
+                y + 1.0,
+                Color::from_rgba8(255, 255, 255, spec_a),
+                1.0,
+            );
+        }
     }
 
     pub fn draw_f2m_gradient_bar(

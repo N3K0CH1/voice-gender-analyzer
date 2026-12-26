@@ -14,7 +14,7 @@ use vga_core::{
     U_OPEN_COACHING, U_SYS_DEF, U_VOICED_WORD, VGA_LANG_CODES, VGA_LANG_NAMES,
 };
 
-use super::{DirtyFlags, StudioController};
+use super::{DirtyFlags, ResultTab, StudioController, StudioMode};
 use crate::chart_cache::WELCOME_DIMS;
 use crate::host::PlatformHost;
 use crate::ui_model::{
@@ -101,16 +101,17 @@ impl<H: PlatformHost> StudioController<H> {
             theme.set_high_contrast(self.prefs.high_contrast);
             theme.set_glow_intensity(SharedString::from(self.prefs.glow_intensity.as_str()));
             theme.set_compact_density(self.prefs.compact_density);
+            crate::theme_sync::sync_resolved_theme(ui);
 
-            ui.set_mode(self.mode);
-            ui.set_active_tab(self.active_tab);
+            ui.set_mode(self.mode.as_i32());
+            ui.set_active_tab(self.active_tab.as_i32());
             ui.set_has_result(self.result.is_some());
             ui.set_is_analyzing(self.analyzing);
             ui.set_live_active(self.is_capturing_effective());
 
             let layout = ui.global::<LayoutState>();
-            layout.set_mode(self.mode);
-            layout.set_active_tab(self.active_tab);
+            layout.set_mode(self.mode.as_i32());
+            layout.set_active_tab(self.active_tab.as_i32());
             layout.set_has_result(self.result.is_some());
             layout.set_inspector_open(self.prefs.inspector_open);
 
@@ -160,7 +161,8 @@ impl<H: PlatformHost> StudioController<H> {
 
             // Export capability flags
             let live_has = self.host.capture_shared().len() >= 4410;
-            let live_exp = (self.mode == 2 && live_has) || (self.pcm_raw.is_none() && live_has);
+            let live_exp = (self.mode == StudioMode::Live && live_has)
+                || (self.pcm_raw.is_none() && live_has);
             let can_aud = self.pcm_raw.is_some() || live_has;
             let can_rep = self.result.is_some() && !live_exp;
             let res_g = ui.global::<ResultState>();
@@ -203,7 +205,7 @@ impl<H: PlatformHost> StudioController<H> {
             ui.set_toast_is_error(self.toast_is_err);
         }
 
-        if self.mode == 0 && flags.contains(DirtyFlags::CHARTS) {
+        if self.mode == StudioMode::Welcome && flags.contains(DirtyFlags::CHARTS) {
             let scale = self.chart_scale(ui);
             let wave = vga_charts::palette::with_high_contrast(self.prefs.high_contrast, || {
                 render_welcome_wave_scaled(
@@ -217,12 +219,13 @@ impl<H: PlatformHost> StudioController<H> {
             ui.set_welcome_wave_image(rendered_to_slint_image(wave));
         }
 
-        if (self.mode == 2 || self.focus_mode) && flags.contains(DirtyFlags::LIVE) {
+        if (self.mode == StudioMode::Live || self.focus_mode) && flags.contains(DirtyFlags::LIVE) {
             self.sync_live_views(ui);
         }
 
         if !self.is_capturing_effective() {
             let res_g = ui.global::<ResultState>();
+            res_g.set_clip_alert_active(false);
             res_g.set_goal_streak_active(false);
             res_g.set_goal_streak_badge(SharedString::default());
             if self.result.is_none() {
@@ -427,20 +430,21 @@ impl<H: PlatformHost> StudioController<H> {
             }
 
             if flags.contains(DirtyFlags::CHARTS) {
-                let timeline_sync = if self.mode == 1 && self.active_tab == 2 {
-                    None
-                } else {
-                    Some(true)
-                };
+                let timeline_sync =
+                    if self.mode == StudioMode::Result && self.active_tab == ResultTab::Pitch {
+                        None
+                    } else {
+                        Some(true)
+                    };
                 self.sync_playback_visuals_inner(ui, timeline_sync);
-                if self.mode == 1 {
+                if self.mode == StudioMode::Result {
                     match self.active_tab {
-                        0 => self.render_radar_to_ui(ui),
-                        2 => {
+                        ResultTab::Overview => self.render_radar_to_ui(ui),
+                        ResultTab::Pitch => {
                             self.render_pitch_timeline_to_ui(ui);
                             self.render_pitch_hist_to_ui(ui);
                         }
-                        3 => {
+                        ResultTab::Resonance => {
                             self.render_vowel_to_ui(ui);
                             self.render_vtl_to_ui(ui);
                         }

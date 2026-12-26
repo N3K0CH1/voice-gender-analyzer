@@ -413,7 +413,9 @@ export component HeaderBar inherits Rectangle {
                     min-width: narrow-mobile ? 34px : (is-mobile ? 38px : 32px * hdr-scale);
                     min-height: is-mobile ? 40px : 32px * hdr-scale;
                     pad-x: 4px;
-                    bdr: Theme.card-border;
+                    bg: root.mode == 3 ? Theme.card-selected : Theme.sec-bg;
+                    fg: root.mode == 3 ? Theme.accent-a : Theme.text-secondary;
+                    bdr: root.mode == 3 ? Theme.accent-a : Theme.card-border;
                     clicked => {
                         ModalState.close-popovers();
                         AppActions.open-settings-view();

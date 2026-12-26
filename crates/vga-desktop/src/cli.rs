@@ -127,6 +127,12 @@ pub fn parse_cli_args(raw_args: &[String]) -> Result<CliArgs, String> {
                 if i >= raw_args.len() {
                     return Err("Error: Missing directory argument after --dump-screenshots.".into());
                 }
+                let dir = raw_args[i].as_str();
+                if dir.trim().is_empty() || dir.starts_with('-') {
+                    return Err(
+                        "Error: Invalid directory argument after --dump-screenshots.".into(),
+                    );
+                }
                 out.dump_dir = Some(raw_args[i].clone());
             }
             "--lang" => {
@@ -364,6 +370,8 @@ mod tests {
         assert_eq!(dd.input_path.as_deref(), Some("-weird.wav"));
 
         assert!(parse_cli_args(&v(&["vga", "--dump-screenshots", "/tmp"])).is_err());
+        assert!(parse_cli_args(&v(&["vga", "--self-test-gui", "--dump-screenshots", ""])).is_err());
+        assert!(parse_cli_args(&v(&["vga", "--self-test-gui", "--dump-screenshots", "--x11"])).is_err());
         assert!(parse_cli_args(&v(&["vga", "--lang", "zz"])).is_err());
         assert!(parse_cli_args(&v(&["vga", "--noise-gate", "9.0"])).is_err());
         assert!(parse_cli_args(&v(&["vga", "a.wav", "b.wav"])).is_err());

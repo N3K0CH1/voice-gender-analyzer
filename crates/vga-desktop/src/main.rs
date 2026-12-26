@@ -21,8 +21,9 @@ use vga_core::{
     ext_str, lang_idx, ui_str, U_LISTENING, U_SYS_DEF, VGA_APP_VERSION, X_AND_UNREADABLE_URI_ERROR,
 };
 use vga_desktop::cli::{parse_cli_args, print_cli_usage, run_cli_mode};
-use vga_desktop::gpu_renderer::{
-    attach_gpu_renderer_with_hooks, borrowed_gl_image, lock_gpu, GpuNotifierEvent, GpuSharedState,
+use vga_gpu::{
+    attach_gpu_renderer_with_hooks, borrowed_gl_image, detach_gpu_textures_from_ui, lock_gpu,
+    GpuNotifierEvent, GpuSharedState,
 };
 use vga_desktop::platform::{self, DialogOutcome};
 use vga_desktop::self_test::run_headless_self_test;
@@ -446,6 +447,7 @@ See LICENSE and NOTICE for complete license and third-party dependency terms.\n\
         g.scene = ctrl.borrow().motion.scene.clone();
     }
     let bound_epoch = Rc::new(Cell::new(0u64));
+    let bound_core_tex = Rc::new(Cell::new(0u32));
     let bound_starmap_tex = Rc::new(Cell::new(0u32));
 
     fn sync_gpu_bridge(
@@ -453,6 +455,7 @@ See LICENSE and NOTICE for complete license and third-party dependency terms.\n\
         ctrl: &mut StudioController<DesktopHost>,
         gpu_shared: &Mutex<GpuSharedState>,
         bound_epoch: &Cell<u64>,
+        bound_core_tex: &Cell<u32>,
         bound_starmap_tex: &Cell<u32>,
     ) -> bool {
         let (active_gpu, gl_epoch, core_tex, ribbon_tex, starmap_tex) = {
@@ -468,12 +471,13 @@ See LICENSE and NOTICE for complete license and third-party dependency terms.\n\
         if active_gpu {
             let mut rebound = false;
             if bound_epoch.get() != gl_epoch || !ctrl.gpu_managed_canvases {
-                ui.global::<Theme>().set_gpu_atmosphere_active(true);
+                vga_ui::set_theme_gpu_atmosphere(ui, true);
                 ctrl.gpu_managed_canvases = true;
                 let res_g = ui.global::<ResultState>();
                 if let Some(ci) = core_tex.and_then(borrowed_gl_image) {
                     res_g.set_core_image(ci.clone());
                     res_g.set_mini_core_image(ci);
+                    bound_core_tex.set(core_tex.map(|t| t.0).unwrap_or(0));
                 }
                 if let Some(ri) = ribbon_tex.and_then(borrowed_gl_image) {
                     res_g.set_pitch_ribbon_image(ri);
@@ -484,21 +488,37 @@ See LICENSE and NOTICE for complete license and third-party dependency terms.\n\
                 }
                 bound_epoch.set(gl_epoch);
                 rebound = true;
-            } else if let Some(st) = starmap_tex {
-                if bound_starmap_tex.get() != st.0 {
-                    if let Some(si) = borrowed_gl_image(st) {
-                        ui.global::<ResultState>().set_journey_sky_image(si);
-                        bound_starmap_tex.set(st.0);
-                        rebound = true;
+            } else {
+                if let Some(ct) = core_tex {
+                    if bound_core_tex.get() != ct.0 {
+                        if let Some(ci) = borrowed_gl_image(ct) {
+                            let res_g = ui.global::<ResultState>();
+                            res_g.set_core_image(ci.clone());
+                            res_g.set_mini_core_image(ci);
+                            bound_core_tex.set(ct.0);
+                            rebound = true;
+                        }
+                    }
+                }
+                if let Some(st) = starmap_tex {
+                    if bound_starmap_tex.get() != st.0 {
+                        if let Some(si) = borrowed_gl_image(st) {
+                            ui.global::<ResultState>().set_journey_sky_image(si);
+                            bound_starmap_tex.set(st.0);
+                            rebound = true;
+                        }
                     }
                 }
             }
             let sf = ui.window().scale_factor().max(0.5);
+            let core_sz = (256.0 * sf).round().clamp(384.0, 1024.0) as u32;
             let sm_lw = ui.get_starmap_logical_w().max(320.0);
             let sm_lh = ui.get_starmap_logical_h().max(120.0);
             let sm_w = (sm_lw * sf).round().clamp(320.0, 3840.0) as u32;
             let sm_h = (sm_lh * sf).round().clamp(120.0, 1024.0) as u32;
             let mut g = lock_gpu(gpu_shared);
+            g.core_fbo_size = core_sz;
+            g.bound_core_tex_id = bound_core_tex.get();
             g.bound_starmap_tex_id = bound_starmap_tex.get();
             g.starmap_desired_size = (sm_w, sm_h);
             g.starmap_logical_h = sm_lh;
@@ -509,8 +529,9 @@ See LICENSE and NOTICE for complete license and third-party dependency terms.\n\
         } else {
             if ctrl.gpu_managed_canvases {
                 ctrl.gpu_managed_canvases = false;
+                bound_core_tex.set(0);
                 bound_starmap_tex.set(0);
-                ui.global::<Theme>().set_gpu_atmosphere_active(false);
+                vga_ui::set_theme_gpu_atmosphere(ui, false);
                 ctrl.render_kinetic_canvases_to_ui(ui, true);
             }
             false
@@ -522,18 +543,15 @@ See LICENSE and NOTICE for complete license and third-party dependency terms.\n\
         let c_rc = Rc::clone(&ctrl);
         let g_rc = Arc::clone(&gpu_shared);
         let be_rc = Rc::clone(&bound_epoch);
+        let bc_rc = Rc::clone(&bound_core_tex);
         let bs_rc = Rc::clone(&bound_starmap_tex);
         attach_gpu_renderer_with_hooks(ui.window(), Arc::clone(&gpu_shared), move |ev| {
             let Some(u) = uw.upgrade() else { return };
             match ev {
                 GpuNotifierEvent::Teardown => {
                     // Always detach borrowed GL textures BEFORE ctx teardown, even under borrow contention!
-                    let res_g = u.global::<ResultState>();
-                    res_g.set_core_image(slint::Image::default());
-                    res_g.set_mini_core_image(slint::Image::default());
-                    res_g.set_pitch_ribbon_image(slint::Image::default());
-                    res_g.set_journey_sky_image(slint::Image::default());
-                    u.global::<Theme>().set_gpu_atmosphere_active(false);
+                    detach_gpu_textures_from_ui(&u);
+                    bc_rc.set(0);
                     bs_rc.set(0);
                     be_rc.set(0);
                     if let Ok(mut c) = c_rc.try_borrow_mut() {
@@ -544,7 +562,7 @@ See LICENSE and NOTICE for complete license and third-party dependency terms.\n\
                 GpuNotifierEvent::Setup | GpuNotifierEvent::BeforeRender => {
                     if let Ok(mut c) = c_rc.try_borrow_mut() {
                         c.sync_motion_inputs(&u);
-                        sync_gpu_bridge(&u, &mut c, &g_rc, &be_rc, &bs_rc);
+                        sync_gpu_bridge(&u, &mut c, &g_rc, &be_rc, &bc_rc, &bs_rc);
                     }
                 }
             }
@@ -570,11 +588,12 @@ See LICENSE and NOTICE for complete license and third-party dependency terms.\n\
                 if let Some(u) = uw.upgrade() {
                     let now = Instant::now();
                     let pos = cur_px.get();
+                    let max_dist = 8.0 * f64::from(u.window().scale_factor().max(1.0));
                     let is_dbl = drag_down.get().is_some_and(|(prev, p0)| {
                         let dt_ok = now.duration_since(prev) <= Duration::from_millis(360);
                         let dx = pos.0 - p0.0;
                         let dy = pos.1 - p0.1;
-                        dt_ok && (dx * dx + dy * dy).sqrt() <= 8.0
+                        dt_ok && (dx * dx + dy * dy).sqrt() <= max_dist
                     });
                     if is_dbl {
                         drag_down.set(None);
@@ -812,6 +831,7 @@ See LICENSE and NOTICE for complete license and third-party dependency terms.\n\
         let ui_weak = ui.as_weak();
         let gpu_rc = Arc::clone(&gpu_shared);
         let be_rc = Rc::clone(&bound_epoch);
+        let bc_rc = Rc::clone(&bound_core_tex);
         let bs_rc = Rc::clone(&bound_starmap_tex);
         timer_20.start(TimerMode::Repeated, Duration::from_millis(20), move || {
             if let Some(ui) = ui_weak.upgrade() {
@@ -822,6 +842,7 @@ See LICENSE and NOTICE for complete license and third-party dependency terms.\n\
                         let g = lock_gpu(&gpu_rc);
                         (g.active_gpu && (be_rc.get() != g.gl_epoch || !c.gpu_managed_canvases))
                             || (!g.active_gpu && c.gpu_managed_canvases)
+                            || g.core_tex.is_some_and(|t| t.0 != bc_rc.get())
                             || g.starmap_tex.is_some_and(|t| t.0 != bs_rc.get())
                     };
                     if has_dialog
@@ -831,7 +852,8 @@ See LICENSE and NOTICE for complete license and third-party dependency terms.\n\
                     {
                         c.tick_20ms(&ui);
                         if gpu_hooked {
-                            let rebound = sync_gpu_bridge(&ui, &mut c, &gpu_rc, &be_rc, &bs_rc);
+                            let rebound =
+                                sync_gpu_bridge(&ui, &mut c, &gpu_rc, &be_rc, &bc_rc, &bs_rc);
                             if c.gpu_managed_canvases
                                 && !c.host.occluded
                                 && (c.motion.is_active() || rebound)

@@ -7,13 +7,13 @@ use slint::{ComponentHandle, Model, SharedString};
 use vga_app::session::compact_filename;
 use vga_core::{clamp_f64, desk_str, fmt_c_template, fmt_mm_ss_tenths, lang_idx, FmtArg, DS_TAKE_TOAST_FMT};
 
-use super::{DirtyFlags, StudioController};
+use super::{DirtyFlags, ResultTab, StudioController, StudioMode};
 use crate::host::PlatformHost;
 use crate::{AppWindow, ResultState};
 
 impl<H: PlatformHost> StudioController<H> {
     pub fn select_take(&mut self, idx: usize, ui: &AppWindow) {
-        if self.mode != 1
+        if self.mode != StudioMode::Result
             || self.is_capturing_effective()
             || idx >= self.take_ring.len()
             || self.analyzing
@@ -153,7 +153,7 @@ impl<H: PlatformHost> StudioController<H> {
     }
 
     pub fn seek_relative_sec(&mut self, delta: f64, ui: &AppWindow) {
-        if self.mode != 1 || self.pcm_raw.is_none() || self.analyzing {
+        if self.mode != StudioMode::Result || self.pcm_raw.is_none() || self.analyzing {
             return;
         }
         let tgt = self.play_pos_s + delta;
@@ -191,7 +191,7 @@ impl<H: PlatformHost> StudioController<H> {
         if let Some(res) = self.result.clone() {
             self.render_scrubber_to_ui(ui);
 
-            if self.active_tab == 2 {
+            if self.active_tab == ResultTab::Pitch {
                 if let Some(force_timeline) = timeline_sync {
                     let due = force_timeline
                         || self
@@ -202,7 +202,7 @@ impl<H: PlatformHost> StudioController<H> {
                         self.render_pitch_timeline_to_ui(ui);
                     }
                 }
-            } else if self.active_tab == 4 {
+            } else if self.active_tab == ResultTab::Details {
                 let highlight_active = playing || self.play_pos_s > 0.001;
                 let new_active = if highlight_active {
                     res.segments

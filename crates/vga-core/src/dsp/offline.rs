@@ -7,7 +7,10 @@ use realfft::num_complex::Complex;
 
 use crate::conditioning::AudioData;
 use crate::error::VgaError;
-use super::denoise::{cached_real_fft_plans, should_spectral_denoise_f64, spectral_denoise_f64};
+use super::denoise::{
+    cached_real_fft_plans, should_spectral_denoise_f64, spectral_denoise_f64,
+    spectral_denoise_unchecked_f64,
+};
 use super::formants::{
     assign_band_formants_ex, dft_harmonics_batch, estimate_bandwidth, extract_pole_formants,
     h1_h2_formant_corr_db, local_harmonic_peak_prewin, lpc_autocorr_batch, upper_quartile_f1,
@@ -82,7 +85,7 @@ pub fn analyze_audio(
     let (x16_w, x12_w, x10_w) =
         if !a.pre_denoised && should_spectral_denoise_f64(&a.x16, 16000) {
             let mut b16 = a.x16.clone();
-            if spectral_denoise_f64(&mut b16, 16000) {
+            if spectral_denoise_unchecked_f64(&mut b16, 16000) {
                 let mut b12 = a.x12.clone();
                 let mut b10 = a.x10.clone();
                 spectral_denoise_f64(&mut b12, 12000);
@@ -603,17 +606,15 @@ pub fn analyze_audio(
     let mut f2_p75_raw = -1.0f64;
     if !f1_v.is_empty() {
         let front_f2: Vec<f64> = f2_v.iter().copied().filter(|&v| v > 1550.0).collect();
-        let mut f1_sorted = f1_v.clone();
-        let mut f2_sorted = f2_v.clone();
-        sort_f64_asc(&mut f1_sorted);
-        sort_f64_asc(&mut f2_sorted);
-        f1_open_raw = upper_quartile_f1(&f1_sorted);
+        sort_f64_asc(&mut f1_v);
+        sort_f64_asc(&mut f2_v);
+        f1_open_raw = upper_quartile_f1(&f1_v);
         let f2_front_raw = if front_f2.len() >= 3 {
             median_copy(&front_f2)
         } else {
             -1.0
         };
-        f2_p75_raw = percentile_sorted(&f2_sorted, 0.75);
+        f2_p75_raw = percentile_sorted(&f2_v, 0.75);
         out.f1_open_median = (f1_open_raw * 10.0).round() / 10.0;
         if f2_front_raw > 0.0 {
             out.f2_front_median = (f2_front_raw * 10.0).round() / 10.0;

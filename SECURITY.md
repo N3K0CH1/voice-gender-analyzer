@@ -6,7 +6,8 @@ Only the latest release line receives active security updates:
 
 | Version | Supported |
 | :--- | :---: |
-| `v3.0.x` | :white_check_mark: |
+| `v3.1.x` | :white_check_mark: |
+| `v3.0.x` | :x: |
 | `v2.2.x` | :x: |
 | `v2.1.x` | :x: |
 | `v2.0.x` | :x: |

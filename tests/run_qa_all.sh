@@ -8,7 +8,7 @@ cd "$ROOT_DIR"
 unset VGA_LINUX_OUT VGA_WIN_OUT VGA_ANDROID_OUT VGA_ANDROID_ARM64_OUT VGA_ANDROID_X86_64_OUT
 
 export PATH="$HOME/.cargo/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
-if [ -d "/home/linuxbrew/.linuxbrew/lib/pkgconfig" ]; then
+if ! pkg-config --exists fontconfig 2>/dev/null && [ -d "/home/linuxbrew/.linuxbrew/lib/pkgconfig" ]; then
     export PKG_CONFIG_PATH="/home/linuxbrew/.linuxbrew/lib/pkgconfig:/home/linuxbrew/.linuxbrew/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 fi
 
