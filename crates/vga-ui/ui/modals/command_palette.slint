@@ -1,0 +1,219 @@
+// Vocal Core v3 — Frosted Command Palette Spotlight (Ctrl+K)
+// Instant fuzzy launcher for actions, tabs, Focus Mirror, Inspector, atmospheres, themes & exports.
+
+import { Theme } from "../theme.slint";
+import { I18n, LayoutState, ModalState, AppActions } from "../globals.slint";
+import { GlassSurface, StudioIcon, KeyCap } from "../components.slint";
+
+export component CommandPaletteOverlay inherits Rectangle {
+    background: Theme.scrim-bg;
+    forward-focus: search-input;
+
+    init => {
+        search-input.focus();
+    }
+
+    function ensure-selected-visible() {
+        let row-top = ModalState.cmd-selected-idx * 45px;
+        let row-bot = row-top + 42px;
+        let view-top = -cmd-flick.content-y;
+        let view-bot = view-top + cmd-flick.height;
+        if (row-top < view-top) {
+            cmd-flick.content-y = -row-top;
+        } else if (row-bot > view-bot) {
+            cmd-flick.content-y = -(row-bot - cmd-flick.height);
+        }
+    }
+
+    TouchArea {
+        clicked => { ModalState.show-cmd-palette = false; }
+    }
+
+    GlassSurface {
+        property <length> avail-w: max(280px, LayoutState.inner-width - 32px);
+        property <length> avail-h: max(220px, parent.height - LayoutState.eff-safe-top - LayoutState.eff-safe-bottom - 48px);
+        width: min(avail-w, 560px);
+        height: min(avail-h, min(454px, 84px + min(8, max(1, ModalState.cmd-items.length)) * 45px));
+        x: LayoutState.eff-safe-left + (LayoutState.inner-width - self.width) / 2;
+        y: clamp(
+            LayoutState.eff-safe-top + avail-h * 0.12,
+            LayoutState.eff-safe-top + 16px,
+            max(LayoutState.eff-safe-top + 16px, parent.height - LayoutState.eff-safe-bottom - self.height - 16px)
+        );
+        corner-radius: 18px;
+        surface-bg: Theme.dropdown-bg;
+        surface-border: Theme.border-strong;
+        blur-amount: Theme.blur-overlay;
+
+        TouchArea {}
+
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+
+            // Search Input Bar
+            Rectangle {
+                height: 44px;
+                border-radius: 12px;
+                background: Theme.input-bg;
+                border-width: 1px;
+                border-color: search-input.has-focus ? Theme.accent-a : Theme.border-card;
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 10px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        StudioIcon { kind: "search"; size: 16px; tint: Theme.accent-a; }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: transparent;
+
+                        if ModalState.cmd-query == "": Text {
+                            text: I18n.s.cmd-placeholder;
+                            color: Theme.muted;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            width: 100%;
+                            height: 100%;
+                        }
+
+                        search-input := TextInput {
+                            width: 100%;
+                            height: 100%;
+                            vertical-alignment: center;
+                            color: Theme.text;
+                            font-size: 13.5px;
+                            single-line: true;
+                            text <=> ModalState.cmd-query;
+                            edited => {
+                                ModalState.cmd-selected-idx = 0;
+                                cmd-flick.content-y = 0px;
+                                AppActions.cmd-query-changed(self.text);
+                            }
+                            accepted => {
+                                if (ModalState.cmd-items.length > 0) {
+                                    let idx = clamp(ModalState.cmd-selected-idx, 0, ModalState.cmd-items.length - 1);
+                                    let cmd-id = ModalState.cmd-items[idx].id;
+                                    ModalState.show-cmd-palette = false;
+                                    AppActions.run-command(cmd-id);
+                                }
+                            }
+                            key-pressed(ev) => {
+                                if (ev.text == Key.Escape || (ev.modifiers.control && (ev.text == "k" || ev.text == "K"))) {
+                                    ModalState.show-cmd-palette = false;
+                                    return accept;
+                                }
+                                if (ev.text == Key.Tab || ev.text == Key.Backtab) {
+                                    return accept;
+                                }
+                                if (ev.text == Key.DownArrow && ModalState.cmd-items.length > 0) {
+                                    ModalState.cmd-selected-idx = mod(ModalState.cmd-selected-idx + 1, ModalState.cmd-items.length);
+                                    root.ensure-selected-visible();
+                                    return accept;
+                                }
+                                if (ev.text == Key.UpArrow && ModalState.cmd-items.length > 0) {
+                                    ModalState.cmd-selected-idx = mod(ModalState.cmd-selected-idx + ModalState.cmd-items.length - 1, ModalState.cmd-items.length);
+                                    root.ensure-selected-visible();
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        KeyCap { text: "Esc"; }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.divider; }
+
+            // Matching Command Rows
+            cmd-flick := Flickable {
+                vertical-stretch: 1;
+                content-height: cmd-col.preferred-height;
+
+                cmd-col := VerticalLayout {
+                    width: parent.width;
+                    spacing: 3px;
+
+                    for item[idx] in ModalState.cmd-items: Rectangle {
+                        property <bool> is-sel: idx == ModalState.cmd-selected-idx || ci-ta.has-hover;
+                        height: 42px;
+                        border-radius: 10px;
+                        background: is-sel ? Theme.card-selected : transparent;
+                        border-width: idx == ModalState.cmd-selected-idx ? 1px : 0px;
+                        border-color: Theme.accent-a.with-alpha(0.45);
+                        accessible-role: button;
+                        accessible-label: item.subtitle != "" ? (item.label + ". " + item.subtitle) : item.label;
+                        accessible-checked: idx == ModalState.cmd-selected-idx;
+                        accessible-action-default => {
+                            ModalState.show-cmd-palette = false;
+                            AppActions.run-command(item.id);
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 11px;
+                            padding-right: 11px;
+                            spacing: 10px;
+
+                            VerticalLayout {
+                                alignment: center;
+                                StudioIcon {
+                                    kind: item.icon-kind;
+                                    size: 16px;
+                                    tint: is-sel ? Theme.accent-a : Theme.text-secondary;
+                                }
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                alignment: center;
+                                spacing: 1px;
+                                Text {
+                                    text: item.label;
+                                    font-size: 12.5px;
+                                    font-weight: is-sel ? 700 : 600;
+                                    color: Theme.text;
+                                    overflow: elide;
+                                }
+                                if item.subtitle != "": Text {
+                                    text: item.subtitle;
+                                    font-size: 10.5px;
+                                    color: Theme.muted;
+                                    overflow: elide;
+                                }
+                            }
+
+                            if item.shortcut != "": VerticalLayout {
+                                alignment: center;
+                                KeyCap { text: item.shortcut; }
+                            }
+                        }
+
+                        ci-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            changed has-hover => {
+                                if (self.has-hover) {
+                                    ModalState.cmd-selected-idx = idx;
+                                }
+                            }
+                            clicked => {
+                                ModalState.show-cmd-palette = false;
+                                AppActions.run-command(item.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,362 @@
+// Vocal Core v3 — Custom 44px Frameless Optical Glass TitleBar (Desktop)
+
+import { Theme } from "../theme.slint";
+import { I18n, LayoutState, ModalState, ResultState, TooltipState, AppActions } from "../globals.slint";
+import { StudioIcon, StudioButton } from "../components.slint";
+
+export component TitleBar inherits Rectangle {
+    in property <image> app-icon;
+    in property <bool> has-result;
+    in property <bool> live-active;
+
+    height: 44px;
+    background: transparent;
+
+    // Background drag target (press drags window, double-click maximizes)
+    TouchArea {
+        mouse-cursor: default;
+        pointer-event(ev) => {
+            if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                TooltipState.hide();
+                AppActions.start-window-drag();
+            }
+        }
+        double-clicked => {
+            TooltipState.hide();
+            AppActions.toggle-maximize();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        spacing: 10px;
+        alignment: stretch;
+
+        // Left: Optical Harmonic Prism Icon + Brand Title + Quick Actions
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 10px;
+            alignment: start;
+
+            Rectangle {
+                width: 26px;
+                height: 26px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 7px;
+                background: logo-ta.has-hover ? Theme.pill-bg : transparent;
+                accessible-role: button;
+                accessible-label: I18n.s.help-title;
+                accessible-action-default => {
+                    ModalState.close-popovers();
+                    ModalState.show-help = true;
+                }
+                Image {
+                    source: root.app-icon;
+                    width: 24px;
+                    height: 24px;
+                    x: 1px;
+                    y: 1px;
+                    image-fit: contain;
+                    accessible-role: none;
+                }
+                logo-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        ModalState.close-popovers();
+                        ModalState.show-help = true;
+                    }
+                }
+            }
+
+            Text {
+                text: "Vocal Core";
+                font-family: Theme.font-display;
+                font-size: 14px;
+                font-weight: 700;
+                letter-spacing: -0.2px;
+                color: Theme.text;
+                vertical-alignment: center;
+            }
+
+            // Quiet menu triggers (collapse below 1180px so verbose locales never push window controls)
+            if LayoutState.inner-width >= 1180px: HorizontalLayout {
+                spacing: 2px;
+                alignment: start;
+
+                for m in [
+                    { id: "open",   lbl: I18n.s.open-audio },
+                    { id: "live",   lbl: I18n.s.live-record },
+                    { id: "export", lbl: I18n.s.export-btn },
+                    { id: "help",   lbl: I18n.s.help-title },
+                ]: Rectangle {
+                    property <bool> is-enabled: m.id != "export" || ResultState.can-export;
+                    height: 26px;
+                    y: (parent.height - self.height) / 2;
+                    width: m-txt.preferred-width + 14px;
+                    border-radius: 7px;
+                    opacity: self.is-enabled ? 1.0 : 0.42;
+                    background: (self.is-enabled && m-ta.has-hover) ? Theme.pill-bg : transparent;
+                    accessible-role: button;
+                    accessible-label: m.lbl;
+                    accessible-enabled: self.is-enabled;
+                    accessible-action-default => {
+                        if (m.id == "open") {
+                            ModalState.close-popovers();
+                            AppActions.open-audio();
+                        } else if (m.id == "live") {
+                            ModalState.close-popovers();
+                            AppActions.go-live();
+                        } else if (m.id == "export") {
+                            if (ResultState.can-export) {
+                                let next = !ModalState.show-export-menu;
+                                ModalState.close-popovers();
+                                ModalState.show-export-menu = next;
+                            }
+                        } else if (m.id == "help") {
+                            ModalState.close-popovers();
+                            ModalState.show-help = true;
+                        }
+                    }
+                    m-txt := Text {
+                        text: m.lbl;
+                        font-size: 12px;
+                        font-weight: 500;
+                        color: (parent.is-enabled && m-ta.has-hover) ? Theme.text : Theme.text-secondary;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    m-ta := TouchArea {
+                        enabled: parent.is-enabled;
+                        mouse-cursor: parent.is-enabled ? pointer : default;
+                        clicked => {
+                            if (m.id == "open") {
+                                ModalState.close-popovers();
+                                AppActions.open-audio();
+                            } else if (m.id == "live") {
+                                ModalState.close-popovers();
+                                AppActions.go-live();
+                            } else if (m.id == "export") {
+                                if (ResultState.can-export) {
+                                    let next = !ModalState.show-export-menu;
+                                    ModalState.close-popovers();
+                                    ModalState.show-export-menu = next;
+                                }
+                            } else if (m.id == "help") {
+                                ModalState.close-popovers();
+                                ModalState.show-help = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Center draggable dead-space
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 12px;
+            background: transparent;
+        }
+
+        // Right: Offline Privacy Shield Pill + Live Telemetry Pill + Theme + Window Controls
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 7px;
+            alignment: end;
+
+            // Offline Privacy Shield Pill (hides below 920px; still shown in Bottom Telemetry Floor)
+            if LayoutState.inner-width >= 920px: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 26px;
+                    width: shield-row.preferred-width + 16px;
+                    border-radius: Theme.radius-pill;
+                    background: Theme.high-contrast ? Theme.green-bg : Theme.green.with-alpha(Theme.dark ? 0.14 : 0.10);
+                    border-width: 1px;
+                    border-color: Theme.high-contrast ? Theme.green : Theme.green.with-alpha(Theme.dark ? 0.36 : 0.28);
+
+                    shield-row := HorizontalLayout {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height;
+                        spacing: 5px;
+                        alignment: center;
+                        VerticalLayout {
+                            alignment: center;
+                            StudioIcon { kind: "shield"; size: 12px; tint: Theme.green; }
+                        }
+                        Text {
+                            text: I18n.s.offline-shield;
+                            font-family: Theme.font-mono;
+                            font-size: 10.5px;
+                            font-weight: 700;
+                            color: Theme.green;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            // Live Acoustic Telemetry Pill (click opens Focus Mirror!)
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 26px;
+                    width: min(LayoutState.inner-width < 960px ? 168px : 236px, tele-row.preferred-width + 18px);
+                    border-radius: Theme.radius-pill;
+                    background: live-active
+                        ? (Theme.high-contrast ? Theme.coral-bg : Theme.coral.with-alpha(Theme.dark ? 0.18 : 0.12))
+                        : Theme.floating-pill-bg;
+                    border-width: 1px;
+                    border-color: live-active
+                        ? Theme.coral
+                        : (tele-ta.has-hover ? Theme.border-strong : Theme.border-chrome);
+                    accessible-role: button;
+                    accessible-label: I18n.s.focus-open;
+                    accessible-action-default => { AppActions.toggle-focus-mode(); }
+
+                    tele-row := HorizontalLayout {
+                        x: 9px;
+                        width: parent.width - 18px;
+                        height: parent.height;
+                        spacing: 6px;
+                        alignment: center;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 7px;
+                                height: 7px;
+                                border-radius: 3.5px;
+                                background: live-active ? Theme.coral : (has-result ? Theme.accent-a : Theme.muted);
+                                drop-shadow-blur: (live-active || has-result) ? 6px * Theme.halo-strength : 0px;
+                                drop-shadow-color: self.background;
+                            }
+                        }
+                        Text {
+                            text: live-active
+                                ? (I18n.s.live-record + " · " + ResultState.f0-hero-str)
+                                : (has-result
+                                    ? (ResultState.female-pct-str + " F · " + ResultState.f0-hero-str)
+                                    : I18n.s.focus-open);
+                            font-family: Theme.font-mono;
+                            font-size: 11px;
+                            font-weight: 700;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+
+                    tele-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        changed has-hover => {
+                            if (self.has-hover) {
+                                TooltipState.show(I18n.s.focus-open, self.absolute-position.x + self.width / 2, self.absolute-position.y, self.height);
+                            } else {
+                                TooltipState.hide();
+                            }
+                        }
+                        clicked => {
+                            TooltipState.hide();
+                            AppActions.toggle-focus-mode();
+                        }
+                    }
+                }
+            }
+
+            // Quick Theme Toggle Circle
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 28px;
+                    height: 26px;
+                    border-radius: 13px;
+                    transform-scale: (th-ta.pressed && Theme.motion-enabled) ? 0.90 : 1.0;
+                    background: th-ta.has-hover ? Theme.pill-hover : Theme.floating-pill-bg;
+                    border-width: 1px;
+                    border-color: Theme.border-chrome;
+                    accessible-role: button;
+                    accessible-label: I18n.s.set-theme;
+                    accessible-action-default => { AppActions.set-theme(!Theme.dark); }
+                    animate transform-scale { duration: Theme.motion-enabled ? 140ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+                    StudioIcon {
+                        x: 7px; y: 6px; size: 14px;
+                        kind: Theme.dark ? "sun" : "moon";
+                        tint: Theme.dark ? Theme.gold : Theme.accent-b;
+                    }
+                    th-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        changed has-hover => {
+                            let tip = Theme.dark ? I18n.s.theme-porcelain : I18n.s.theme-obsidian;
+                            if (self.has-hover) {
+                                TooltipState.show(tip, self.absolute-position.x + self.width / 2, self.absolute-position.y, self.height);
+                            } else {
+                                TooltipState.hide();
+                            }
+                        }
+                        clicked => {
+                            TooltipState.hide();
+                            AppActions.set-theme(!Theme.dark);
+                        }
+                    }
+                }
+            }
+
+            // Rounded Frameless Window Controls Pill (—, □/❐, ×)
+            if LayoutState.frameless-desktop: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 28px;
+                    border-radius: Theme.radius-pill;
+                    background: Theme.floating-pill-bg;
+                    border-width: 1px;
+                    border-color: Theme.border-chrome;
+
+                    HorizontalLayout {
+                        padding-left: 3px;
+                        padding-right: 3px;
+                        spacing: 2px;
+                        alignment: center;
+
+                        Rectangle {
+                            width: 28px; height: 22px; y: 3px; border-radius: 11px;
+                            transform-scale: (wmin-ta.pressed && Theme.motion-enabled) ? 0.90 : 1.0;
+                            background: wmin-ta.has-hover ? Theme.pill-hover : transparent;
+                            accessible-role: button;
+                            accessible-label: "Minimize";
+                            accessible-action-default => { AppActions.minimize-window(); }
+                            animate transform-scale { duration: Theme.motion-enabled ? 130ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+                            StudioIcon { x: 8.5px; y: 5.5px; size: 11px; kind: "minimize"; tint: Theme.text-secondary; }
+                            wmin-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.minimize-window(); } }
+                        }
+
+                        Rectangle {
+                            width: 28px; height: 22px; y: 3px; border-radius: 11px;
+                            transform-scale: (wmax-ta.pressed && Theme.motion-enabled) ? 0.90 : 1.0;
+                            background: wmax-ta.has-hover ? Theme.pill-hover : transparent;
+                            accessible-role: button;
+                            accessible-label: Theme.is-maximized ? "Restore" : "Maximize";
+                            accessible-action-default => { AppActions.toggle-maximize(); }
+                            animate transform-scale { duration: Theme.motion-enabled ? 130ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+                            StudioIcon { x: 8.5px; y: 5.5px; size: 11px; kind: Theme.is-maximized ? "restore" : "maximize"; tint: Theme.text-secondary; }
+                            wmax-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.toggle-maximize(); } }
+                        }
+
+                        Rectangle {
+                            width: 28px; height: 22px; y: 3px; border-radius: 11px;
+                            transform-scale: (wcls-ta.pressed && Theme.motion-enabled) ? 0.90 : 1.0;
+                            background: wcls-ta.has-hover ? Theme.coral-btn : transparent;
+                            accessible-role: button;
+                            accessible-label: I18n.s.close-lbl;
+                            accessible-action-default => { AppActions.close-window(); }
+                            animate transform-scale { duration: Theme.motion-enabled ? 130ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+                            StudioIcon { x: 8.5px; y: 5.5px; size: 11px; kind: "close"; tint: wcls-ta.has-hover ? Theme.white : Theme.text-secondary; }
+                            wcls-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.close-window(); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

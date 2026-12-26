@@ -1,41 +1,186 @@
-// Reusable Card, Modal & Popover Shells (Safe-Area Aware + Keyboard-Scrollable)
+// Vocal Core v3 — Optical Kinetic Glass Surfaces, Cards, Tooltips, KeyCaps, Modals & Popovers
 
 import { Theme } from "theme.slint";
-import { I18n, LayoutState, ModalState } from "globals.slint";
+import { I18n, LayoutState, ModalState, TooltipState } from "globals.slint";
 
+// ── Frosted Liquid Glass Surface (Chrome, Rail, TitleBar, Inspector, Overlays) ──
+export component GlassSurface inherits Rectangle {
+    in property <length> corner-radius: Theme.radius-lg;
+    in property <color> surface-bg: Theme.glass-bg;
+    in property <color> surface-border: Theme.border-chrome;
+    in property <length> blur-amount: Theme.blur-chrome;
+    in property <bool> show-specular: true;
+    // Set false on surfaces hosting live BorrowedOpenGLTexture images so Slint's
+    // FemtoVG rounded-clip layer cache never freezes GPU-updated FBO textures!
+    in property <bool> clip-content: true;
+
+    border-radius: corner-radius;
+    background: surface-bg;
+    border-width: Theme.high-contrast ? 1.5px : 1px;
+    border-color: surface-border;
+    backdrop-blur: blur-amount;
+    inner-shadow-blur: (show-specular && !Theme.high-contrast) ? 1px : 0px;
+    inner-shadow-offset-y: (show-specular && !Theme.high-contrast) ? 1px : 0px;
+    inner-shadow-color: (show-specular && !Theme.high-contrast) ? Theme.specular-top : transparent;
+    drop-shadow-blur: Theme.surface-shadow-blur;
+    drop-shadow-offset-y: Theme.dark ? 4px : 6px;
+    drop-shadow-color: Theme.surface-shadow-color;
+    clip: root.clip-content;
+
+    animate background, border-color { duration: Theme.motion-enabled ? 220ms : 0ms; easing: ease-out; }
+
+    if show-specular && !Theme.high-contrast: Rectangle {
+        x: corner-radius * 0.6;
+        y: 0px;
+        width: max(0px, parent.width - corner-radius * 1.2);
+        height: 1px;
+        background: @linear-gradient(90deg, transparent 0%, Theme.specular-top 50%, transparent 100%);
+    }
+
+    @children
+}
+
+// ── Elevated Anti-Flat Optical Card (GPU-Optimized: Zero Per-Card Blur!) ──
 export component StudioCard inherits Rectangle {
     in property <color> accent-top: transparent;
     in property <color> bg: Theme.card-bg;
     in property <color> bdr: Theme.card-border;
-    in property <length> radius: 14px;
+    in property <length> radius: Theme.radius-md;
     in property <bool> show-radiance: false;
+    in property <bool> is-hovered: false;
+    in property <bool> selected: false;
+    in property <bool> clip-content: true;
 
-    background: bg;
     border-radius: radius;
-    border-width: 1px;
-    border-color: bdr;
-    clip: true;
+    background: selected ? Theme.card-selected : (is-hovered ? Theme.card-hover : bg);
+    border-width: Theme.high-contrast ? 1.5px : 1px;
+    border-color: selected ? Theme.accent-b : (is-hovered ? Theme.border-strong : bdr);
+    inner-shadow-blur: Theme.high-contrast ? 0px : 1px;
+    inner-shadow-offset-y: Theme.high-contrast ? 0px : 1px;
+    inner-shadow-color: Theme.high-contrast ? transparent : Theme.specular-top;
+    drop-shadow-blur: Theme.high-contrast ? 0px
+        : (selected
+            ? (16px * Theme.glow-strength + 6px)
+            : (is-hovered ? (Theme.dark ? 16px : 24px) : Theme.card-shadow-blur));
+    drop-shadow-offset-y: Theme.high-contrast ? 0px : (selected || is-hovered ? 6px : Theme.card-shadow-y);
+    drop-shadow-color: Theme.high-contrast ? transparent
+        : (selected ? Theme.glow-accent : (is-hovered ? Theme.shadow-deep : Theme.card-shadow-color));
+    clip: root.clip-content;
 
-    if show-radiance: Rectangle {
+    animate background, border-color { duration: Theme.motion-enabled ? 180ms : 0ms; easing: ease-out; }
+
+    // Overhead directional glass sheen
+    if !Theme.high-contrast: Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: parent.border-radius;
+        background: @linear-gradient(180deg, Theme.sheen-hi 0%, transparent 46%);
+    }
+
+    // Subtle acoustic radiance tint for Hero/Live cards
+    if show-radiance && !Theme.high-contrast: Rectangle {
         width: parent.width;
         height: parent.height;
+        border-radius: parent.border-radius;
         background: @linear-gradient(120deg,
-            Theme.dark ? #F472B61F : #DE267A12 0%,
-            transparent 42%,
-            transparent 58%,
-            Theme.dark ? #56AEFE1F : #2268E212 100%);
+            Theme.female.with-alpha(Theme.dark ? 0.11 : 0.06) 0%,
+            transparent 40%,
+            transparent 60%,
+            Theme.male.with-alpha(Theme.dark ? 0.11 : 0.06) 100%);
     }
 
     if accent-top != transparent: Rectangle {
         x: 16px;
         y: 0px;
-        width: parent.width - 32px;
-        height: 3px;
-        border-radius: 2px;
+        width: max(0px, parent.width - 32px);
+        height: 2.5px;
+        border-radius: 1.5px;
         background: accent-top;
     }
 
     @children
+}
+
+// ── Crisp Monospace Keyboard Shortcut KeyCap ──────────────────────────────
+export component KeyCap inherits Rectangle {
+    in property <string> text;
+
+    horizontal-stretch: 0;
+    height: 20px;
+    width: max(22px, kc-txt.preferred-width + 10px);
+    border-radius: 5px;
+    background: Theme.inset-bg;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+
+    kc-txt := Text {
+        text: root.text;
+        font-family: Theme.font-mono;
+        font-size: 10px;
+        font-weight: 600;
+        color: Theme.text-secondary;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// ── Window-Level Frosted Optical Glass Tooltip Overlay (Click-Through) ────
+export component GlassTooltipOverlay inherits Rectangle {
+    background: transparent;
+
+    property <bool> tip-active: TooltipState.visible && TooltipState.text != "";
+    property <float> raw-t: root.tip-active ? 1.0 : 0.0;
+    animate raw-t { duration: Theme.motion-enabled ? 110ms : 0ms; easing: ease-out; }
+    property <float> anim-t: Theme.motion-enabled ? self.raw-t : (root.tip-active ? 1.0 : 0.0);
+
+    Rectangle {
+        property <length> box-w: min(320px, tip-txt.preferred-width + 20px);
+        property <length> box-h: tip-txt.preferred-height + 12px;
+        property <bool> flip-below: TooltipState.anchor-y < box-h + 16px;
+
+        visible: root.anim-t > 0.01 && TooltipState.text != "";
+        opacity: root.anim-t;
+        x: TooltipState.align-right
+            ? clamp(TooltipState.anchor-x, 10px, max(10px, parent.width - box-w - 10px))
+            : clamp(TooltipState.anchor-x - box-w / 2, 10px, max(10px, parent.width - box-w - 10px));
+        y: TooltipState.align-right
+            ? clamp(TooltipState.anchor-y + (TooltipState.anchor-height - box-h) / 2, 8px, max(8px, parent.height - box-h - 8px))
+            : (flip-below
+                ? min(parent.height - box-h - 8px, TooltipState.anchor-y + TooltipState.anchor-height + 6px)
+                : max(8px, TooltipState.anchor-y - box-h - 6px));
+        width: box-w;
+        height: box-h;
+        border-radius: 8px;
+        background: Theme.dropdown-bg;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        backdrop-blur: Theme.blur-chrome;
+        inner-shadow-blur: Theme.high-contrast ? 0px : 1px;
+        inner-shadow-offset-y: Theme.high-contrast ? 0px : 1px;
+        inner-shadow-color: Theme.specular-top;
+        drop-shadow-blur: Theme.high-contrast ? 0px : 16px;
+        drop-shadow-offset-y: Theme.high-contrast ? 0px : 4px;
+        drop-shadow-color: Theme.shadow-deep;
+
+        if !Theme.high-contrast: Rectangle {
+            x: 6px;
+            y: 0px;
+            width: max(0px, parent.width - 12px);
+            height: 1px;
+            background: @linear-gradient(90deg, transparent 0%, Theme.specular-top 50%, transparent 100%);
+        }
+
+        tip-txt := Text {
+            x: 10px;
+            y: 6px;
+            width: parent.width - 20px;
+            text: TooltipState.text;
+            font-size: 11.5px;
+            font-weight: 500;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+    }
 }
 
 export component ModalCloseBtn inherits Rectangle {
@@ -43,8 +188,12 @@ export component ModalCloseBtn inherits Rectangle {
     width: LayoutState.mobile-layout ? 42px : 28px * Theme.scale;
     height: LayoutState.mobile-layout ? 42px : 28px * Theme.scale;
     border-radius: self.height / 2;
-    background: ta.has-hover ? Theme.coral : Theme.sec-bg;
-    animate background { duration: 100ms; }
+    transform-scale: (ta.pressed && Theme.motion-enabled) ? 0.90 : 1.0;
+    background: ta.has-hover ? Theme.coral-btn : Theme.pill-bg;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.coral-btn : Theme.card-border;
+    animate background { duration: Theme.motion-enabled ? 110ms : 0ms; easing: ease-out; }
+    animate transform-scale { duration: Theme.motion-enabled ? 150ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
     accessible-role: button;
     accessible-label: I18n.s.close-lbl != "" ? I18n.s.close-lbl : "Close";
     accessible-action-default => { root.clicked(); }
@@ -64,12 +213,12 @@ export component ModalCloseBtn inherits Rectangle {
     }
 }
 
-// Reusable Modal Backdrop + Safe-Area Centered Card + Keyboard-Scrollable Flickable Shell
+// Reusable Modal Backdrop + Safe-Area Centered Frosted Card + Keyboard-Scrollable Flickable Shell
 export component ModalShell inherits Rectangle {
-    in property <length> max-card-w: 600px;
-    in property <length> max-card-h: 700px;
+    in property <length> max-card-w: 620px;
+    in property <length> max-card-h: 720px;
     in property <bool> fit-content: false;
-    in property <length> card-radius: 16px;
+    in property <length> card-radius: 18px;
     in property <bool> show-radiance: false;
     in property <bool> closable: true;
     in property <bool> close-on-backdrop: true;
@@ -103,31 +252,42 @@ export component ModalShell inherits Rectangle {
     }
 
     private property <length> max-avail-h: max(240px, root.height - LayoutState.eff-safe-top - LayoutState.eff-safe-bottom - (LayoutState.mobile-layout ? 24px : 36px));
-    private property <length> fit-h: body-col.preferred-height + (LayoutState.mobile-layout ? 32px : 40px);
+    private property <length> fit-h: body-col.preferred-height + (LayoutState.mobile-layout ? 32px : 44px);
 
-    StudioCard {
+    GlassSurface {
         width: min(max(260px, parent.width - LayoutState.eff-safe-left - LayoutState.eff-safe-right - (LayoutState.mobile-layout ? 20px : 36px)), max-card-w * Theme.scale);
         height: min(max-avail-h, root.fit-content ? min(max-card-h * Theme.scale, root.fit-h) : max-card-h * Theme.scale);
         x: LayoutState.eff-safe-left + (parent.width - LayoutState.eff-safe-left - LayoutState.eff-safe-right - self.width) / 2;
         y: LayoutState.eff-safe-top + (parent.height - LayoutState.eff-safe-top - LayoutState.eff-safe-bottom - self.height) / 2;
-        bg: Theme.win-bg;
-        bdr: Theme.card-border;
-        radius: card-radius;
-        show-radiance: root.show-radiance;
+        surface-bg: Theme.dropdown-bg;
+        surface-border: Theme.border-strong;
+        corner-radius: card-radius;
+        blur-amount: Theme.blur-overlay;
+
+        if root.show-radiance && !Theme.high-contrast: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: @linear-gradient(120deg,
+                Theme.female.with-alpha(Theme.dark ? 0.12 : 0.06) 0%,
+                transparent 42%,
+                transparent 58%,
+                Theme.male.with-alpha(Theme.dark ? 0.12 : 0.06) 100%);
+        }
 
         TouchArea {}
 
         VerticalLayout {
-            padding: LayoutState.mobile-layout ? 14px : 18px;
+            padding: LayoutState.mobile-layout ? 14px : 20px;
             spacing: 12px;
 
             if !custom-header: HorizontalLayout {
                 alignment: space-between;
                 spacing: 6px;
                 vertical-stretch: 0;
-                Rectangle { width: LayoutState.mobile-layout ? 36px : 28px * Theme.scale; }
+                Rectangle { width: LayoutState.mobile-layout ? 42px : 28px * Theme.scale; }
                 Text {
                     text: header-title;
+                    font-family: Theme.font-display;
                     color: Theme.text;
                     font-size: 17px * Theme.scale;
                     font-weight: 700;
@@ -138,7 +298,7 @@ export component ModalShell inherits Rectangle {
                     overflow: elide;
                 }
                 if closable: ModalCloseBtn { clicked => { root.close(); } }
-                if !closable: Rectangle { width: LayoutState.mobile-layout ? 36px : 28px * Theme.scale; }
+                if !closable: Rectangle { width: LayoutState.mobile-layout ? 42px : 28px * Theme.scale; }
             }
 
             body-flick := Flickable {
@@ -155,12 +315,17 @@ export component ModalShell inherits Rectangle {
     }
 }
 
-// Reusable Desktop-Anchored / Mobile-Centered Scrollable Popover Shell
+// Reusable Desktop-Anchored / Mobile-Centered Frosted Popover Shell
 export component PopoverShell inherits Rectangle {
     in property <length> max-pop-w: 380px;
     in property <length> right-inset: 28px;
+    in property <length> left-inset: 28px;
+    in property <bool> align-left: false;
+    in property <bool> anchor-center: false;
     in property <length> top-offset: 56px;
-    in property <color> bdr-color: Theme.card-border;
+    in property <bool> anchor-bottom: false;
+    in property <length> bottom-offset: 84px;
+    in property <color> bdr-color: Theme.border-strong;
     in property <length> pad: 10px;
     in property <length> gap: 6px;
     callback close();
@@ -168,22 +333,23 @@ export component PopoverShell inherits Rectangle {
     background: LayoutState.mobile-layout ? Theme.backdrop : transparent;
     TouchArea { clicked => { root.close(); } }
 
-    Rectangle {
+    GlassSurface {
         width: min(max(220px, parent.width - LayoutState.eff-safe-left - LayoutState.eff-safe-right - 24px), max-pop-w * Theme.scale);
         height: min(max(120px, parent.height - LayoutState.eff-safe-top - LayoutState.eff-safe-bottom - 28px), pop-col.preferred-height);
-        x: LayoutState.mobile-layout
+        x: (LayoutState.mobile-layout || anchor-center)
             ? LayoutState.eff-safe-left + (parent.width - LayoutState.eff-safe-left - LayoutState.eff-safe-right - self.width) / 2
-            : clamp(parent.width - LayoutState.eff-safe-right - self.width - right-inset, LayoutState.eff-safe-left + 12px, max(LayoutState.eff-safe-left + 12px, parent.width - LayoutState.eff-safe-right - self.width - 12px));
+            : (align-left
+                ? clamp(LayoutState.eff-safe-left + left-inset, LayoutState.eff-safe-left + 12px, max(LayoutState.eff-safe-left + 12px, parent.width - LayoutState.eff-safe-right - self.width - 12px))
+                : clamp(parent.width - LayoutState.eff-safe-right - self.width - right-inset, LayoutState.eff-safe-left + 12px, max(LayoutState.eff-safe-left + 12px, parent.width - LayoutState.eff-safe-right - self.width - 12px)));
         y: LayoutState.mobile-layout
             ? LayoutState.eff-safe-top + (parent.height - LayoutState.eff-safe-top - LayoutState.eff-safe-bottom - self.height) / 2
-            : clamp(top-offset, LayoutState.eff-safe-top + 12px, max(LayoutState.eff-safe-top + 12px, parent.height - LayoutState.eff-safe-bottom - self.height - 16px));
-        border-radius: 14px;
-        background: Theme.card-bg;
-        border-width: 1.5px;
-        border-color: bdr-color;
-        drop-shadow-blur: 20px;
-        drop-shadow-color: #00000066;
-        clip: true;
+            : (anchor-bottom
+                ? clamp(parent.height - LayoutState.eff-safe-bottom - self.height - bottom-offset, LayoutState.eff-safe-top + 12px, max(LayoutState.eff-safe-top + 12px, parent.height - LayoutState.eff-safe-bottom - self.height - 16px))
+                : clamp(top-offset, LayoutState.eff-safe-top + 12px, max(LayoutState.eff-safe-top + 12px, parent.height - LayoutState.eff-safe-bottom - self.height - 16px)));
+        corner-radius: 14px;
+        surface-bg: Theme.dropdown-bg;
+        surface-border: bdr-color;
+        blur-amount: Theme.blur-overlay;
 
         TouchArea {}
 

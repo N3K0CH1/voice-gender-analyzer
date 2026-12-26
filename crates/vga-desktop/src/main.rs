@@ -9,8 +9,8 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{mpsc, Arc};
-use std::time::Duration;
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Timer, TimerMode};
 use vga_app::audio_desktop::{enumerate_devices, AudioEngine};
@@ -21,11 +21,15 @@ use vga_core::{
     ext_str, lang_idx, ui_str, U_LISTENING, U_SYS_DEF, VGA_APP_VERSION, X_AND_UNREADABLE_URI_ERROR,
 };
 use vga_desktop::cli::{parse_cli_args, print_cli_usage, run_cli_mode};
+use vga_desktop::gpu_renderer::{
+    attach_gpu_renderer_with_hooks, borrowed_gl_image, lock_gpu, GpuNotifierEvent, GpuSharedState,
+};
 use vga_desktop::platform::{self, DialogOutcome};
 use vga_desktop::self_test::run_headless_self_test;
 use vga_ui::{
-    bind_ui_callbacks, studio_icon_image, AppWindow, DirtyFlags, ExportPayload, HostEvent,
-    ModalState, PathDecoderFn, PlatformHost, PrefsState, StudioController, UiPlatformProfile,
+    bind_ui_callbacks, studio_icon_image, AppActions, AppWindow, DirtyFlags, ExportPayload,
+    HostEvent, LayoutState, ModalState, PathDecoderFn, PlatformHost, PrefsState, ResultState,
+    StudioController, Theme, TooltipState, UiPlatformProfile,
 };
 
 /// RAII guard preventing stuck `dialog_spawning` flags across panic or early return.
@@ -69,17 +73,19 @@ impl DesktopHost {
 
     fn finish_export_write(&mut self, path: &std::path::Path, exp: ExportPayload, show_path: bool) {
         let li = lang_idx(&self.lang_code);
-        let (msg, is_error, dur_ms) = if std::fs::write(path, &exp.bytes).is_ok() {
-            let base = ui_str(li, exp.ok_toast_key);
-            let txt = if show_path {
-                format!("{base} ({})", path.display())
-            } else {
-                base.to_string()
+        let (msg, is_error, dur_ms) =
+            match platform::write_export_file(path, &exp.bytes, show_path) {
+                Ok(written_path) => {
+                    let base = ui_str(li, exp.ok_toast_key);
+                    let txt = if show_path {
+                        format!("{base} ({})", written_path.display())
+                    } else {
+                        base.to_string()
+                    };
+                    (txt, false, if show_path { 4800 } else { 3200 })
+                }
+                Err(_) => (ui_str(li, exp.err_toast_key).to_string(), true, 4000),
             };
-            (txt, false, if show_path { 4800 } else { 3200 })
-        } else {
-            (ui_str(li, exp.err_toast_key).to_string(), true, 4000)
-        };
         self.queued_events.push(HostEvent::Toast {
             msg,
             is_error,
@@ -344,15 +350,35 @@ fn main() {
         || cli_args.json_mode
         || cli_args.show_help
         || cli_args.show_version
+        || cli_args.show_license
         || cli_args.self_test
     {
         platform::attach_parent_console();
     }
 
     if cli_args.show_version {
-        println!(
-            "Voice Gender & Acoustic Analyzer {VGA_APP_VERSION} (Author: N3K0CH1, Rust + Slint)\n\
-Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
+        use std::io::Write;
+        let _ = std::io::stdout().write_all(
+            format!(
+                "Voice Gender & Acoustic Analyzer {VGA_APP_VERSION} (Author: N3K0CH1, Rust + Slint)\n\
+Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0\n"
+            )
+            .as_bytes(),
+        );
+        return;
+    }
+    if cli_args.show_license {
+        use std::io::Write;
+        let _ = std::io::stdout().write_all(
+            format!(
+                "Voice Gender & Acoustic Analyzer {VGA_APP_VERSION}\n\
+Copyright (C) 2026 N3K0CH1\n\
+License: GNU General Public License v3.0 (GPL-3.0) with Section 7(b)/(c) Attribution Notice\n\
+See LICENSE and NOTICE for complete license and third-party dependency terms.\n\n\
+{}\n",
+                vga_tokens::FONT_OFL_NOTICES
+            )
+            .as_bytes(),
         );
         return;
     }
@@ -402,6 +428,8 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
         }
     };
     ui.set_app_icon(studio_icon_image(64));
+    ui.global::<LayoutState>()
+        .set_use_native_frame(cli_args.native_frame);
     let titlebar_synced = platform::sync_windows_dark_titlebar(ui.window(), prefs.dark);
 
     let host = DesktopHost::new(&prefs, titlebar_synced);
@@ -409,11 +437,224 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
     ctrl.borrow_mut().init_ui(&ui);
     bind_ui_callbacks(&ui, Rc::clone(&ctrl));
 
+    // Attach 3-Layer OpenGL GPU Renderer (Layer 1 caustics + Layer 2 FBOs + Layer 3 FX)
+    // with synchronous Setup/BeforeRender/Teardown hooks so textures never dangle and theme flips
+    // sync with zero 1-frame flash! Gracefully keeps zero-unsafe `software_canvas` if OpenGL is unavailable.
+    let gpu_shared = Arc::new(Mutex::new(GpuSharedState::default()));
+    {
+        let mut g = lock_gpu(&gpu_shared);
+        g.scene = ctrl.borrow().motion.scene.clone();
+    }
+    let bound_epoch = Rc::new(Cell::new(0u64));
+    let bound_starmap_tex = Rc::new(Cell::new(0u32));
+
+    fn sync_gpu_bridge(
+        ui: &AppWindow,
+        ctrl: &mut StudioController<DesktopHost>,
+        gpu_shared: &Mutex<GpuSharedState>,
+        bound_epoch: &Cell<u64>,
+        bound_starmap_tex: &Cell<u32>,
+    ) -> bool {
+        let (active_gpu, gl_epoch, core_tex, ribbon_tex, starmap_tex) = {
+            let g = lock_gpu(gpu_shared);
+            (
+                g.active_gpu,
+                g.gl_epoch,
+                g.core_tex,
+                g.pitch_ribbon_tex,
+                g.starmap_tex,
+            )
+        };
+        if active_gpu {
+            let mut rebound = false;
+            if bound_epoch.get() != gl_epoch || !ctrl.gpu_managed_canvases {
+                ui.global::<Theme>().set_gpu_atmosphere_active(true);
+                ctrl.gpu_managed_canvases = true;
+                let res_g = ui.global::<ResultState>();
+                if let Some(ci) = core_tex.and_then(borrowed_gl_image) {
+                    res_g.set_core_image(ci.clone());
+                    res_g.set_mini_core_image(ci);
+                }
+                if let Some(ri) = ribbon_tex.and_then(borrowed_gl_image) {
+                    res_g.set_pitch_ribbon_image(ri);
+                }
+                if let Some(si) = starmap_tex.and_then(borrowed_gl_image) {
+                    res_g.set_journey_sky_image(si);
+                    bound_starmap_tex.set(starmap_tex.map(|t| t.0).unwrap_or(0));
+                }
+                bound_epoch.set(gl_epoch);
+                rebound = true;
+            } else if let Some(st) = starmap_tex {
+                if bound_starmap_tex.get() != st.0 {
+                    if let Some(si) = borrowed_gl_image(st) {
+                        ui.global::<ResultState>().set_journey_sky_image(si);
+                        bound_starmap_tex.set(st.0);
+                        rebound = true;
+                    }
+                }
+            }
+            let sf = ui.window().scale_factor().max(0.5);
+            let sm_lw = ui.get_starmap_logical_w().max(320.0);
+            let sm_lh = ui.get_starmap_logical_h().max(120.0);
+            let sm_w = (sm_lw * sf).round().clamp(320.0, 3840.0) as u32;
+            let sm_h = (sm_lh * sf).round().clamp(120.0, 1024.0) as u32;
+            let mut g = lock_gpu(gpu_shared);
+            g.bound_starmap_tex_id = bound_starmap_tex.get();
+            g.starmap_desired_size = (sm_w, sm_h);
+            g.starmap_logical_h = sm_lh;
+            g.render_pitch_ribbon = ctrl.focus_mode;
+            g.render_starmap = ui.get_starmap_visible();
+            g.scene = ctrl.motion.scene.clone();
+            rebound
+        } else {
+            if ctrl.gpu_managed_canvases {
+                ctrl.gpu_managed_canvases = false;
+                bound_starmap_tex.set(0);
+                ui.global::<Theme>().set_gpu_atmosphere_active(false);
+                ctrl.render_kinetic_canvases_to_ui(ui, true);
+            }
+            false
+        }
+    }
+
+    let gpu_hooked = {
+        let uw = ui.as_weak();
+        let c_rc = Rc::clone(&ctrl);
+        let g_rc = Arc::clone(&gpu_shared);
+        let be_rc = Rc::clone(&bound_epoch);
+        let bs_rc = Rc::clone(&bound_starmap_tex);
+        attach_gpu_renderer_with_hooks(ui.window(), Arc::clone(&gpu_shared), move |ev| {
+            let Some(u) = uw.upgrade() else { return };
+            match ev {
+                GpuNotifierEvent::Teardown => {
+                    // Always detach borrowed GL textures BEFORE ctx teardown, even under borrow contention!
+                    let res_g = u.global::<ResultState>();
+                    res_g.set_core_image(slint::Image::default());
+                    res_g.set_mini_core_image(slint::Image::default());
+                    res_g.set_pitch_ribbon_image(slint::Image::default());
+                    res_g.set_journey_sky_image(slint::Image::default());
+                    u.global::<Theme>().set_gpu_atmosphere_active(false);
+                    bs_rc.set(0);
+                    be_rc.set(0);
+                    if let Ok(mut c) = c_rc.try_borrow_mut() {
+                        c.gpu_managed_canvases = false;
+                        c.render_kinetic_canvases_to_ui(&u, true);
+                    }
+                }
+                GpuNotifierEvent::Setup | GpuNotifierEvent::BeforeRender => {
+                    if let Ok(mut c) = c_rc.try_borrow_mut() {
+                        c.sync_motion_inputs(&u);
+                        sync_gpu_bridge(&u, &mut c, &g_rc, &be_rc, &bs_rc);
+                    }
+                }
+            }
+        })
+        .is_ok()
+    };
+
+    // Shared frameless titlebar double-click state (prevents Slint double-clicked double-toggle & drag false triggers)
+    let last_cursor_px = Rc::new(Cell::new((0.0f64, 0.0f64)));
+    let last_drag_down = Rc::new(Cell::new(None::<(Instant, (f64, f64))>));
+    let last_dbl_max_at = Rc::new(Cell::new(None::<Instant>));
+
+    // Frameless Optical Glass Desktop Window Controls (winit drag / 8-edge resize / min / max / close)
+    {
+        use slint::winit_030::{winit::window::ResizeDirection, WinitWindowAccessor};
+        let actions = ui.global::<AppActions>();
+        {
+            let uw = ui.as_weak();
+            let cur_px = Rc::clone(&last_cursor_px);
+            let drag_down = Rc::clone(&last_drag_down);
+            let dbl_max = Rc::clone(&last_dbl_max_at);
+            actions.on_start_window_drag(move || {
+                if let Some(u) = uw.upgrade() {
+                    let now = Instant::now();
+                    let pos = cur_px.get();
+                    let is_dbl = drag_down.get().is_some_and(|(prev, p0)| {
+                        let dt_ok = now.duration_since(prev) <= Duration::from_millis(360);
+                        let dx = pos.0 - p0.0;
+                        let dy = pos.1 - p0.1;
+                        dt_ok && (dx * dx + dy * dy).sqrt() <= 8.0
+                    });
+                    if is_dbl {
+                        drag_down.set(None);
+                        dbl_max.set(Some(now));
+                        let next = !u.window().is_maximized();
+                        u.window().set_maximized(next);
+                        u.global::<Theme>().set_is_maximized(next);
+                    } else {
+                        drag_down.set(Some((now, pos)));
+                        let _ = u.window().with_winit_window(|ww| {
+                            let _ = ww.drag_window();
+                        });
+                    }
+                }
+            });
+        }
+        {
+            let uw = ui.as_weak();
+            actions.on_start_window_resize(move |edge| {
+                let dir = match edge.as_str() {
+                    "n" => Some(ResizeDirection::North),
+                    "s" => Some(ResizeDirection::South),
+                    "e" => Some(ResizeDirection::East),
+                    "w" => Some(ResizeDirection::West),
+                    "nw" => Some(ResizeDirection::NorthWest),
+                    "ne" => Some(ResizeDirection::NorthEast),
+                    "sw" => Some(ResizeDirection::SouthWest),
+                    "se" => Some(ResizeDirection::SouthEast),
+                    _ => None,
+                };
+                if let (Some(u), Some(d)) = (uw.upgrade(), dir) {
+                    let _ = u.window().with_winit_window(|ww| {
+                        let _ = ww.drag_resize_window(d);
+                    });
+                }
+            });
+        }
+        {
+            let uw = ui.as_weak();
+            actions.on_minimize_window(move || {
+                if let Some(u) = uw.upgrade() {
+                    u.window().set_minimized(true);
+                }
+            });
+        }
+        {
+            let uw = ui.as_weak();
+            let dbl_max = Rc::clone(&last_dbl_max_at);
+            actions.on_toggle_maximize(move || {
+                if dbl_max
+                    .get()
+                    .is_some_and(|prev| prev.elapsed() <= Duration::from_millis(250))
+                {
+                    dbl_max.set(None);
+                    return;
+                }
+                if let Some(u) = uw.upgrade() {
+                    let next = !u.window().is_maximized();
+                    u.window().set_maximized(next);
+                    u.global::<Theme>().set_is_maximized(next);
+                }
+            });
+        }
+        {
+            let uw = ui.as_weak();
+            actions.on_close_window(move || {
+                if let Some(u) = uw.upgrade() {
+                    let _ = u.hide();
+                }
+            });
+        }
+    }
+
     // Native Drag-and-Drop & Window Occlusion Handling (pauses idle rendering when minimized/covered)
     {
         use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
         let c_rc = Rc::clone(&ctrl);
         let ui_weak = ui.as_weak();
+        let cur_px = Rc::clone(&last_cursor_px);
+        let drag_down = Rc::clone(&last_drag_down);
         ui.window().on_winit_window_event(move |_win, event| match event {
             WindowEvent::Occluded(occl) => {
                 if let Ok(mut c) = c_rc.try_borrow_mut() {
@@ -421,25 +662,57 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
                 }
                 EventResult::Propagate
             }
+            WindowEvent::Moved(_) => {
+                drag_down.set(None);
+                EventResult::Propagate
+            }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                drag_down.set(None);
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.global::<Theme>().set_is_maximized(ui.window().is_maximized());
+                }
                 if let Ok(mut c) = c_rc.try_borrow_mut() {
                     c.dirty.insert(DirtyFlags::CHARTS);
+                    c.motion.wake();
+                }
+                EventResult::Propagate
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                cur_px.set((position.x, position.y));
+                if let Some(ui) = ui_weak.upgrade() {
+                    let sz = ui.window().size();
+                    if sz.width > 0 && sz.height > 0 {
+                        if let Ok(mut c) = c_rc.try_borrow_mut() {
+                            c.motion.set_cursor_norm(
+                                (position.x as f32 / sz.width as f32).clamp(0.0, 1.0),
+                                (position.y as f32 / sz.height as f32).clamp(0.0, 1.0),
+                            );
+                        }
+                    }
                 }
                 EventResult::Propagate
             }
             WindowEvent::HoveredFile(_) => {
                 if let Some(ui) = ui_weak.upgrade() {
-                    let capturing = c_rc
+                    let blocked = c_rc
                         .try_borrow()
-                        .map(|c| c.is_capturing_effective())
-                        .unwrap_or(false);
+                        .map(|c| {
+                            c.is_capturing_effective()
+                                || c.host.dialog_spawning.get()
+                                || c.host.open_dialog_rx.is_some()
+                                || c.host.save_dialog_pending.is_some()
+                        })
+                        .unwrap_or(true);
                     let modals = ui.global::<ModalState>();
                     let prefs_g = ui.global::<PrefsState>();
-                    if !capturing
+                    if !blocked
                         && !ui.get_is_analyzing()
                         && !(modals.get_show_onboarding() && !prefs_g.get_identity_confirmed())
                     {
                         ui.set_drop_hover(true);
+                        if let Ok(mut c) = c_rc.try_borrow_mut() {
+                            c.motion.set_drop_hover(true);
+                        }
                     }
                 }
                 EventResult::PreventDefault
@@ -447,13 +720,41 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
             WindowEvent::HoveredFileCancelled => {
                 if let Some(ui) = ui_weak.upgrade() {
                     ui.set_drop_hover(false);
+                    if let Ok(mut c) = c_rc.try_borrow_mut() {
+                        c.motion.set_drop_hover(false);
+                    }
                 }
                 EventResult::PreventDefault
             }
-            WindowEvent::Focused(false) | WindowEvent::MouseInput { .. } => {
+            WindowEvent::Focused(focused) => {
+                if let Some(ui) = ui_weak.upgrade() {
+                    if *focused {
+                        ui.global::<Theme>()
+                            .set_is_maximized(ui.window().is_maximized());
+                    } else {
+                        drag_down.set(None);
+                        ui.global::<TooltipState>().invoke_hide();
+                        if ui.get_drop_hover() {
+                            ui.set_drop_hover(false);
+                        }
+                        if let Ok(mut c) = c_rc.try_borrow_mut() {
+                            if c.motion.has_magnetic_drag() {
+                                c.motion.set_drop_hover(false);
+                            }
+                        }
+                    }
+                }
+                EventResult::Propagate
+            }
+            WindowEvent::MouseInput { .. } => {
                 if let Some(ui) = ui_weak.upgrade() {
                     if ui.get_drop_hover() {
                         ui.set_drop_hover(false);
+                    }
+                    if let Ok(mut c) = c_rc.try_borrow_mut() {
+                        if c.motion.has_magnetic_drag() {
+                            c.motion.set_drop_hover(false);
+                        }
                     }
                 }
                 EventResult::Propagate
@@ -461,6 +762,9 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
             WindowEvent::DroppedFile(path) => {
                 if let Some(ui) = ui_weak.upgrade() {
                     ui.set_drop_hover(false);
+                    if let Ok(mut c) = c_rc.try_borrow_mut() {
+                        c.motion.set_drop_hover(false);
+                    }
                     let modals = ui.global::<ModalState>();
                     let prefs_g = ui.global::<PrefsState>();
                     if ui.get_is_analyzing()
@@ -506,13 +810,35 @@ Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
     {
         let c_rc = Rc::clone(&ctrl);
         let ui_weak = ui.as_weak();
+        let gpu_rc = Arc::clone(&gpu_shared);
+        let be_rc = Rc::clone(&bound_epoch);
+        let bs_rc = Rc::clone(&bound_starmap_tex);
         timer_20.start(TimerMode::Repeated, Duration::from_millis(20), move || {
             if let Some(ui) = ui_weak.upgrade() {
                 if let Ok(mut c) = c_rc.try_borrow_mut() {
                     let has_dialog =
                         c.host.open_dialog_rx.is_some() || c.host.save_dialog_pending.is_some();
-                    if has_dialog || c.needs_20ms_timer(&ui) || !c.host.win_titlebar_synced {
+                    let gpu_needs_bind = gpu_hooked && {
+                        let g = lock_gpu(&gpu_rc);
+                        (g.active_gpu && (be_rc.get() != g.gl_epoch || !c.gpu_managed_canvases))
+                            || (!g.active_gpu && c.gpu_managed_canvases)
+                            || g.starmap_tex.is_some_and(|t| t.0 != bs_rc.get())
+                    };
+                    if has_dialog
+                        || c.needs_20ms_timer(&ui)
+                        || !c.host.win_titlebar_synced
+                        || gpu_needs_bind
+                    {
                         c.tick_20ms(&ui);
+                        if gpu_hooked {
+                            let rebound = sync_gpu_bridge(&ui, &mut c, &gpu_rc, &be_rc, &bs_rc);
+                            if c.gpu_managed_canvases
+                                && !c.host.occluded
+                                && (c.motion.is_active() || rebound)
+                            {
+                                ui.window().request_redraw();
+                            }
+                        }
                     }
                 }
             }

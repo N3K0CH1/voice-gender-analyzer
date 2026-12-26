@@ -1,9 +1,28 @@
 //! Exact Dark & Light studio palettes and HiDPI-aware `tiny-skia` drawing primitives.
 
+use std::cell::Cell;
 use tiny_skia::{
     Color, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, Point,
     RadialGradient, Rect, SpreadMode, Stroke, StrokeDash, Transform,
 };
+
+thread_local! {
+    static HC_OVERRIDE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `f` with `ThemePalette::for_mode` resolving to `HC_DARK` / `HC_LIGHT` when `hc` is `true`.
+/// Restores the previous thread-local value even if `f` unwinds.
+pub fn with_high_contrast<R>(hc: bool, f: impl FnOnce() -> R) -> R {
+    struct Reset(bool);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            HC_OVERRIDE.with(|c| c.set(self.0));
+        }
+    }
+    let prev = HC_OVERRIDE.with(|c| c.replace(hc));
+    let _guard = Reset(prev);
+    f()
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Rgb {
@@ -15,6 +34,14 @@ pub struct Rgb {
 impl Rgb {
     pub const fn new(r: u8, g: u8, b: u8) -> Self {
         Self { r, g, b }
+    }
+
+    pub const fn from_arr(a: [u8; 3]) -> Self {
+        Self {
+            r: a[0],
+            g: a[1],
+            b: a[2],
+        }
     }
 
     pub fn blend(self, other: Self, t: f32) -> Self {
@@ -73,90 +100,160 @@ pub struct ThemePalette {
     pub coral_bg: Rgb,
     pub needle: Rgb,
     pub nb_accent: Rgb,
+    pub gold: Rgb,
+    pub gold_hi: Rgb,
+    pub high_contrast: bool,
 }
 
 impl ThemePalette {
+    /// Obsidian Studio (Dark) — sourced directly from `vga-tokens` (`tokens.toml`).
     pub const DARK: Self = Self {
         dark: true,
-        win_bg: Rgb::new(13, 15, 23),
-        header_bg: Rgb::new(19, 22, 33),
-        header_line: Rgb::new(43, 50, 70),
-        card_bg: Rgb::new(25, 29, 43),
-        card_border: Rgb::new(52, 60, 84),
-        sum_bg: Rgb::new(28, 32, 54),
-        sum_border: Rgb::new(98, 96, 186),
-        chart_bg: Rgb::new(16, 19, 29),
-        grid: Rgb::new(44, 52, 72),
-        primary_bg: Rgb::new(99, 102, 241),
-        primary_hov: Rgb::new(121, 124, 252),
-        sec_bg: Rgb::new(38, 44, 62),
-        sec_hov: Rgb::new(54, 61, 84),
-        tab_act: Rgb::new(43, 50, 72),
-        text: Rgb::new(242, 245, 252),
-        muted: Rgb::new(160, 170, 194),
-        female: Rgb::new(244, 114, 182),
-        female_glow: Rgb::new(244, 92, 174),
-        female_bg: Rgb::new(78, 34, 64),
-        male: Rgb::new(86, 174, 254),
-        male_glow: Rgb::new(56, 162, 255),
-        male_bg: Rgb::new(26, 56, 92),
-        iris_glow: Rgb::new(139, 92, 246),
-        overlap: Rgb::new(245, 176, 65),
-        overlap_bg: Rgb::new(72, 53, 26),
-        purple_bg: Rgb::new(66, 42, 98),
-        purple_txt: Rgb::new(198, 152, 252),
-        mint: Rgb::new(78, 222, 186),
-        green: Rgb::new(52, 211, 153),
-        green_bg: Rgb::new(22, 62, 52),
-        coral: Rgb::new(244, 78, 96),
-        coral_bg: Rgb::new(78, 28, 38),
-        needle: Rgb::new(255, 255, 255),
-        nb_accent: Rgb::new(139, 92, 246),
+        win_bg: Rgb::from_arr(vga_tokens::OBS_BG_BASE_U8),
+        header_bg: Rgb::from_arr(vga_tokens::OBS_BG_ELEVATED_U8),
+        header_line: Rgb::new(34, 40, 56),
+        card_bg: Rgb::from_arr(vga_tokens::OBS_CARD_SOLID_U8),
+        card_border: Rgb::new(36, 42, 58),
+        sum_bg: Rgb::new(20, 24, 38),
+        sum_border: Rgb::new(82, 86, 164),
+        chart_bg: Rgb::from_arr(vga_tokens::OBS_CHART_BG_U8),
+        grid: Rgb::from_arr(vga_tokens::OBS_GRID_LINE_U8),
+        primary_bg: Rgb::from_arr(vga_tokens::PRISM_B_DARK_U8),
+        primary_hov: Rgb::new(129, 140, 248),
+        sec_bg: Rgb::new(26, 31, 44),
+        sec_hov: Rgb::new(38, 45, 64),
+        tab_act: Rgb::new(32, 38, 56),
+        text: Rgb::from_arr(vga_tokens::OBS_TEXT_PRIMARY_U8),
+        muted: Rgb::from_arr(vga_tokens::OBS_TEXT_SECONDARY_U8),
+        female: Rgb::from_arr(vga_tokens::FEMALE_DARK_U8),
+        female_glow: Rgb::from_arr(vga_tokens::FEMALE_GLOW_DARK_U8),
+        female_bg: Rgb::from_arr(vga_tokens::FEMALE_BG_DARK_U8),
+        male: Rgb::from_arr(vga_tokens::MALE_DARK_U8),
+        male_glow: Rgb::from_arr(vga_tokens::MALE_GLOW_DARK_U8),
+        male_bg: Rgb::from_arr(vga_tokens::MALE_BG_DARK_U8),
+        iris_glow: Rgb::from_arr(vga_tokens::BALANCED_DARK_U8),
+        overlap: Rgb::from_arr(vga_tokens::OVERLAP_DARK_U8),
+        overlap_bg: Rgb::from_arr(vga_tokens::OVERLAP_BG_DARK_U8),
+        purple_bg: Rgb::from_arr(vga_tokens::BALANCED_BG_DARK_U8),
+        purple_txt: Rgb::from_arr(vga_tokens::BALANCED_DARK_U8),
+        mint: Rgb::from_arr(vga_tokens::MINT_AC_DARK_U8),
+        green: Rgb::from_arr(vga_tokens::EMERALD_DARK_U8),
+        green_bg: Rgb::from_arr(vga_tokens::EMERALD_BG_DARK_U8),
+        coral: Rgb::from_arr(vga_tokens::CORAL_DARK_U8),
+        coral_bg: Rgb::from_arr(vga_tokens::CORAL_BG_DARK_U8),
+        needle: Rgb::from_arr(vga_tokens::OBS_NEEDLE_U8),
+        nb_accent: Rgb::from_arr(vga_tokens::BALANCED_DARK_U8),
+        gold: Rgb::from_arr(vga_tokens::GOLD_DARK_U8),
+        gold_hi: Rgb::from_arr(vga_tokens::GOLD_HI_DARK_U8),
+        high_contrast: false,
     };
 
+    /// Porcelain Paper (Light) — warm archival paper sourced directly from `vga-tokens`.
     pub const LIGHT: Self = Self {
         dark: false,
-        win_bg: Rgb::new(242, 245, 253),
-        header_bg: Rgb::new(255, 255, 255),
-        header_line: Rgb::new(218, 225, 241),
-        card_bg: Rgb::new(255, 255, 255),
-        card_border: Rgb::new(216, 223, 240),
-        sum_bg: Rgb::new(244, 243, 255),
-        sum_border: Rgb::new(162, 158, 242),
-        chart_bg: Rgb::new(249, 251, 255),
-        grid: Rgb::new(216, 223, 238),
-        primary_bg: Rgb::new(79, 70, 229),
-        primary_hov: Rgb::new(99, 102, 241),
-        sec_bg: Rgb::new(236, 240, 249),
-        sec_hov: Rgb::new(221, 227, 242),
-        tab_act: Rgb::new(234, 237, 252),
-        text: Rgb::new(20, 26, 43),
-        muted: Rgb::new(84, 95, 118),
-        female: Rgb::new(222, 38, 122),
-        female_glow: Rgb::new(246, 72, 158),
-        female_bg: Rgb::new(254, 231, 243),
-        male: Rgb::new(34, 104, 226),
-        male_glow: Rgb::new(58, 146, 255),
-        male_bg: Rgb::new(226, 240, 255),
-        iris_glow: Rgb::new(139, 92, 246),
-        overlap: Rgb::new(202, 122, 8),
-        overlap_bg: Rgb::new(254, 243, 214),
-        purple_bg: Rgb::new(241, 232, 255),
-        purple_txt: Rgb::new(124, 58, 237),
-        mint: Rgb::new(13, 148, 136),
-        green: Rgb::new(21, 128, 61),
-        green_bg: Rgb::new(214, 250, 231),
-        coral: Rgb::new(220, 38, 56),
-        coral_bg: Rgb::new(254, 228, 234),
-        needle: Rgb::new(20, 26, 43),
-        nb_accent: Rgb::new(124, 58, 237),
+        win_bg: Rgb::from_arr(vga_tokens::POR_BG_BASE_U8),
+        header_bg: Rgb::from_arr(vga_tokens::POR_BG_ELEVATED_U8),
+        header_line: Rgb::new(224, 219, 207),
+        card_bg: Rgb::from_arr(vga_tokens::POR_CARD_SOLID_U8),
+        card_border: Rgb::new(212, 206, 194),
+        sum_bg: Rgb::new(245, 242, 235),
+        sum_border: Rgb::new(165, 162, 232),
+        chart_bg: Rgb::from_arr(vga_tokens::POR_CHART_BG_U8),
+        grid: Rgb::from_arr(vga_tokens::POR_GRID_LINE_U8),
+        primary_bg: Rgb::from_arr(vga_tokens::PRISM_B_LIGHT_U8),
+        primary_hov: Rgb::from_arr(vga_tokens::PRISM_B_DARK_U8),
+        sec_bg: Rgb::new(238, 234, 224),
+        sec_hov: Rgb::new(228, 223, 211),
+        tab_act: Rgb::new(234, 232, 248),
+        text: Rgb::from_arr(vga_tokens::POR_TEXT_PRIMARY_U8),
+        muted: Rgb::from_arr(vga_tokens::POR_TEXT_SECONDARY_U8),
+        female: Rgb::from_arr(vga_tokens::FEMALE_LIGHT_U8),
+        female_glow: Rgb::from_arr(vga_tokens::FEMALE_GLOW_LIGHT_U8),
+        female_bg: Rgb::from_arr(vga_tokens::FEMALE_BG_LIGHT_U8),
+        male: Rgb::from_arr(vga_tokens::MALE_LIGHT_U8),
+        male_glow: Rgb::from_arr(vga_tokens::MALE_GLOW_LIGHT_U8),
+        male_bg: Rgb::from_arr(vga_tokens::MALE_BG_LIGHT_U8),
+        iris_glow: Rgb::from_arr(vga_tokens::BALANCED_LIGHT_U8),
+        overlap: Rgb::from_arr(vga_tokens::OVERLAP_LIGHT_U8),
+        overlap_bg: Rgb::from_arr(vga_tokens::OVERLAP_BG_LIGHT_U8),
+        purple_bg: Rgb::from_arr(vga_tokens::BALANCED_BG_LIGHT_U8),
+        purple_txt: Rgb::from_arr(vga_tokens::BALANCED_LIGHT_U8),
+        mint: Rgb::from_arr(vga_tokens::MINT_AC_LIGHT_U8),
+        green: Rgb::from_arr(vga_tokens::EMERALD_LIGHT_U8),
+        green_bg: Rgb::from_arr(vga_tokens::EMERALD_BG_LIGHT_U8),
+        coral: Rgb::from_arr(vga_tokens::CORAL_LIGHT_U8),
+        coral_bg: Rgb::from_arr(vga_tokens::CORAL_BG_LIGHT_U8),
+        needle: Rgb::from_arr(vga_tokens::POR_NEEDLE_U8),
+        nb_accent: Rgb::from_arr(vga_tokens::BALANCED_LIGHT_U8),
+        gold: Rgb::from_arr(vga_tokens::GOLD_LIGHT_U8),
+        gold_hi: Rgb::from_arr(vga_tokens::GOLD_HI_LIGHT_U8),
+        high_contrast: false,
     };
 
-    pub const fn for_mode(dark: bool) -> Self {
-        if dark {
-            Self::DARK
-        } else {
-            Self::LIGHT
+    /// WCAG AAA High Contrast (Dark).
+    pub const HC_DARK: Self = Self {
+        win_bg: Rgb::new(4, 5, 7),
+        header_bg: Rgb::new(11, 13, 18),
+        card_bg: Rgb::new(12, 15, 22),
+        card_border: Rgb::new(205, 214, 230),
+        sum_bg: Rgb::new(14, 17, 26),
+        sum_border: Rgb::new(180, 198, 255),
+        chart_bg: Rgb::new(6, 8, 12),
+        grid: Rgb::new(98, 112, 138),
+        text: Rgb::new(255, 255, 255),
+        muted: Rgb::new(226, 232, 244),
+        female: Rgb::new(255, 148, 206),
+        male: Rgb::new(128, 204, 255),
+        purple_txt: Rgb::new(196, 181, 253),
+        nb_accent: Rgb::new(196, 181, 253),
+        overlap: Rgb::new(255, 204, 92),
+        mint: Rgb::new(110, 242, 216),
+        green: Rgb::new(102, 240, 182),
+        coral: Rgb::new(255, 140, 158),
+        gold: Rgb::new(255, 214, 102),
+        high_contrast: true,
+        ..Self::DARK
+    };
+
+    /// WCAG AAA High Contrast (Light).
+    pub const HC_LIGHT: Self = Self {
+        win_bg: Rgb::new(255, 255, 255),
+        header_bg: Rgb::new(255, 255, 255),
+        card_bg: Rgb::new(255, 255, 255),
+        card_border: Rgb::new(16, 20, 30),
+        sum_bg: Rgb::new(246, 248, 252),
+        sum_border: Rgb::new(24, 28, 44),
+        chart_bg: Rgb::new(255, 255, 255),
+        grid: Rgb::new(128, 136, 154),
+        text: Rgb::new(0, 0, 0),
+        muted: Rgb::new(24, 30, 44),
+        female: Rgb::new(131, 24, 67),
+        female_bg: Rgb::new(255, 240, 247),
+        male: Rgb::new(29, 64, 175),
+        purple_txt: Rgb::new(91, 33, 182),
+        nb_accent: Rgb::new(91, 33, 182),
+        overlap: Rgb::new(124, 45, 18),
+        mint: Rgb::new(17, 94, 89),
+        green: Rgb::new(6, 78, 59),
+        green_bg: Rgb::new(237, 251, 245),
+        coral: Rgb::new(136, 19, 55),
+        coral_bg: Rgb::new(255, 240, 243),
+        gold: Rgb::new(113, 63, 18),
+        high_contrast: true,
+        ..Self::LIGHT
+    };
+
+    pub fn for_mode(dark: bool) -> Self {
+        let hc = HC_OVERRIDE.with(|c| c.get());
+        Self::for_mode_hc(dark, hc)
+    }
+
+    pub const fn for_mode_hc(dark: bool, high_contrast: bool) -> Self {
+        match (dark, high_contrast) {
+            (true, true) => Self::HC_DARK,
+            (false, true) => Self::HC_LIGHT,
+            (true, false) => Self::DARK,
+            (false, false) => Self::LIGHT,
         }
     }
 
@@ -401,10 +498,12 @@ impl<'a> Canvas<'a> {
         } else {
             base
         };
-        let bot = if pal.dark {
+        let bot = if pal.high_contrast {
+            base
+        } else if pal.dark {
             base.blend(Rgb::new(6, 8, 15), 0.20)
         } else {
-            base.blend(Rgb::new(232, 237, 250), 0.26)
+            base.blend(Rgb::new(239, 236, 228), 0.28)
         };
         if let Some(path) = rounded_rect_path(x, y, w, h, r) {
             if let Some(shader) = LinearGradient::new(
@@ -513,4 +612,34 @@ pub fn rounded_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_
     pb.cubic_to(x, y + r - k, x + r - k, y, x + r, y);
     pb.close();
     pb.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_high_contrast_switches_palettes_and_restores_after_panic() {
+        assert!(!ThemePalette::for_mode(true).high_contrast);
+        assert!(!ThemePalette::for_mode(false).high_contrast);
+
+        with_high_contrast(true, || {
+            let dk = ThemePalette::for_mode(true);
+            let lt = ThemePalette::for_mode(false);
+            assert!(dk.high_contrast);
+            assert!(lt.high_contrast);
+            assert_eq!(dk.text.r, 255);
+            assert_eq!(lt.text.r, 0);
+        });
+        assert!(!ThemePalette::for_mode(true).high_contrast);
+
+        let panicked = std::panic::catch_unwind(|| {
+            with_high_contrast(true, || {
+                assert!(ThemePalette::for_mode(true).high_contrast);
+                panic!("simulated chart panic");
+            });
+        });
+        assert!(panicked.is_err());
+        assert!(!ThemePalette::for_mode(true).high_contrast);
+    }
 }

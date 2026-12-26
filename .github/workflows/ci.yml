@@ -7,16 +7,12 @@ on:
       - '**.md'
       - 'docs/**'
       - '.github/ISSUE_TEMPLATE/**'
-      - 'LICENSE'
-      - 'NOTICE'
   pull_request:
     branches: [main]
     paths-ignore:
       - '**.md'
       - 'docs/**'
       - '.github/ISSUE_TEMPLATE/**'
-      - 'LICENSE'
-      - 'NOTICE'
   schedule:
     # Weekly macOS + full build health verification
     - cron: '0 7 * * 0'
@@ -67,6 +63,7 @@ jobs:
 
       - name: Feature-matrix tests (no-default-features & optional features)
         run: |
+          cargo test -p vga-tokens --no-default-features
           cargo test -p vga-core --no-default-features
           cargo test -p vga-core --no-default-features --features png-export
           cargo test -p vga-charts --no-default-features
@@ -100,7 +97,7 @@ jobs:
       - name: Build portable Linux ELF64 binary
         run: bash scripts/build_linux.sh
 
-      - name: Run vga-qa (Linux ELF64, 16 langs, 7+96s formats, 26 GUI shots)
+      - name: Run vga-qa (Linux ELF64, 16 langs, 7+96s formats, 37 GUI shots)
         run: cargo run --profile qa -p vga-qa -- --only linux .
 
       - name: Upload Linux CI artifact

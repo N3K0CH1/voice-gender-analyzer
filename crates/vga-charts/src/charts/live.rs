@@ -7,8 +7,8 @@ use vga_core::{
     VGA_LIVE_TARGET_FEMALE_LO, VGA_LIVE_TARGET_MALE_HI, VGA_LIVE_TARGET_MALE_LO,
     VGA_LIVE_TARGET_NB_HI, VGA_LIVE_TARGET_NB_LO,
 };
-use crate::palette::{Canvas, ThemePalette};
-use crate::text::{draw_pill_badge_c, draw_text_c, draw_text_scaled, measure_text_width, TextAlign};
+use crate::palette::{Canvas, Rgb, ThemePalette};
+use crate::text::{draw_text_c, draw_text_scaled, measure_text_width, TextAlign};
 use super::{new_scaled_pixmap, LiveHistoryPoint, RenderedImage};
 
 #[allow(clippy::too_many_arguments)]
@@ -137,13 +137,8 @@ pub fn render_live_charts_scaled(
     c.fill_rect(ml + 1.0, yn_hi, pw - 2.0, (yn_lo - yn_hi).max(1.0), pal.overlap.color(bg_a));
     c.fill_rect(ml + 1.0, ym_hi, pw - 2.0, (ym_lo - ym_hi).max(1.0), pal.male.color(bg_a));
 
-    // Keep subtle non-target reference band micro-labels visible even when a Voice Goal is set!
-    let ref_alpha: u8 = if has_goal { 135 } else { 220 };
-    draw_text_scaled(c.pm, c.scale, ui_str(li, U_BAND_F), ml + 7.0, yf_hi + 3.0, 220.0, 9.0, true, pal.female, ref_alpha, TextAlign::Left, false);
-    draw_text_scaled(c.pm, c.scale, ui_str(li, U_BAND_N), ml + 7.0, yn_hi + 1.0, 220.0, 8.8, true, pal.overlap, ref_alpha, TextAlign::Left, false);
-    draw_text_scaled(c.pm, c.scale, ui_str(li, U_BAND_M), ml + 7.0, (ym_lo - 14.0).max(ty0 + 2.0), 220.0, 9.0, true, pal.male, ref_alpha, TextAlign::Left, false);
-
-    if has_goal {
+    // Pre-compute target badge geometry so narrow widths never collide with band micro-labels
+    let target_badge_info = if has_goal {
         let (tlo, thi, gcol, gname) = match goal {
             CoachingGoal::Female => (VGA_LIVE_TARGET_FEMALE_LO, VGA_LIVE_TARGET_FEMALE_HI, pal.female, ui_str(li, U_FEMALE_W)),
             CoachingGoal::Male => (VGA_LIVE_TARGET_MALE_LO, VGA_LIVE_TARGET_MALE_HI, pal.male, ui_str(li, U_MALE_W)),
@@ -153,10 +148,6 @@ pub fn render_live_charts_scaled(
         let bcol = if in_band { pal.green } else { gcol };
         let gy_top = y_f0(thi);
         let gy_bot = y_f0(tlo);
-        c.fill_rect(ml + 1.0, gy_top, pw - 2.0, (gy_bot - gy_top).max(1.0), bcol.color(42));
-        c.fill_rect(ml + 1.0, gy_top, 4.0, (gy_bot - gy_top).max(1.0), bcol.opaque());
-        c.draw_dashed_line(ml + 1.0, gy_top, ml + pw - 1.0, gy_top, bcol.color(200), 1.2, 5.0, 4.0);
-        c.draw_dashed_line(ml + 1.0, gy_bot, ml + pw - 1.0, gy_bot, bcol.color(200), 1.2, 5.0, 4.0);
         let mut badge = fmt_c_template(
             desk_str(li, DS_TARGET_BAND_FMT),
             &[FmtArg::Str(gname), FmtArg::Float(tlo), FmtArg::Float(thi)],
@@ -164,11 +155,53 @@ pub fn render_live_charts_scaled(
         if in_band {
             badge.push_str(" ✓");
         }
-        let bw = measure_text_width(&badge, 10.0, true) + 12.0;
-        draw_pill_badge_c(
+        let max_bw = (pw - 16.0).max(48.0);
+        let bw = (measure_text_width(&badge, 10.0, true) + 12.0).min(max_bw);
+        let bx = (ml + pw - bw - 8.0).max(ml + 8.0);
+        let by = gy_top + 4.0;
+        Some((gy_top, gy_bot, bcol, badge, bx, by, max_bw))
+    } else {
+        None
+    };
+
+    // Paint target band fill & borders BEFORE reference micro-labels so active goal wash never lowers label contrast
+    if let Some((gy_top, gy_bot, bcol, _, _, _, _)) = &target_badge_info {
+        c.fill_rect(ml + 1.0, *gy_top, pw - 2.0, (*gy_bot - *gy_top).max(1.0), bcol.color(42));
+        c.fill_rect(ml + 1.0, *gy_top, 4.0, (*gy_bot - *gy_top).max(1.0), bcol.opaque());
+        c.draw_dashed_line(ml + 1.0, *gy_top, ml + pw - 1.0, *gy_top, bcol.color(200), 1.2, 5.0, 4.0);
+        c.draw_dashed_line(ml + 1.0, *gy_bot, ml + pw - 1.0, *gy_bot, bcol.color(200), 1.2, 5.0, 4.0);
+    }
+
+    // Crisp backing-chip reference band micro-labels at full alpha (passes WCAG AA normal & AAA high-contrast)
+    let chip_bg = pal.chart_bg.color(if pal.high_contrast {
+        255
+    } else if pal.dark {
+        205
+    } else {
+        225
+    });
+    let draw_band_lbl = |c: &mut Canvas<'_>, txt: &str, ly: f32, fsz: f32, col: Rgb| {
+        let max_w = (pw - 14.0).clamp(24.0, 220.0);
+        let lbl_w = measure_text_width(txt, fsz, true).min(max_w);
+        if let Some((_, _, _, _, bx, by, _)) = &target_badge_info {
+            let y_overlap = (ly + 13.0) > *by && ly < (*by + 19.0);
+            if y_overlap && (ml + 7.0 + lbl_w + 6.0) > *bx {
+                return;
+            }
+        }
+        let chip_w = (lbl_w + 6.0).min((pw - 12.0).max(20.0));
+        c.fill_round_rect(ml + 4.0, ly - 1.0, chip_w, fsz + 3.5, 3.0, chip_bg);
+        draw_text_scaled(c.pm, c.scale, txt, ml + 7.0, ly, max_w, fsz, true, col, 255, TextAlign::Left, false);
+    };
+    draw_band_lbl(&mut c, ui_str(li, U_BAND_F), yf_hi + 3.0, 9.0, pal.female);
+    draw_band_lbl(&mut c, ui_str(li, U_BAND_N), yn_hi + 1.0, 8.8, pal.overlap);
+    draw_band_lbl(&mut c, ui_str(li, U_BAND_M), (ym_lo - 14.0).max(ty0 + 2.0), 9.0, pal.male);
+
+    if let Some((_, _, bcol, badge, bx, by, max_bw)) = target_badge_info {
+        crate::text::draw_pill_badge_clamped_c(
             &mut c,
-            (ml + pw - bw - 8.0).max(ml + 8.0),
-            gy_top + 4.0,
+            bx,
+            by,
             &badge,
             10.0,
             pal.card_bg.color(230),
@@ -176,6 +209,7 @@ pub fn render_live_charts_scaled(
             bcol,
             6.0,
             18.0,
+            Some(max_bw),
         );
     }
 
@@ -215,9 +249,9 @@ pub fn render_live_charts_scaled(
     }
 
     // --- BOTTOM: Real-Time % Female vs. % Male ---
-    let by0 = (ty0 + th + 24.0).max(half_h + 30.0);
+    let by0 = (ty0 + th + 28.0).max(half_h + 34.0);
     let bh = (hf - by0 - 12.0).max(16.0);
-    draw_text_c(&mut c, ui_str(li, U_CHART_LIVE_PROB), 14.0, (by0 - 20.0).max(ty0 + th + 4.0), (wf - 28.0).max(40.0), 11.5, true, pal.text, TextAlign::Left);
+    draw_text_c(&mut c, ui_str(li, U_CHART_LIVE_PROB), 14.0, (by0 - 22.0).max(ty0 + th + 4.0), (wf - 28.0).max(40.0), 11.5, true, pal.text, TextAlign::Left);
 
     c.fill_round_rect(ml, by0, pw, bh, 5.0, pal.chart_bg.opaque());
     c.stroke_round_rect(ml, by0, pw, bh, 5.0, pal.grid.opaque(), 1.0);
@@ -248,7 +282,8 @@ pub fn render_live_charts_scaled(
         } else {
             c.draw_line(ml + 1.0, gy, ml + pw - 1.0, gy, pal.grid.color(115), 1.0);
         }
-        draw_text_c(&mut c, lbl, 4.0, gy - 6.0, ml - 10.0, 9.0, false, pal.muted, TextAlign::Right);
+        let lbl_y = (gy - 6.0).clamp(by0 - 1.0, (by0 + bh - 11.0).max(by0 - 1.0));
+        draw_text_c(&mut c, lbl, 4.0, lbl_y, ml - 10.0, 9.0, false, pal.muted, TextAlign::Right);
     }
 
     for (k, pt) in hist.iter().enumerate() {

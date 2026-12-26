@@ -1,0 +1,418 @@
+// Vocal Core v3 — Voice Journey (✦): Dual-Mode Acoustic Observatory Star Map + Trophies + Synced Take Rows
+// Mirrors AetherDL's Universe View: 1:1 physical-pixel constellation sky, Champagne Gold trophy strip,
+// and borderless kinetic rows with corner-grasping neon selection calipers. 100% local in-session privacy!
+
+import { Theme } from "../theme.slint";
+import { JourneyTakeItem } from "../types.slint";
+import { I18n, LayoutState, PrefsState, ResultState, AppActions } from "../globals.slint";
+import { GlassSurface, StudioCard, StudioButton, PillBadge, StudioIcon } from "../components.slint";
+
+component JourneyTakeRow inherits Rectangle {
+    in property <JourneyTakeItem> item;
+    in property <bool> show-divider: true;
+    in property <bool> compact: false;
+
+    private property <color> row-accent: item.in-goal
+        ? Theme.gold
+        : (item.verdict-kind == 1 ? Theme.female : (item.verdict-kind == 2 ? Theme.male : Theme.purple-txt));
+    private property <float> grasp: item.is-active ? 1.0 : 0.0;
+    animate grasp { duration: Theme.motion-enabled ? 280ms : 0ms; easing: cubic-bezier(0.34, 1.38, 0.64, 1.0); }
+
+    border-radius: 12px;
+    background: item.is-active
+        ? Theme.card-selected
+        : (row-ta.has-hover ? Theme.card-hover : transparent);
+    border-width: item.is-active ? 1px : 0px;
+    border-color: item.is-active ? root.row-accent.with-alpha(0.55) : transparent;
+    animate background { duration: Theme.motion-enabled ? 140ms : 0ms; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: item.num-label + " " + item.filename + " " + item.pct-label;
+    accessible-checked: item.is-active;
+    accessible-action-default => { AppActions.select-take(item.index); }
+
+    // Corner-grasping neon selection caliper (signature AetherDL kinetic row highlight!)
+    if root.grasp > 0.01: Rectangle {
+        property <length> mask-w: 3px + 46px * max(0.0, root.grasp);
+        x: -8px;
+        y: -8px;
+        width: mask-w + 8px;
+        height: parent.height + 16px;
+        clip: true;
+        opacity: clamp(root.grasp * 2.4, 0.0, 1.0);
+
+        Rectangle {
+            x: 8px;
+            y: 8px;
+            width: parent.mask-w + 26px;
+            height: parent.height - 16px;
+            border-radius: 12px;
+            background: transparent;
+            border-width: Theme.dark ? 2.5px : 2px;
+            border-color: @linear-gradient(90deg,
+                root.row-accent 0%,
+                root.row-accent 38%,
+                root.row-accent.with-alpha(0.0) 74%,
+                transparent 100%);
+            drop-shadow-blur: 8px * Theme.halo-strength;
+            drop-shadow-color: root.row-accent.with-alpha(0.85);
+        }
+    }
+
+    if root.show-divider && !item.is-active && !row-ta.has-hover: Rectangle {
+        x: 14px;
+        y: parent.height - 1px;
+        width: max(0px, parent.width - 28px);
+        height: 1px;
+        background: Theme.divider;
+    }
+
+    row-ta := TouchArea {
+        mouse-cursor: pointer;
+        changed has-hover => {
+            AppActions.journey-hover-take(self.has-hover ? item.index : -1);
+        }
+        clicked => { AppActions.select-take(item.index); }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        padding-top: Theme.compact-density ? 8px : 11px;
+        padding-bottom: Theme.compact-density ? 8px : 11px;
+        spacing: 12px;
+        alignment: stretch;
+
+        // Left Emblem Tile (Acoustic Star Badge)
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 10px;
+                background: Theme.high-contrast ? Theme.pill-bg : root.row-accent.with-alpha(Theme.dark ? 0.22 : 0.14);
+                border-width: 1px;
+                border-color: Theme.high-contrast ? root.row-accent : root.row-accent.with-alpha(0.48);
+
+                Text {
+                    text: item.num-label;
+                    font-family: Theme.font-mono;
+                    font-size: 11px;
+                    font-weight: 800;
+                    color: root.row-accent;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Center Title + Telemetry
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 2px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: item.filename;
+                    font-family: Theme.font-display;
+                    font-size: 13px * min(Theme.scale, 1.25);
+                    font-weight: 700;
+                    color: Theme.text;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    overflow: elide;
+                }
+                if !root.compact && item.in-goal: PillBadge {
+                    label: "✦ " + I18n.s.streak-in-goal;
+                    mono: true;
+                    font-sz: 9.5px;
+                    height: 19px;
+                    pad-x: 7px;
+                    bg: Theme.gold-bg;
+                    fg: Theme.gold;
+                    bdr: Theme.gold.with-alpha(0.65);
+                }
+                if !root.compact && item.is-baseline: PillBadge {
+                    label: item.is-pinned-baseline ? "vs ★" : "vs";
+                    mono: true;
+                    font-sz: 9.5px;
+                    height: 19px;
+                    pad-x: 6px;
+                    bg: item.is-pinned-baseline ? Theme.card-selected : Theme.pill-bg;
+                    fg: item.is-pinned-baseline ? Theme.accent-a : Theme.text-secondary;
+                    bdr: item.is-pinned-baseline ? Theme.accent-a : Theme.border-card;
+                }
+            }
+
+            if root.compact && (item.in-goal || item.is-baseline): HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                if item.in-goal: PillBadge {
+                    label: "✦ " + I18n.s.streak-in-goal;
+                    mono: true;
+                    font-sz: 9px;
+                    height: 18px;
+                    pad-x: 6px;
+                    bg: Theme.gold-bg;
+                    fg: Theme.gold;
+                    bdr: Theme.gold.with-alpha(0.65);
+                }
+                if item.is-baseline: PillBadge {
+                    label: item.is-pinned-baseline ? "vs ★" : "vs";
+                    mono: true;
+                    font-sz: 9px;
+                    height: 18px;
+                    pad-x: 6px;
+                    bg: item.is-pinned-baseline ? Theme.card-selected : Theme.pill-bg;
+                    fg: item.is-pinned-baseline ? Theme.accent-a : Theme.text-secondary;
+                    bdr: item.is-pinned-baseline ? Theme.accent-a : Theme.border-card;
+                }
+            }
+
+            Text {
+                text: item.f0-label + " · " + item.vtl-label + " · " + item.date-label;
+                font-family: Theme.font-mono;
+                font-size: 10.5px * min(Theme.scale, 1.2);
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+
+        // Right Likelihood + Quick Actions
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 8px;
+            alignment: end;
+
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: item.pct-label;
+                    font-family: Theme.font-display;
+                    font-size: 15px * min(Theme.scale, 1.25);
+                    font-weight: 700;
+                    color: root.row-accent;
+                }
+            }
+
+            if !root.compact && !item.is-active && (!item.is-baseline || item.is-pinned-baseline): VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    label: item.is-pinned-baseline ? ("★ " + I18n.s.inspector-set-base) : I18n.s.inspector-set-base;
+                    bg: item.is-pinned-baseline ? Theme.card-selected : Theme.sec-bg;
+                    fg: item.is-pinned-baseline ? Theme.accent-a : Theme.text;
+                    bdr: item.is-pinned-baseline ? Theme.accent-a : Theme.card-border;
+                    min-height: 26px;
+                    pad-x: 9px;
+                    font-sz: 10.5px;
+                    clicked => { AppActions.select-baseline-take(item.index); }
+                }
+            }
+            if root.compact && !item.is-active && (!item.is-baseline || item.is-pinned-baseline): VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    label: item.is-pinned-baseline ? "★" : "A/B";
+                    a11y-label: I18n.s.inspector-set-base;
+                    bg: item.is-pinned-baseline ? Theme.card-selected : Theme.sec-bg;
+                    fg: item.is-pinned-baseline ? Theme.accent-a : Theme.text;
+                    bdr: item.is-pinned-baseline ? Theme.accent-a : Theme.card-border;
+                    min-height: 28px;
+                    pad-x: 8px;
+                    font-sz: 10px;
+                    clicked => { AppActions.select-baseline-take(item.index); }
+                }
+            }
+        }
+    }
+}
+
+export component JourneyTab inherits VerticalLayout {
+    private property <bool> compact: LayoutState.compact-layout;
+
+    // Exported sky physical dimensions for 1:1 GPU FBO crispness!
+    out property <length> sky-width: sky-box.width;
+    out property <length> sky-height: sky-box.height;
+    out property <float> sky-aspect: max(1.0, sky-box.width / max(1px, sky-box.height));
+
+    spacing: 14px;
+
+    // Header + Optional Sky grouped with zero ghost gap when sky is hidden
+    VerticalLayout {
+        spacing: 0px;
+
+        // Top Header Bar: Voice Journey Title + Take Counter + Hide/Show Sky Toggle
+        HorizontalLayout {
+            alignment: space-between;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                Text {
+                    text: I18n.s.tab-journey;
+                    font-family: Theme.font-display;
+                    font-size: 20px * min(Theme.scale, 1.25);
+                    font-weight: 700;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    PillBadge {
+                        label: ResultState.journey-count-str;
+                        mono: true;
+                        font-sz: 10.5px;
+                        height: 22px;
+                        bg: Theme.high-contrast ? Theme.pill-bg : Theme.accent-b.with-alpha(Theme.dark ? 0.18 : 0.10);
+                        fg: Theme.high-contrast ? Theme.text : Theme.accent-a;
+                        bdr: Theme.high-contrast ? Theme.border-strong : Theme.accent-b.with-alpha(0.36);
+                    }
+                }
+            }
+
+            StudioButton {
+                label: PrefsState.show-journey-sky ? I18n.s.journey-hide-sky : I18n.s.journey-show-sky;
+                min-height: 28px;
+                pad-x: 11px;
+                font-sz: 11px;
+                clicked => { AppActions.toggle-journey-sky(); }
+            }
+        }
+
+        // 1:1 Acoustic Observatory Constellation Sky (clip-content: false so GPU FBO never freezes!)
+        VerticalLayout {
+            padding-top: PrefsState.show-journey-sky ? 14px : 0px;
+            sky-box := StudioCard {
+                visible: PrefsState.show-journey-sky;
+                height: PrefsState.show-journey-sky ? (compact ? 176px : 220px) : 0px;
+                radius: Theme.radius-lg;
+                clip-content: false;
+                bg: (Theme.gpu-atmosphere-active && !Theme.high-contrast) ? transparent : Theme.chart-bg;
+                bdr: Theme.border-chrome;
+
+        Image {
+            source: ResultState.journey-sky-image;
+            width: 100%;
+            height: 100%;
+            image-fit: fill;
+        }
+
+        // Floating Observatory Legend Pill (top-left, like AetherDL Universe!)
+        Rectangle {
+            x: 12px;
+            y: 10px;
+            height: 22px;
+            width: min(parent.width - 24px, sky-leg.preferred-width + 18px);
+            border-radius: 11px;
+            background: Theme.floating-pill-bg;
+            border-width: 1px;
+            border-color: Theme.border-card;
+
+            sky-leg := Text {
+                x: 9px;
+                width: parent.width - 18px;
+                height: parent.height;
+                text: "✦ " + I18n.s.journey-subtitle;
+                font-family: Theme.font-mono;
+                font-size: 9.5px;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+            }
+        }
+    }
+
+    // 3 Session Trophy Cards (Champagne Gold border on Best Goal Alignment!)
+    if !compact: HorizontalLayout {
+        spacing: 12px;
+
+        StudioCard {
+            horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+            bdr: Theme.gold.with-alpha(Theme.dark ? 0.52 : 0.44);
+            VerticalLayout {
+                padding: 13px; spacing: 4px;
+                Text { text: "✦ " + I18n.s.journey-best-align; font-family: Theme.font-mono; font-size: 10px; font-weight: 700; color: Theme.gold; overflow: elide; }
+                Text { text: ResultState.journey-best-align; font-family: Theme.font-display; font-size: 20px * min(Theme.scale, 1.25); font-weight: 700; color: Theme.gold; overflow: elide; }
+            }
+        }
+        StudioCard {
+            horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+            VerticalLayout {
+                padding: 13px; spacing: 4px;
+                Text { text: "◆ " + I18n.s.journey-steadiest; font-family: Theme.font-mono; font-size: 10px; font-weight: 700; color: Theme.accent-a; overflow: elide; }
+                Text { text: ResultState.journey-steadiest; font-family: Theme.font-display; font-size: 20px * min(Theme.scale, 1.25); font-weight: 700; color: Theme.text; overflow: elide; }
+            }
+        }
+        StudioCard {
+            horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+            VerticalLayout {
+                padding: 13px; spacing: 4px;
+                Text { text: "● " + I18n.s.journey-takes-count; font-family: Theme.font-mono; font-size: 10px; font-weight: 700; color: Theme.purple-txt; overflow: elide; }
+                Text { text: ResultState.journey-count-str; font-family: Theme.font-display; font-size: 20px * min(Theme.scale, 1.25); font-weight: 700; color: Theme.text; overflow: elide; }
+            }
+        }
+    }
+
+    if compact: VerticalLayout {
+        spacing: 8px;
+        StudioCard {
+            bdr: Theme.gold.with-alpha(Theme.dark ? 0.52 : 0.44);
+            VerticalLayout {
+                padding: 12px; spacing: 3px;
+                Text { text: "✦ " + I18n.s.journey-best-align; font-family: Theme.font-mono; font-size: 9.5px; font-weight: 700; color: Theme.gold; }
+                Text { text: ResultState.journey-best-align; font-family: Theme.font-display; font-size: 18px; font-weight: 700; color: Theme.gold; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            StudioCard {
+                horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                VerticalLayout {
+                    padding: 11px; spacing: 3px;
+                    Text { text: "◆ " + I18n.s.journey-steadiest; font-family: Theme.font-mono; font-size: 9px; font-weight: 700; color: Theme.accent-a; overflow: elide; }
+                    Text { text: ResultState.journey-steadiest; font-family: Theme.font-display; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide; }
+                }
+            }
+            StudioCard {
+                horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                VerticalLayout {
+                    padding: 11px; spacing: 3px;
+                    Text { text: "● " + I18n.s.journey-takes-count; font-family: Theme.font-mono; font-size: 9px; font-weight: 700; color: Theme.purple-txt; overflow: elide; }
+                    Text { text: ResultState.journey-count-str; font-family: Theme.font-display; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide; }
+                }
+            }
+        }
+    }
+
+    // Borderless Synced Take History List
+    StudioCard {
+        VerticalLayout {
+            padding: 8px;
+            spacing: 2px;
+
+            if ResultState.journey-takes.length < 2: VerticalLayout {
+                padding: 16px;
+                spacing: 6px;
+                Text {
+                    text: I18n.s.journey-empty;
+                    color: Theme.muted;
+                    font-size: 12.5px * Theme.scale;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            for tk[idx] in ResultState.journey-takes: JourneyTakeRow {
+                item: tk;
+                show-divider: idx + 1 < ResultState.journey-takes.length;
+                compact: root.compact;
+            }
+        }
+    }
+}

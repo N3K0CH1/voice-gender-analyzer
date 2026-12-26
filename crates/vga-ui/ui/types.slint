@@ -4,6 +4,8 @@ export struct PillarItem {
     index: int,
     title: string,
     pct-label: string,
+    pct-value: float, // 0.0..1.0 for radial alignment ring & inspector contribution bar
+    weight-frac: float, // 0.38, 0.24, 0.14, 0.12, 0.12
     accent-kind: int, // 0=muted, 1=female, 2=male, 3=purple/overlap
     weight-label: string,
     has-prob: bool,
@@ -31,6 +33,7 @@ export struct CoachCardItem {
 export struct KpiItem {
     label: string,
     value: string,
+    tooltip: string,
     accent-kind: int, // 0=text, 1=female, 2=male, 3=mint, 4=purple
 }
 
@@ -60,6 +63,37 @@ export struct TakeItem {
     selected: bool,
 }
 
+export struct JourneyTakeItem {
+    index: int,
+    num-label: string,
+    filename: string,
+    date-label: string,
+    f0-label: string,
+    vtl-label: string,
+    pct-label: string,
+    verdict-kind: int, // 1=female, 2=male, 3=overlap
+    in-goal: bool,
+    is-active: bool,
+    is-baseline: bool,
+    is-pinned-baseline: bool,
+}
+
+export struct SatellitePill {
+    index: int,
+    shape: string,
+    label: string,
+    value: string,
+    accent-kind: int, // 0=muted, 1=female, 2=male, 3=purple, 4=mint
+}
+
+export struct CommandItem {
+    id: string,
+    label: string,
+    subtitle: string,
+    shortcut: string,
+    icon-kind: string,
+}
+
 export struct LangItem {
     index: int,
     name: string,
@@ -76,6 +110,7 @@ export struct TabDef {
     idx: int,
     ico: string,
     lbl: string,
+    shortcut: string,
 }
 
 export struct UiStrings {
@@ -87,6 +122,7 @@ export struct UiStrings {
     tab-pitch: string,
     tab-formants: string,
     tab-details: string,
+    tab-journey: string,
     export-btn: string,
     welcome-desc: string,
     choose-file: string,
@@ -121,6 +157,7 @@ export struct UiStrings {
     locked-msg: string,
     drill-lbl: string,
     practice-live: string,
+    practice-focus: string,
     copy-report: string,
     copied: string,
     det-sec1: string,
@@ -145,8 +182,6 @@ export struct UiStrings {
     set-grp1: string,
     set-lang: string,
     set-theme: string,
-    set-dark: string,
-    set-light: string,
     set-expl: string,
     set-scale: string,
     set-identity: string,
@@ -207,4 +242,50 @@ export struct UiStrings {
     takes-title: string,
     version-str: string,
     click-timeline-hint: string,
+    // Vocal Core v3 localized strings (all 16 languages)
+    focus-title: string,
+    focus-badge: string,
+    focus-exit: string,
+    focus-return: string,
+    focus-open: string,
+    theme-obsidian: string,
+    theme-porcelain: string,
+    set-atmosphere: string,
+    set-atmosphere-desc: string,
+    atmo-prism: string,
+    atmo-aurora: string,
+    atmo-velvet: string,
+    atmo-mint: string,
+    atmo-mono: string,
+    set-high-contrast: string,
+    set-high-contrast-desc: string,
+    set-glow: string,
+    glow-none: string,
+    glow-subtle: string,
+    glow-vivid: string,
+    glow-ultra: string,
+    set-density: string,
+    density-comfort: string,
+    density-compact: string,
+    set-live-preview: string,
+    inspector-title: string,
+    inspector-pull: string,
+    inspector-pipeline: string,
+    inspector-controls: string,
+    inspector-set-base: string,
+    inspector-open: string,
+    cmd-placeholder: string,
+    cmd-title: string,
+    journey-subtitle: string,
+    journey-hide-sky: string,
+    journey-show-sky: string,
+    journey-best-align: string,
+    journey-steadiest: string,
+    journey-takes-count: string,
+    journey-empty: string,
+    streak-in-goal: string,
+    breakthrough-lbl: string,
+    clip-alert: string,
+    offline-shield: string,
+    collapse-hero: string,
 }

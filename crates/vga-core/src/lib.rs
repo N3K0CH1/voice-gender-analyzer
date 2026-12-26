@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Voice Gender & Acoustic Analyzer — Unified Rust Core (`vga-core`)
 //! Copyright (C) 2026 N3K0CH1 — Licensed under GNU GPL-3.0 (+ Section 7(b)/(c) attribution notice).
 

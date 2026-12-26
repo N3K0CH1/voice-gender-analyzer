@@ -11,6 +11,7 @@ pub struct WaveformScrubberBase {
     pub log_h: f32,
     pub scale: f32,
     pub dark: bool,
+    pub pal: ThemePalette,
     pub total_dur_s: f64,
     bars: Vec<(f32, f32, f32, Rgb)>, // (bx, bh, u_mid, base_col)
     bar_w: f32,
@@ -81,6 +82,7 @@ pub fn render_waveform_scrubber_base(
         log_h: hf,
         scale: s,
         dark,
+        pal,
         total_dur_s: if total_dur_s.is_finite() { total_dur_s.max(0.0) } else { 0.0 },
         bars,
         bar_w,
@@ -96,7 +98,7 @@ pub fn composite_waveform_scrubber_overlay(
     playing: bool,
     hover_x: Option<f32>,
 ) -> RenderedImage {
-    let pal = ThemePalette::for_mode(base.dark);
+    let pal = base.pal;
     let (mut pm, wf, hf, s) =
         new_scaled_pixmap(base.log_w as u32, base.log_h as u32, base.scale, pal.chart_bg);
     let mut c = Canvas::new(&mut pm, s);

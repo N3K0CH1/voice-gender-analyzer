@@ -12,7 +12,7 @@ use vga_core::VGA_APP_VERSION;
 
 use crate::apk::parse_zip_entries;
 use crate::elf::{parse_elf64, EM_AARCH64, EM_X86_64};
-use crate::{find_subslice, pkg_version_parts};
+use crate::{check_no_builder_path_leak, find_subslice, pkg_version_parts};
 
 const REQUIRED_ANDROID_EXPORTS: &[&str] = &[
     "ANativeActivity_onCreate",
@@ -31,6 +31,7 @@ const REQUIRED_ANDROID_EXPORTS: &[&str] = &[
 ];
 
 fn verify_one_apk(
+    root: &Path,
     apk: &Path,
     expected_abis: &[&str],
     bt_dir: &Path,
@@ -154,6 +155,7 @@ fn verify_one_apk(
     let mut has_libcxx_abis = BTreeSet::new();
     let mut saw_resources_arsc = false;
     let mut saw_classes_dex = false;
+    let mut found_licenses = BTreeSet::new();
 
     let allowed_android_libs: HashSet<&str> = [
         "libandroid.so",
@@ -185,6 +187,10 @@ fn verify_one_apk(
                 return Err("classes.dex is empty (0 bytes)!".into());
             }
             saw_classes_dex = true;
+        } else if entry.name.starts_with("assets/licenses/") {
+            if entry.uncomp_size > 0 {
+                found_licenses.insert(entry.name.clone());
+            }
         } else if entry.name.starts_with("lib/") && entry.name.ends_with(".so") {
             if entry.method != 0 {
                 return Err(format!("{} must be uncompressed (ZIP_STORED)", entry.name));
@@ -239,6 +245,7 @@ fn verify_one_apk(
             if so_name == "libc++_shared.so" {
                 has_libcxx_abis.insert(abi_dir.to_string());
             } else if so_name == "libvga_native.so" {
+                check_no_builder_path_leak(so_bytes, root, &entry.name)?;
                 if find_subslice(so_bytes, VGA_APP_VERSION.as_bytes()).is_none() {
                     return Err(format!("{} missing {VGA_APP_VERSION} string", entry.name));
                 }
@@ -286,6 +293,20 @@ fn verify_one_apk(
             "{} missing required non-empty classes.dex entry",
             apk.file_name().unwrap_or_default().to_string_lossy()
         ));
+    }
+    for req_lic in [
+        "assets/licenses/LICENSE",
+        "assets/licenses/NOTICE",
+        "assets/licenses/OFL-SpaceGrotesk.txt",
+        "assets/licenses/OFL-Inter.txt",
+        "assets/licenses/OFL-JetBrainsMono.txt",
+    ] {
+        if !found_licenses.contains(req_lic) {
+            return Err(format!(
+                "{} missing required license asset {req_lic}",
+                apk.file_name().unwrap_or_default().to_string_lossy()
+            ));
+        }
     }
 
     let exp_set: BTreeSet<String> = expected_abis.iter().map(|s| (*s).to_string()).collect();
@@ -400,7 +421,7 @@ pub(crate) fn verify_android(root: &Path) -> Result<String, String> {
                 let p = root.join(fname);
                 let bt = &bt_dir;
                 let jdk = &jdk_bin;
-                s.spawn(move || verify_one_apk(&p, abis, bt, jdk))
+                s.spawn(move || verify_one_apk(root, &p, abis, bt, jdk))
             })
             .collect();
         let mut out = Vec::with_capacity(handles.len());

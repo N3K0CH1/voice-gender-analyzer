@@ -1,8 +1,8 @@
-// Responsive Header Bar (Desktop Single-Row, Tablet 2-Row, Mobile Top Bar) + Mobile Bottom Nav
+// Vocal Core v3 — Desktop Command Strip (with Optical Rail), Responsive Mobile/Compact Header & Frosted Mobile Bottom Nav
 
 import { Theme } from "../theme.slint";
-import { I18n, LayoutState, ModalState, ResultState, AppActions } from "../globals.slint";
-import { StudioButton, TabBarItems } from "../components.slint";
+import { I18n, LayoutState, PrefsState, ModalState, ResultState, TooltipState, AppActions } from "../globals.slint";
+import { GlassSurface, StudioButton, StudioIcon, TabBarItems, KeyCap } from "../components.slint";
 
 export component HeaderBar inherits Rectangle {
     in property <image> app-icon;
@@ -13,15 +13,243 @@ export component HeaderBar inherits Rectangle {
 
     property <float> hdr-scale: min(Theme.scale, 1.25);
     property <bool> is-mobile: LayoutState.mobile-layout;
+    property <bool> narrow-mobile: is-mobile && LayoutState.inner-width < 395px;
     property <bool> compact: LayoutState.compact-header;
     property <bool> icon-only: LayoutState.icon-only-header;
-    property <length> row1-h: is-mobile ? 56px : 52px * hdr-scale;
-    property <length> row2-h: (!is-mobile && compact && has-result) ? 38px * Theme.scale : 0px;
+    property <bool> rail-mode: LayoutState.show-desktop-rail;
+    property <bool> rail-tight: LayoutState.content-area-w < 1040px;
+    property <bool> rail-ultra-tight: LayoutState.content-area-w < (ResultState.show-takes-strip ? 1000px : 940px);
+    property <length> row1-h: is-mobile ? 56px : (rail-mode ? 46px : 52px * hdr-scale);
+    property <length> row2-h: (!is-mobile && !rail-mode && compact && has-result) ? 38px * Theme.scale : 0px;
 
-    background: Theme.header-bg;
+    background: rail-mode ? transparent : Theme.header-bg;
+    backdrop-blur: rail-mode ? 0px : Theme.blur-chrome;
     height: LayoutState.eff-safe-top + row1-h + row2-h;
 
-    VerticalLayout {
+    // ── Desktop Rail Mode: Clean Floating Action & Context Strip (zero redundant tabs) ──
+    if rail-mode: HorizontalLayout {
+        x: 0px;
+        y: LayoutState.eff-safe-top;
+        width: parent.width;
+        height: row1-h;
+        padding-left: 14px;
+        padding-right: 16px;
+        spacing: 8px;
+        alignment: space-between;
+
+        // Left: Primary Studio Actions + Active Takes Switcher
+        HorizontalLayout {
+            spacing: 7px;
+            alignment: start;
+
+            VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    icon-kind: "open";
+                    icon-sz: 14px;
+                    label: I18n.s.open-audio;
+                    shrinkable: true;
+                    primary-cta: true;
+                    min-height: 32px;
+                    pad-x: rail-ultra-tight ? 10px : 13px;
+                    radius: 10px;
+                    font-sz: 12px;
+                    clicked => {
+                        ModalState.close-popovers();
+                        AppActions.open-audio();
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    icon-kind: live-active ? "rec-dot" : "mic";
+                    icon-sz: 14px;
+                    label: I18n.s.live-record;
+                    shrinkable: true;
+                    bg: live-active ? Theme.coral-btn : (mode == 2 ? Theme.card-selected : Theme.sec-bg);
+                    hov-bg: live-active ? Theme.coral-btn.darker(0.10) : Theme.sec-hov;
+                    fg: live-active ? Theme.white : Theme.text;
+                    bdr: live-active ? Theme.coral-btn : (mode == 2 ? Theme.accent-a : Theme.card-border);
+                    min-height: 32px;
+                    pad-x: rail-ultra-tight ? 9px : 12px;
+                    radius: 10px;
+                    font-sz: 12px;
+                    clicked => {
+                        ModalState.close-popovers();
+                        AppActions.go-live();
+                    }
+                }
+            }
+
+            if ResultState.show-takes-strip && has-result && mode == 1: VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 3px;
+                    StudioButton { label: "<"; a11y-label: I18n.s.takes-title + " <"; enabled: ResultState.can-prev-take; min-width: 26px; min-height: 30px; pad-x: 4px; font-sz: 11px; clicked => { AppActions.prev-take(); } }
+                    StudioButton {
+                        label: ResultState.take-chip-label; has-chevron: true; min-height: 30px; font-sz: 11px; pad-x: 10px;
+                        clicked => {
+                            let next = !ModalState.show-takes-menu;
+                            ModalState.close-popovers();
+                            ModalState.show-takes-menu = next;
+                        }
+                    }
+                    StudioButton { label: ">"; a11y-label: I18n.s.takes-title + " >"; enabled: ResultState.can-next-take; min-width: 26px; min-height: 30px; pad-x: 4px; font-sz: 11px; clicked => { AppActions.next-take(); } }
+                }
+            }
+        }
+
+        // Right: Command Palette Trigger + Focus Mirror + Export + Language + Inspector
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 30px;
+                    width: cmd-row.preferred-width + 18px;
+                    border-radius: 9px;
+                    background: cmd-ta.has-hover ? Theme.pill-hover : Theme.floating-pill-bg;
+                    border-width: 1px;
+                    border-color: cmd-ta.has-hover ? Theme.border-strong : Theme.border-card;
+                    accessible-role: button;
+                    accessible-label: I18n.s.cmd-title + " (Ctrl+K)";
+                    accessible-action-default => { AppActions.open-cmd-palette(); }
+
+                    cmd-row := HorizontalLayout {
+                        x: 9px;
+                        width: parent.width - 18px;
+                        height: parent.height;
+                        spacing: 7px;
+                        alignment: center;
+                        VerticalLayout { alignment: center; StudioIcon { kind: "search"; size: 12.5px; tint: Theme.muted; } }
+                        if !rail-tight: Text { text: I18n.s.cmd-title; font-size: 11px; font-weight: 500; color: Theme.muted; vertical-alignment: center; }
+                        VerticalLayout { alignment: center; KeyCap { text: "Ctrl+K"; } }
+                    }
+
+                    cmd-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { AppActions.open-cmd-palette(); }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    icon-kind: "focus";
+                    icon-sz: 13.5px;
+                    label: rail-ultra-tight ? "" : I18n.s.focus-title;
+                    shrinkable: true;
+                    tooltip: I18n.s.focus-open;
+                    min-height: 30px;
+                    pad-x: rail-ultra-tight ? 8px : 10px;
+                    font-sz: 11px;
+                    clicked => { AppActions.toggle-focus-mode(); }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    icon-kind: "export";
+                    icon-sz: 13.5px;
+                    label: rail-ultra-tight ? "" : I18n.s.export-btn;
+                    a11y-label: I18n.s.export-btn;
+                    tooltip: rail-ultra-tight ? I18n.s.export-btn : "";
+                    shrinkable: true;
+                    has-chevron: !rail-ultra-tight;
+                    enabled: ResultState.can-export;
+                    bg: ModalState.show-export-menu ? Theme.card-selected : Theme.sec-bg;
+                    bdr: ModalState.show-export-menu ? Theme.accent-a : Theme.card-border;
+                    min-height: 30px;
+                    pad-x: rail-ultra-tight ? 8px : 10px;
+                    font-sz: 11px;
+                    clicked => {
+                        let next = !ModalState.show-export-menu;
+                        ModalState.close-popovers();
+                        ModalState.show-export-menu = next;
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    icon-kind: "globe";
+                    icon-sz: 13.5px;
+                    label: I18n.lang-code-upper;
+                    a11y-label: I18n.s.lang-title;
+                    has-chevron: true;
+                    bg: ModalState.show-lang-menu ? Theme.card-selected : Theme.sec-bg;
+                    bdr: ModalState.show-lang-menu ? Theme.accent-a : Theme.card-border;
+                    min-height: 30px;
+                    pad-x: 8px;
+                    font-sz: 11px;
+                    clicked => {
+                        let next = !ModalState.show-lang-menu;
+                        ModalState.close-popovers();
+                        ModalState.show-lang-menu = next;
+                    }
+                }
+            }
+
+            if !LayoutState.frameless-desktop: VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    icon-kind: Theme.dark ? "sun" : "moon";
+                    icon-sz: 14px;
+                    a11y-label: I18n.s.set-theme;
+                    tooltip: Theme.dark ? I18n.s.theme-porcelain : I18n.s.theme-obsidian;
+                    fg: Theme.dark ? Theme.gold : Theme.accent-b;
+                    min-width: 30px;
+                    min-height: 30px;
+                    pad-x: 4px;
+                    clicked => { AppActions.set-theme(!Theme.dark); }
+                }
+            }
+
+            if !LayoutState.frameless-desktop: VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    icon-kind: "help";
+                    icon-sz: 14px;
+                    a11y-label: I18n.s.help-title;
+                    tooltip: I18n.s.help-title + " (F1)";
+                    min-width: 30px;
+                    min-height: 30px;
+                    pad-x: 4px;
+                    clicked => {
+                        ModalState.close-popovers();
+                        ModalState.show-help = true;
+                    }
+                }
+            }
+
+            if has-result && mode == 1 && LayoutState.inner-width >= 1120px: VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    icon-kind: "inspector";
+                    icon-sz: 14px;
+                    a11y-label: I18n.s.inspector-open;
+                    tooltip: I18n.s.inspector-open + " (I)";
+                    bg: PrefsState.inspector-open ? Theme.card-selected : Theme.sec-bg;
+                    fg: PrefsState.inspector-open ? Theme.accent-a : Theme.text;
+                    bdr: PrefsState.inspector-open ? Theme.accent-a : Theme.card-border;
+                    min-width: 32px;
+                    min-height: 30px;
+                    pad-x: 4px;
+                    clicked => { AppActions.toggle-inspector(); }
+                }
+            }
+        }
+    }
+
+    // ── Compact Desktop / Tablet / Android Mobile Top Header ──
+    if !rail-mode: VerticalLayout {
         x: 0px;
         y: LayoutState.eff-safe-top;
         width: parent.width;
@@ -32,21 +260,19 @@ export component HeaderBar inherits Rectangle {
         padding-bottom: 6px;
         spacing: 6px;
 
-        // Primary top row
         HorizontalLayout {
-            spacing: is-mobile ? 4px : (compact ? 5px : 8px);
+            spacing: narrow-mobile ? 3px : (is-mobile ? 4px : (compact ? 5px : 8px));
             alignment: space-between;
 
-            // Left: App Icon + Open Audio + Live Record
             HorizontalLayout {
-                spacing: is-mobile ? 4px : (compact ? 5px : 8px);
+                spacing: narrow-mobile ? 3px : (is-mobile ? 4px : (compact ? 5px : 8px));
                 alignment: start;
 
                 Rectangle {
-                    width: is-mobile ? 38px : 34px * hdr-scale;
-                    height: is-mobile ? 42px : 34px * hdr-scale;
+                    width: narrow-mobile ? 32px : (is-mobile ? 38px : 34px * hdr-scale);
+                    height: is-mobile ? 40px : 34px * hdr-scale;
                     border-radius: 9px;
-                    background: icon-ta.has-hover ? Theme.sec-hov : transparent;
+                    background: icon-ta.has-hover ? Theme.pill-hover : transparent;
                     accessible-role: button;
                     accessible-label: I18n.s.help-title;
                     accessible-action-default => {
@@ -55,8 +281,8 @@ export component HeaderBar inherits Rectangle {
                     }
                     Image {
                         source: app-icon;
-                        width: is-mobile ? 30px : 30px * hdr-scale;
-                        height: is-mobile ? 30px : 30px * hdr-scale;
+                        width: narrow-mobile ? 28px : (is-mobile ? 30px : 30px * hdr-scale);
+                        height: narrow-mobile ? 28px : (is-mobile ? 30px : 30px * hdr-scale);
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
                     }
@@ -74,12 +300,10 @@ export component HeaderBar inherits Rectangle {
                     icon-sz: 14px * hdr-scale;
                     label: icon-only ? "" : I18n.s.open-audio;
                     a11y-label: I18n.s.open-audio;
-                    bg: Theme.primary-bg;
-                    hov-bg: Theme.primary-hov;
-                    fg: Theme.white;
-                    min-height: is-mobile ? 42px : 32px * hdr-scale;
-                    min-btn-width: is-mobile ? 40px : (icon-only ? 34px * hdr-scale : 0px);
-                    pad-x: is-mobile ? 6px : (icon-only ? 6px : (compact ? 9px : 12px));
+                    primary-cta: true;
+                    min-height: is-mobile ? 40px : 32px * hdr-scale;
+                    min-btn-width: narrow-mobile ? 34px : (is-mobile ? 38px : (icon-only ? 34px * hdr-scale : 0px));
+                    pad-x: narrow-mobile ? 4px : (is-mobile ? 6px : (icon-only ? 6px : (compact ? 9px : 12px)));
                     font-sz: 12px * hdr-scale;
                     clicked => {
                         ModalState.close-popovers();
@@ -92,13 +316,13 @@ export component HeaderBar inherits Rectangle {
                     icon-sz: 14px * hdr-scale;
                     label: icon-only ? "" : I18n.s.live-record;
                     a11y-label: I18n.s.live-record;
-                    bg: live-active ? Theme.coral : (mode == 2 ? Theme.tab-act : Theme.sec-bg);
-                    hov-bg: live-active ? Theme.coral : Theme.sec-hov;
+                    bg: live-active ? Theme.coral-btn : (mode == 2 ? Theme.card-selected : Theme.sec-bg);
+                    hov-bg: live-active ? Theme.coral-btn.darker(0.10) : Theme.sec-hov;
                     fg: live-active ? Theme.white : Theme.text;
-                    bdr: mode == 2 ? Theme.primary-bg : transparent;
-                    min-height: is-mobile ? 42px : 32px * hdr-scale;
-                    min-btn-width: is-mobile ? 40px : (icon-only ? 34px * hdr-scale : 0px);
-                    pad-x: is-mobile ? 6px : (icon-only ? 6px : (compact ? 9px : 12px));
+                    bdr: mode == 2 ? Theme.accent-a : Theme.card-border;
+                    min-height: is-mobile ? 40px : 32px * hdr-scale;
+                    min-btn-width: narrow-mobile ? 34px : (is-mobile ? 38px : (icon-only ? 34px * hdr-scale : 0px));
+                    pad-x: narrow-mobile ? 4px : (is-mobile ? 6px : (icon-only ? 6px : (compact ? 9px : 12px)));
                     font-sz: 12px * hdr-scale;
                     clicked => {
                         ModalState.close-popovers();
@@ -107,7 +331,6 @@ export component HeaderBar inherits Rectangle {
                 }
             }
 
-            // Center: 5 Navigation Tabs (wide desktop)
             if !is-mobile && !compact && has-result: TabBarItems {
                 mode: root.mode;
                 active-tab: root.active-tab;
@@ -115,10 +338,22 @@ export component HeaderBar inherits Rectangle {
                 hdr-scale: root.hdr-scale;
             }
 
-            // Right: Export, Language, Help, Theme, Settings
             HorizontalLayout {
-                spacing: (compact || is-mobile) ? 4px : 6px;
+                spacing: narrow-mobile ? 3px : ((compact || is-mobile) ? 4px : 6px);
                 alignment: end;
+
+                // Focus Practice Mirror 1-tap button on Mobile & Tablet!
+                StudioButton {
+                    icon-kind: "focus";
+                    icon-sz: 14.5px * hdr-scale;
+                    a11y-label: I18n.s.focus-title;
+                    min-width: narrow-mobile ? 34px : (is-mobile ? 38px : 32px * hdr-scale);
+                    min-height: is-mobile ? 40px : 32px * hdr-scale;
+                    pad-x: 4px;
+                    fg: Theme.accent-a;
+                    bdr: Theme.card-border;
+                    clicked => { AppActions.toggle-focus-mode(); }
+                }
 
                 StudioButton {
                     icon-kind: "export";
@@ -127,11 +362,11 @@ export component HeaderBar inherits Rectangle {
                     a11y-label: I18n.s.export-btn;
                     has-chevron: !icon-only;
                     enabled: ResultState.can-export;
-                    bg: ModalState.show-export-menu ? Theme.tab-act : Theme.sec-bg;
-                    bdr: ModalState.show-export-menu ? Theme.primary-bg : Theme.card-border;
-                    min-height: is-mobile ? 42px : 32px * hdr-scale;
-                    min-btn-width: is-mobile ? 40px : (icon-only ? 34px * hdr-scale : 0px);
-                    pad-x: is-mobile ? 6px : (icon-only ? 6px : (compact ? 8px : 11px));
+                    bg: ModalState.show-export-menu ? Theme.card-selected : Theme.sec-bg;
+                    bdr: ModalState.show-export-menu ? Theme.accent-a : Theme.card-border;
+                    min-height: is-mobile ? 40px : 32px * hdr-scale;
+                    min-btn-width: narrow-mobile ? 34px : (is-mobile ? 38px : (icon-only ? 34px * hdr-scale : 0px));
+                    pad-x: narrow-mobile ? 4px : (is-mobile ? 6px : (icon-only ? 6px : (compact ? 8px : 11px)));
                     font-sz: 11.5px * hdr-scale;
                     clicked => {
                         let next = !ModalState.show-export-menu;
@@ -141,16 +376,17 @@ export component HeaderBar inherits Rectangle {
                 }
 
                 StudioButton {
-                    icon-kind: "globe";
+                    icon-kind: narrow-mobile ? "" : "globe";
                     icon-sz: 14px * hdr-scale;
                     label: I18n.lang-code-upper;
                     a11y-label: I18n.s.lang-title;
                     has-chevron: !icon-only;
-                    bg: ModalState.show-lang-menu ? Theme.tab-act : Theme.sec-bg;
-                    bdr: ModalState.show-lang-menu ? Theme.primary-bg : Theme.card-border;
-                    min-height: is-mobile ? 42px : 32px * hdr-scale;
-                    font-sz: 11.5px * hdr-scale;
-                    pad-x: is-mobile ? 5px : (compact ? 6px : 8px);
+                    bg: ModalState.show-lang-menu ? Theme.card-selected : Theme.sec-bg;
+                    bdr: ModalState.show-lang-menu ? Theme.accent-a : Theme.card-border;
+                    min-height: is-mobile ? 40px : 32px * hdr-scale;
+                    min-btn-width: narrow-mobile ? 34px : 0px;
+                    font-sz: 11px * hdr-scale;
+                    pad-x: narrow-mobile ? 4px : (is-mobile ? 5px : (compact ? 6px : 8px));
                     clicked => {
                         let next = !ModalState.show-lang-menu;
                         ModalState.close-popovers();
@@ -158,49 +394,34 @@ export component HeaderBar inherits Rectangle {
                     }
                 }
 
-                if !icon-only: StudioButton {
-                    icon-kind: "help";
-                    icon-sz: 15px * hdr-scale;
-                    a11y-label: I18n.s.help-title;
-                    min-width: 32px * hdr-scale;
-                    min-height: 32px * hdr-scale;
-                    pad-x: 4px;
-                    bdr: Theme.card-border;
-                    clicked => {
-                        ModalState.close-popovers();
-                        ModalState.show-help = true;
-                    }
-                }
-
                 StudioButton {
                     icon-kind: Theme.dark ? "sun" : "moon";
-                    icon-sz: 15px * hdr-scale;
+                    icon-sz: 14.5px * hdr-scale;
                     a11y-label: I18n.s.set-theme;
-                    min-width: is-mobile ? 40px : 32px * hdr-scale;
-                    min-height: is-mobile ? 42px : 32px * hdr-scale;
+                    min-width: narrow-mobile ? 34px : (is-mobile ? 38px : 32px * hdr-scale);
+                    min-height: is-mobile ? 40px : 32px * hdr-scale;
                     pad-x: 4px;
-                    fg: Theme.dark ? Theme.overlap : Theme.primary-bg;
+                    fg: Theme.dark ? Theme.gold : Theme.accent-b;
                     bdr: Theme.card-border;
                     clicked => { AppActions.set-theme(!Theme.dark); }
                 }
 
                 StudioButton {
                     icon-kind: "gear";
-                    icon-sz: 15.5px * hdr-scale;
+                    icon-sz: 15px * hdr-scale;
                     a11y-label: I18n.s.set-title;
-                    min-width: is-mobile ? 40px : 32px * hdr-scale;
-                    min-height: is-mobile ? 42px : 32px * hdr-scale;
+                    min-width: narrow-mobile ? 34px : (is-mobile ? 38px : 32px * hdr-scale);
+                    min-height: is-mobile ? 40px : 32px * hdr-scale;
                     pad-x: 4px;
                     bdr: Theme.card-border;
                     clicked => {
                         ModalState.close-popovers();
-                        ModalState.show-settings = true;
+                        AppActions.open-settings-view();
                     }
                 }
             }
         }
 
-        // Second row on compact desktop/tablet viewports (not mobile phone)
         if !is-mobile && compact && has-result: TabBarItems {
             mode: root.mode;
             active-tab: root.active-tab;
@@ -209,7 +430,7 @@ export component HeaderBar inherits Rectangle {
         }
     }
 
-    Rectangle {
+    if !rail-mode: Rectangle {
         y: parent.height - 1px;
         width: parent.width;
         height: 1px;
@@ -217,23 +438,25 @@ export component HeaderBar inherits Rectangle {
     }
 }
 
+// Upgraded Floating Frosted Mobile Bottom Nav Bar (Android & Narrow Screens)
 export component MobileBottomNav inherits Rectangle {
     in property <int> mode;
     in property <int> active-tab;
 
-    background: Theme.header-bg;
-    height: 60px + LayoutState.eff-safe-bottom;
+    background: Theme.chrome-bg;
+    backdrop-blur: Theme.blur-chrome;
+    height: 62px + LayoutState.eff-safe-bottom;
 
     Rectangle {
         y: 0px;
         width: parent.width;
         height: 1px;
-        background: Theme.card-border;
+        background: Theme.border-chrome;
     }
 
     TabBarItems {
         x: 4px;
-        y: 4px;
+        y: 5px;
         width: parent.width - 8px;
         height: 52px;
         mode: root.mode;

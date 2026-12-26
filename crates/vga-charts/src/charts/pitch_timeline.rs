@@ -9,7 +9,7 @@ use vga_core::{
     VGA_PITCH_BAND_NEUTRAL_LO,
 };
 use crate::palette::{Canvas, ThemePalette};
-use crate::text::{draw_pill_badge_c, draw_text_c, draw_tooltip_c, measure_text_width, TextAlign};
+use crate::text::{draw_text_c, draw_tooltip_c, measure_text_width, TextAlign};
 use super::{fin_hover, new_scaled_pixmap, RenderedImage};
 
 #[derive(Clone)]
@@ -149,15 +149,12 @@ fn draw_pitch_timeline_static(
         );
     }
 
-    let dt_step = if t_max <= 16.0 {
-        1.0
-    } else if t_max <= 35.0 {
-        2.0
-    } else if t_max <= 100.0 {
-        5.0
-    } else {
-        (t_max / 12.0).ceil().max(10.0)
-    };
+    let max_ticks = (pw / 38.0).floor().max(3.0) as f64;
+    let raw_step = (t_max / max_ticks).max(1.0);
+    let dt_step = [1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0, 60.0]
+        .into_iter()
+        .find(|&s| s >= raw_step)
+        .unwrap_or_else(|| (raw_step / 10.0).ceil() * 10.0);
     let mut t_tick = 0.0f64;
     while t_tick <= t_max + 0.01 {
         let gx = x_of(t_tick);
@@ -285,10 +282,13 @@ fn draw_pitch_timeline_static(
 
     // Translucent backing pills behind reference band labels (drawn AFTER contour so text is always legible!)
     let pill_bg = pal.chart_bg.color(if pal.dark { 205 } else { 222 });
-    draw_pill_badge_c(
+    let max_pill_w = Some((pw - 12.0).max(32.0));
+    let fb_x0 = px0 + 6.0;
+    let fb_y0 = yf_hi + 3.0;
+    let fb_w = crate::text::draw_pill_badge_clamped_c(
         c,
-        px0 + 6.0,
-        yf_hi + 3.0,
+        fb_x0,
+        fb_y0,
         ui_str(li, U_BAND_F),
         9.5,
         pill_bg,
@@ -296,13 +296,16 @@ fn draw_pitch_timeline_static(
         pal.female,
         6.0,
         15.0,
+        max_pill_w,
     );
     let nb_txt = ui_str(li, U_BAND_N);
-    let nb_w = measure_text_width(nb_txt, 9.5, true) + 12.0;
-    draw_pill_badge_c(
+    let nb_w_est = (measure_text_width(nb_txt, 9.5, true) + 12.0).min((pw - 12.0).max(32.0));
+    let nb_x0 = (px0 + pw - nb_w_est - 6.0).max(px0 + 6.0);
+    let nb_y0 = yn_hi + 1.0;
+    let nb_w = crate::text::draw_pill_badge_clamped_c(
         c,
-        (px0 + pw - nb_w - 6.0).max(px0 + 6.0),
-        yn_hi + 1.0,
+        nb_x0,
+        nb_y0,
         nb_txt,
         9.5,
         pill_bg,
@@ -310,11 +313,14 @@ fn draw_pitch_timeline_static(
         pal.overlap,
         6.0,
         15.0,
+        max_pill_w,
     );
-    draw_pill_badge_c(
+    let mb_x0 = px0 + 6.0;
+    let mb_y0 = (ym_lo - 18.0).max(py0 + 4.0);
+    let mb_w = crate::text::draw_pill_badge_clamped_c(
         c,
-        px0 + 6.0,
-        (ym_lo - 18.0).max(py0 + 4.0),
+        mb_x0,
+        mb_y0,
         ui_str(li, U_BAND_M),
         9.5,
         pill_bg,
@@ -322,28 +328,52 @@ fn draw_pitch_timeline_static(
         pal.male,
         6.0,
         15.0,
+        max_pill_w,
     );
+    let band_rects = [
+        (fb_x0, fb_y0, fb_x0 + fb_w, fb_y0 + 15.0),
+        (nb_x0, nb_y0, nb_x0 + nb_w, nb_y0 + 15.0),
+        (mb_x0, mb_y0, mb_x0 + mb_w, mb_y0 + 15.0),
+    ];
 
-    // Median dashed line + pill (avoid overlapping right-aligned Neutral band pill)
+    // Median dashed line + pill (avoid overlapping ANY band pill whose X-span intersects)
     if res.f0_median.is_finite() && res.f0_median > 40.0 {
         let my = y_of(res.f0_median);
         c.draw_dashed_line(px0 + 1.0, my, px0 + pw - 1.0, my, pal.text.color(180), 1.2, 5.0, 4.0);
         let note = hz_to_note(res.f0_median);
         let lbl = format!("{}: {:.1} Hz ({note})", ui_str(li, U_YOUR_MEDIAN), res.f0_median);
-        let bw = measure_text_width(&lbl, 10.0, true) + 14.0;
+        let bw = (measure_text_width(&lbl, 10.0, true) + 14.0).min((pw - 12.0).max(32.0));
         let bx = (px0 + pw - bw - 8.0).max(px0 + 4.0);
-        let nb_y0 = yn_hi + 1.0;
-        let nb_y1 = nb_y0 + 15.0;
-        let mut by = (my - 22.0).clamp(py0 + 4.0, py0 + ph - 22.0);
-        if by < nb_y1 + 2.0 && by + 18.0 > nb_y0 - 2.0 {
-            let below = my + 4.0;
-            if below + 18.0 <= py0 + ph - 4.0 && below >= nb_y1 + 2.0 {
-                by = below;
-            } else {
-                by = (nb_y0 - 20.0).max(py0 + 4.0);
+        let bx1 = bx + bw;
+        let collides = |cand_y: f32| -> bool {
+            band_rects.iter().any(|&(rx0, ry0, rx1, ry1)| {
+                bx < rx1 + 3.0 && bx1 > rx0 - 3.0 && cand_y < ry1 + 2.0 && cand_y + 18.0 > ry0 - 2.0
+            })
+        };
+        let y_lo = py0 + 4.0;
+        let y_hi = (py0 + ph - 22.0).max(y_lo);
+        let mut by = (my - 22.0).clamp(y_lo, y_hi);
+        if collides(by) {
+            let candidates = [
+                (my + 4.0).clamp(y_lo, y_hi),
+                (fb_y0 - 20.0).clamp(y_lo, y_hi),
+                (fb_y0 + 17.0).clamp(y_lo, y_hi),
+                (nb_y0 - 20.0).clamp(y_lo, y_hi),
+                (nb_y0 + 17.0).clamp(y_lo, y_hi),
+                (mb_y0 - 20.0).clamp(y_lo, y_hi),
+                (mb_y0 + 17.0).clamp(y_lo, y_hi),
+                y_lo,
+                y_hi,
+            ];
+            if let Some(&clear_y) = candidates
+                .iter()
+                .filter(|&&cy| !collides(cy))
+                .min_by(|&&a, &&b| ((a + 9.0) - my).abs().total_cmp(&((b + 9.0) - my).abs()))
+            {
+                by = clear_y;
             }
         }
-        draw_pill_badge_c(
+        crate::text::draw_pill_badge_clamped_c(
             c,
             bx,
             by,
@@ -354,6 +384,7 @@ fn draw_pitch_timeline_static(
             pal.text,
             7.0,
             18.0,
+            max_pill_w,
         );
     }
 
@@ -418,9 +449,10 @@ fn draw_pitch_timeline_dynamic(
         } else {
             format!("{icon} {pos:.2}s")
         };
-        let tw = measure_text_width(&tag, 10.0, true) + 14.0;
+        let max_pill_w = (pw - 12.0).max(32.0);
+        let tw = (measure_text_width(&tag, 10.0, true) + 14.0).min(max_pill_w);
         let tx = (plx - tw * 0.5).clamp(px0 + 4.0, (px0 + pw - tw - 4.0).max(px0 + 4.0));
-        draw_pill_badge_c(
+        crate::text::draw_pill_badge_clamped_c(
             c,
             tx,
             py0 + 4.0,
@@ -431,6 +463,7 @@ fn draw_pitch_timeline_dynamic(
             pal.mint,
             7.0,
             18.0,
+            Some(max_pill_w),
         );
     }
 

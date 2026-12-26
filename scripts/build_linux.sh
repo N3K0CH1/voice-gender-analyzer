@@ -28,7 +28,16 @@ else
     echo "=== Building Linux x86_64 Rust + Slint Desktop Studio ==="
 fi
 
-REMAP_FLAGS="--remap-path-prefix=${ROOT_DIR}=/vga --remap-path-prefix=${HOME}=/home/builder"
+ROOT_REAL="$(cd "${ROOT_DIR}" && pwd -P)"
+HOME_REAL="$(cd "${HOME}" && pwd -P)"
+# Note: rustc applies --remap-path-prefix in reverse (last-match-wins) order, so broad prefixes
+# ($HOME, $CARGO_HOME) MUST precede the specific workspace prefix ($ROOT_DIR -> /vga).
+REMAP_FLAGS="--remap-path-prefix=${HOME}=/home/builder --remap-path-prefix=${HOME_REAL}=/home/builder"
+if [ -n "${CARGO_HOME:-}" ]; then
+    CARGO_HOME_REAL="$(cd "${CARGO_HOME}" 2>/dev/null && pwd -P || printf '%s' "${CARGO_HOME}")"
+    REMAP_FLAGS="${REMAP_FLAGS} --remap-path-prefix=${CARGO_HOME}=/home/builder/.cargo --remap-path-prefix=${CARGO_HOME_REAL}=/home/builder/.cargo"
+fi
+REMAP_FLAGS="${REMAP_FLAGS} --remap-path-prefix=${ROOT_DIR}=/vga --remap-path-prefix=${ROOT_REAL}=/vga"
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS:+${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS} }${REMAP_FLAGS}"
 
 (

@@ -240,6 +240,23 @@ fn verify_slint_software_render(
     };
     let mut ctrl = StudioController::new(MockHost::new(UiPlatformProfile::Desktop), prefs);
     ctrl.init_ui(&ui);
+    // Synthesize an earlier lower-pitch baseline take (#1 -> #2 -> #3) for Voice Journey Observatory
+    let mut base_take = (**prev_res).clone();
+    base_take.filename = "take_00_warmup.wav".to_string();
+    base_take.summary.female_pct = 54.0;
+    base_take.summary.male_pct = 46.0;
+    base_take.summary.f0_median = 168.0;
+    base_take.summary.vtl_cm = 16.4;
+    ctrl.take_ring.push_take(SessionTake {
+        res: Arc::new(base_take),
+        proc_ms: 17.1,
+        analysis_date: "2026-12-23 13:55:00".to_string(),
+        analysis_stamp: "20261223_135500".to_string(),
+        cached_audio: None,
+        pcm_raw: None,
+        pcm_boost: None,
+        sr: LIVE_SR,
+    });
     ctrl.take_ring.push_take(SessionTake {
         res: Arc::clone(prev_res),
         proc_ms: 16.2,
@@ -261,6 +278,10 @@ fn verify_slint_software_render(
         sr: LIVE_SR,
     });
     ctrl.set_result_arc(Arc::clone(res));
+    let synth_pcm = Arc::new(vec![1600i16; (LIVE_SR as f64 * 3.2) as usize]);
+    ctrl.pcm_raw = Some(Arc::clone(&synth_pcm));
+    ctrl.pcm_boost = Some(synth_pcm);
+    ctrl.pcm_sr = LIVE_SR;
     ctrl.proc_ms = 14.8;
     ctrl.analysis_date = "2026-12-23 14:00:00".to_string();
     ctrl.mode = 1;
@@ -282,24 +303,34 @@ fn verify_slint_software_render(
         ctrl.sync_all_to_ui(&ui);
         slint::platform::update_timers_and_animations();
         let mut frame_buf = vec![Rgb8Pixel::new(0, 0, 0); (w as usize) * (h as usize)];
-        sw_win.draw_if_needed(|renderer| {
+        let drew = sw_win.draw_if_needed(|renderer| {
             renderer.render(&mut frame_buf, w as usize);
         });
-        // Dark bg is #0c1018 (12, 16, 24); light bg is ~#f4f6fb (244, 246, 251).
-        // Require genuine contrasting foreground ink/surface pixels in BOTH themes!
-        let non_bg = if ctrl.prefs.dark {
-            frame_buf
+        if !drew {
+            return false;
+        }
+        // Dark bg is ~#08090d (8, 9, 13); light bg is ~#f6f4ee / #ffffff.
+        // Require genuine contrasting foreground ink AND expected light background in Light mode!
+        if ctrl.prefs.dark {
+            let non_bg = frame_buf
                 .iter()
                 .filter(|p| p.r > 28 || p.g > 28 || p.b > 32)
-                .count()
+                .count();
+            if non_bg < 10_000 {
+                return false;
+            }
         } else {
-            frame_buf
+            let light_bg = frame_buf
                 .iter()
-                .filter(|p| p.r < 210 || p.g < 210 || p.b < 215)
-                .count()
-        };
-        if non_bg < 10_000 {
-            return false;
+                .filter(|p| p.r > 225 && p.g > 222 && p.b > 215)
+                .count();
+            let dark_ink = frame_buf
+                .iter()
+                .filter(|p| p.r < 190 || p.g < 190 || p.b < 195)
+                .count();
+            if light_bg < 20_000 || dark_ink < 5_000 {
+                return false;
+            }
         }
         if dump_dir.is_some() {
             if let Some(fname) = name {
@@ -315,55 +346,112 @@ fn verify_slint_software_render(
         true
     };
 
-    if !render_frame(&mut ctrl, 1220, 880, Some("gui_overview_dark.png")) {
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_overview_dark.png")) {
         return false;
     }
+    ctrl.prefs.inspector_open = true;
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_overview_inspector_dark.png")) {
+        return false;
+    }
+    ctrl.prefs.inspector_open = false;
+
     ctrl.active_tab = 1;
-    if !render_frame(&mut ctrl, 1220, 880, Some("gui_coaching_dark.png")) {
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_coaching_dark.png")) {
         return false;
     }
     ctrl.active_tab = 2;
-    if !render_frame(&mut ctrl, 1220, 880, Some("gui_pitch_dark.png")) {
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_pitch_dark.png")) {
         return false;
     }
     ctrl.active_tab = 3;
-    if !render_frame(&mut ctrl, 1220, 880, Some("gui_resonance_dark.png")) {
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_resonance_dark.png")) {
         return false;
     }
     ctrl.active_tab = 4;
-    if !render_frame(&mut ctrl, 1220, 880, Some("gui_details_dark.png")) {
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_details_dark.png")) {
+        return false;
+    }
+    ctrl.active_tab = 5;
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_journey_dark.png")) {
         return false;
     }
     ctrl.mode = 2;
-    if !render_frame(&mut ctrl, 1220, 880, Some("gui_live_dark.png")) {
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_live_dark.png")) {
+        return false;
+    }
+    ctrl.mode = 3;
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_settings_full_dark.png")) {
         return false;
     }
     ctrl.mode = 0;
-    if !render_frame(&mut ctrl, 1220, 880, Some("gui_welcome_dark.png")) {
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_welcome_dark.png")) {
         return false;
     }
 
+    // Focus Practice Mirror (Obsidian Dark & Porcelain Paperweight Light)
+    ctrl.mode = 1;
+    ctrl.active_tab = 0;
+    ctrl.focus_mode = true;
+    ctrl.goal_streak_s = 3.6;
+    ctrl.motion.set_focus_mode(true);
+    ctrl.motion.scene.record_flare = 0.85;
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_focus_dark.png")) {
+        return false;
+    }
+    ctrl.prefs.dark = false;
+    ctrl.motion.scene.record_flare = 0.0;
+    ctrl.goal_streak_s = 0.0;
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_focus_light.png")) {
+        return false;
+    }
+    ctrl.focus_mode = false;
+    ctrl.motion.set_focus_mode(false);
+
+    // Porcelain Paper Light Overview
     ctrl.prefs.dark = false;
     ctrl.mode = 1;
     ctrl.active_tab = 0;
-    if !render_frame(&mut ctrl, 1220, 880, Some("gui_overview_light.png")) {
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_overview_light.png")) {
         return false;
     }
 
+    // Velvet Atmosphere + WCAG AAA High Contrast
     ctrl.prefs.dark = true;
+    ctrl.prefs.accent_variant = "velvet".to_string();
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_overview_velvet_dark.png")) {
+        return false;
+    }
+    ctrl.prefs.accent_variant = "prism".to_string();
+    ctrl.prefs.high_contrast = true;
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_overview_hc_dark.png")) {
+        return false;
+    }
+    ctrl.prefs.dark = false;
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_overview_hc_light.png")) {
+        return false;
+    }
+    ctrl.prefs.dark = true;
+    ctrl.prefs.high_contrast = false;
+
+    // Command Palette (Ctrl+K), Settings Modal, Help, Onboarding
+    ctrl.open_cmd_palette(&ui);
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_cmd_palette_dark.png")) {
+        return false;
+    }
     let modals = ui.global::<ModalState>();
+    modals.set_show_cmd_palette(false);
     modals.set_show_settings(true);
-    if !render_frame(&mut ctrl, 1220, 880, Some("gui_settings_dark.png")) {
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_settings_dark.png")) {
         return false;
     }
     modals.set_show_settings(false);
     modals.set_show_help(true);
-    if !render_frame(&mut ctrl, 1220, 880, Some("gui_help_dark.png")) {
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_help_dark.png")) {
         return false;
     }
     modals.set_show_help(false);
     modals.set_show_onboarding(true);
-    if !render_frame(&mut ctrl, 1220, 880, Some("gui_onboarding_dark.png")) {
+    if !render_frame(&mut ctrl, 1280, 860, Some("gui_onboarding_dark.png")) {
         return false;
     }
     modals.set_show_onboarding(false);
@@ -378,7 +466,7 @@ fn verify_slint_software_render(
 
     for code in ["de", "ja", "ru", "zh"] {
         ctrl.prefs.lang = code.to_string();
-        if !render_frame(&mut ctrl, 1220, 880, None) {
+        if !render_frame(&mut ctrl, 1280, 860, None) {
             return false;
         }
     }
@@ -396,6 +484,9 @@ fn verify_slint_software_render(
     if !render_frame(&mut ctrl, 390, 844, Some("gui_mobile_overview_dark.png")) {
         return false;
     }
+    if !render_frame(&mut ctrl, 360, 800, Some("gui_mobile_360_overview_dark.png")) {
+        return false;
+    }
     ctrl.active_tab = 2;
     if !render_frame(&mut ctrl, 390, 844, Some("gui_mobile_pitch_dark.png")) {
         return false;
@@ -404,6 +495,13 @@ fn verify_slint_software_render(
     if !render_frame(&mut ctrl, 390, 844, Some("gui_mobile_live_dark.png")) {
         return false;
     }
+    ctrl.focus_mode = true;
+    ctrl.motion.set_focus_mode(true);
+    if !render_frame(&mut ctrl, 390, 844, Some("gui_mobile_focus_dark.png")) {
+        return false;
+    }
+    ctrl.focus_mode = false;
+    ctrl.motion.set_focus_mode(false);
     ctrl.host.profile = UiPlatformProfile::Desktop;
     layout.set_is_android(false);
     layout.set_has_desktop_hw(true);

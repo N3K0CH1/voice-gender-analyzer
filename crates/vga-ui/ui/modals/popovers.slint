@@ -1,20 +1,20 @@
-// Popovers (Export, Language, Takes, Speaking Prompt) + Analyzing/Drag-Drop Overlays + Toast
+// Vocal Core v3 — Frosted Popovers (Export, Language, Takes, Speaking Prompt) + Analyzing / Magnetic Drop / Toast
 
 import { Theme } from "../theme.slint";
 import { I18n, LayoutState, PrefsState, ModalState, ResultState, AppActions } from "../globals.slint";
-import { PopoverShell, StudioCard, StudioButton, StudioIcon, LangGrid2x8, ExportActionRow } from "../components.slint";
+import { GlassSurface, PopoverShell, StudioCard, StudioButton, StudioIcon, LangGrid2x8, ExportActionRow } from "../components.slint";
 
 export component ExportPopover inherits PopoverShell {
     max-pop-w: 384px;
-    right-inset: 140px;
-    top-offset: LayoutState.header-height + 4px;
-    bdr-color: Theme.card-border;
+    right-inset: 140px + LayoutState.inspector-w;
+    top-offset: LayoutState.header-height + (LayoutState.frameless-desktop ? 48px : 4px);
+    bdr-color: Theme.border-strong;
     close => { ModalState.show-export-menu = false; }
 
     Rectangle {
-        height: (LayoutState.mobile-layout ? 42px : 36px) * Theme.scale;
-        border-radius: 8px;
-        background: Theme.win-bg;
+        height: (LayoutState.mobile-layout ? 42px : 36px) * min(Theme.scale, 1.25);
+        border-radius: 9px;
+        background: Theme.inset-bg;
         border-width: 1px;
         border-color: Theme.card-border;
 
@@ -24,8 +24,9 @@ export component ExportPopover inherits PopoverShell {
             spacing: 8px;
             Text {
                 text: ResultState.export-clip-name;
+                font-family: Theme.font-mono;
                 color: Theme.text;
-                font-size: 11.5px * Theme.scale;
+                font-size: 11px;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
                 overflow: elide;
@@ -34,15 +35,15 @@ export component ExportPopover inherits PopoverShell {
                 alignment: center;
                 StudioButton {
                     label: PrefsState.auto-boost ? I18n.s.boost-on : I18n.s.boost-off;
-                    min-height: 26px * Theme.scale;
-                    max-height: 28px * Theme.scale;
+                    min-height: 24px;
+                    max-height: 26px;
                     vertical-stretch: 0;
-                    radius: 13px;
+                    radius: 12px;
                     bg: PrefsState.auto-boost ? Theme.green-bg : Theme.sec-bg;
                     hov-bg: Theme.sec-hov;
                     fg: PrefsState.auto-boost ? Theme.green : Theme.muted;
                     bdr: PrefsState.auto-boost ? Theme.green : Theme.card-border;
-                    font-sz: 10.5px * Theme.scale;
+                    font-sz: 10px;
                     pad-x: 8px;
                     clicked => { AppActions.toggle-boost(); }
                 }
@@ -54,22 +55,18 @@ export component ExportPopover inherits PopoverShell {
         spacing: 6px;
         StudioButton {
             horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
-            min-height: 36px * Theme.scale;
+            min-height: 36px;
             label: I18n.s.save-lbl;
-            bg: !ModalState.export-share-mode ? Theme.primary-bg : Theme.sec-bg;
-            hov-bg: !ModalState.export-share-mode ? Theme.primary-hov : Theme.sec-hov;
-            fg: !ModalState.export-share-mode ? Theme.white : Theme.text;
-            font-sz: 11.5px * Theme.scale;
+            primary-cta: !ModalState.export-share-mode;
+            font-sz: 11.5px;
             clicked => { ModalState.export-share-mode = false; }
         }
         StudioButton {
             horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
-            min-height: 36px * Theme.scale;
+            min-height: 36px;
             label: I18n.s.share-lbl;
-            bg: ModalState.export-share-mode ? Theme.primary-bg : Theme.sec-bg;
-            hov-bg: ModalState.export-share-mode ? Theme.primary-hov : Theme.sec-hov;
-            fg: ModalState.export-share-mode ? Theme.white : Theme.text;
-            font-sz: 11.5px * Theme.scale;
+            primary-cta: ModalState.export-share-mode;
+            font-sz: 11.5px;
             clicked => { ModalState.export-share-mode = true; }
         }
     }
@@ -92,7 +89,7 @@ export component ExportPopover inherits PopoverShell {
         enabled: ResultState.can-export-report; is-mobile: LayoutState.mobile-layout;
         clicked => { ModalState.show-export-menu = false; AppActions.export-md(); }
     }
-    Rectangle { height: 1px; background: Theme.card-border; }
+    Rectangle { height: 1px; background: Theme.divider; }
     ExportActionRow {
         badge-text: "{ }"; badge-bg: Theme.purple-bg; badge-fg: Theme.purple-txt;
         title: I18n.s.exp-json-t; subtitle: I18n.s.exp-json-s;
@@ -103,9 +100,9 @@ export component ExportPopover inherits PopoverShell {
 
 export component HeaderLangPopover inherits PopoverShell {
     max-pop-w: 336px;
-    right-inset: 76px;
-    top-offset: LayoutState.header-height + 4px;
-    bdr-color: Theme.primary-bg;
+    right-inset: 52px + LayoutState.inspector-w;
+    top-offset: LayoutState.header-height + (LayoutState.frameless-desktop ? 48px : 4px);
+    bdr-color: Theme.accent-a.with-alpha(0.55);
     gap: 8px;
     close => { ModalState.show-lang-menu = false; }
 
@@ -113,17 +110,18 @@ export component HeaderLangPopover inherits PopoverShell {
         spacing: 8px;
         VerticalLayout {
             alignment: center;
-            StudioIcon { kind: "globe"; size: 15px * Theme.scale; tint: Theme.primary-bg; }
+            StudioIcon { kind: "globe"; size: 15px; tint: Theme.accent-a; }
         }
         Text {
             text: I18n.s.lang-title;
+            font-family: Theme.font-display;
             color: Theme.text;
-            font-size: 12.5px * Theme.scale;
+            font-size: 13px;
             font-weight: 700;
             vertical-alignment: center;
         }
     }
-    Rectangle { height: 1px; background: Theme.card-border; }
+    Rectangle { height: 1px; background: Theme.divider; }
     LangGrid2x8 {
         langs: I18n.langs;
         is-mobile: LayoutState.mobile-layout;
@@ -136,13 +134,15 @@ export component HeaderLangPopover inherits PopoverShell {
 
 export component TakesPopover inherits PopoverShell {
     max-pop-w: 410px;
-    right-inset: 28px;
-    top-offset: LayoutState.header-height + 106px * Theme.scale;
-    bdr-color: Theme.primary-bg;
+    align-left: LayoutState.show-desktop-rail;
+    left-inset: LayoutState.rail-w + 220px;
+    right-inset: 28px + LayoutState.inspector-w;
+    top-offset: LayoutState.header-height + (LayoutState.show-desktop-rail ? (LayoutState.frameless-desktop ? 48px : 4px) : 106px);
+    bdr-color: Theme.accent-a.with-alpha(0.55);
     close => { ModalState.show-takes-menu = false; }
 
-    Text { text: I18n.s.takes-title; color: Theme.text; font-size: 12.5px * Theme.scale; font-weight: 700; }
-    Rectangle { height: 1px; background: Theme.card-border; }
+    Text { text: I18n.s.takes-title; font-family: Theme.font-display; color: Theme.text; font-size: 13px; font-weight: 700; }
+    Rectangle { height: 1px; background: Theme.divider; }
     for tk in ResultState.takes: Rectangle {
         accessible-role: button;
         accessible-label: tk.filename + " " + tk.subtitle;
@@ -151,29 +151,30 @@ export component TakesPopover inherits PopoverShell {
             ModalState.show-takes-menu = false;
             AppActions.select-take(tk.index);
         }
-        height: (LayoutState.mobile-layout ? 54px : 46px) * Theme.scale;
+        height: (LayoutState.mobile-layout ? 54px : 46px);
         border-radius: 9px;
-        background: tk.selected ? Theme.sum-bg : (tk-ta.has-hover ? Theme.sec-hov : Theme.win-bg);
+        background: tk.selected ? Theme.card-selected : (tk-ta.has-hover ? Theme.card-hover : Theme.inset-bg);
         border-width: 1px;
-        border-color: tk.selected ? Theme.primary-bg : Theme.card-border;
+        border-color: tk.selected ? Theme.accent-a : Theme.card-border;
         HorizontalLayout {
             padding: 6px;
             spacing: 10px;
             Rectangle {
-                width: 30px * Theme.scale; height: 30px * Theme.scale; border-radius: 7px;
-                background: tk.selected ? Theme.primary-bg : Theme.sec-bg;
+                width: 30px; height: 30px; border-radius: 7px;
+                background: tk.selected ? Theme.cta-mid : Theme.pill-bg;
                 Text {
                     text: tk.num-label;
+                    font-family: Theme.font-mono;
                     color: tk.selected ? Theme.white : Theme.text;
-                    font-size: 11.5px * Theme.scale; font-weight: 700;
+                    font-size: 11px; font-weight: 700;
                     horizontal-alignment: center; vertical-alignment: center;
                     width: 100%; height: 100%;
                 }
             }
             VerticalLayout {
                 horizontal-stretch: 1; alignment: center;
-                Text { text: tk.selected ? tk.filename + "  ✓" : tk.filename; color: Theme.text; font-size: 12px * Theme.scale; font-weight: tk.selected ? 700 : 500; overflow: elide; }
-                Text { text: tk.subtitle; color: tk.selected ? Theme.mint : Theme.muted; font-size: 10.5px * Theme.scale; overflow: elide; }
+                Text { text: tk.selected ? tk.filename + "  ✓" : tk.filename; color: Theme.text; font-size: 12px; font-weight: tk.selected ? 700 : 500; overflow: elide; }
+                Text { text: tk.subtitle; font-family: Theme.font-mono; color: tk.selected ? Theme.mint : Theme.muted; font-size: 10px; overflow: elide; }
             }
         }
         tk-ta := TouchArea {
@@ -189,9 +190,12 @@ export component TakesPopover inherits PopoverShell {
 export component PromptPopover inherits PopoverShell {
     in property <bool> has-active-drill: false;
     max-pop-w: 380px;
-    right-inset: 36px;
-    top-offset: LayoutState.header-height + (has-active-drill ? 186px : 72px) * Theme.scale;
-    bdr-color: Theme.card-border;
+    anchor-center: PrefsState.focus-mode;
+    anchor-bottom: PrefsState.focus-mode;
+    bottom-offset: 82px;
+    right-inset: 36px + LayoutState.inspector-w;
+    top-offset: LayoutState.header-height + (LayoutState.frameless-desktop ? 44px : 0px) + (has-active-drill ? 186px : 88px);
+    bdr-color: Theme.border-strong;
     pad: 8px;
     gap: 4px;
     close => { ModalState.show-prompt-menu = false; }
@@ -204,15 +208,15 @@ export component PromptPopover inherits PopoverShell {
             ModalState.show-prompt-menu = false;
             AppActions.select-prompt(pr.index);
         }
-        height: (LayoutState.mobile-layout ? 46px : 36px) * Theme.scale;
+        height: (LayoutState.mobile-layout ? 46px : 36px);
         border-radius: 9px;
-        background: pr-ta.has-hover ? Theme.sec-hov : (pr.selected ? Theme.sec-bg : transparent);
+        background: pr-ta.has-hover ? Theme.card-hover : (pr.selected ? Theme.card-selected : transparent);
         HorizontalLayout {
             padding-left: 12px; padding-right: 12px;
             Text {
                 text: pr.selected ? pr.title + "   ✓" : pr.title;
                 color: pr.selected ? Theme.text : Theme.muted;
-                font-size: 12px * Theme.scale;
+                font-size: 12px;
                 font-weight: pr.selected ? 700 : 500;
                 vertical-alignment: center;
                 overflow: elide;
@@ -233,23 +237,25 @@ export component AnalyzingOverlay inherits Rectangle {
     background: Theme.backdrop;
     TouchArea {}
 
-    StudioCard {
-        width: min(parent.width - 40px, 360px * Theme.scale);
-        height: 92px * Theme.scale;
+    GlassSurface {
+        width: min(parent.width - 40px, 360px);
+        height: 92px;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        bdr: Theme.primary-bg;
-        radius: 16px;
-        show-radiance: true;
+        surface-bg: Theme.dropdown-bg;
+        surface-border: Theme.accent-a;
+        corner-radius: 16px;
+        blur-amount: Theme.blur-overlay;
 
         VerticalLayout {
             alignment: center;
             padding: 16px;
             spacing: 6px;
             Text {
-                text: "⏳  " + message;
+                text: "◉  " + message;
+                font-family: Theme.font-display;
                 color: Theme.text;
-                font-size: 14px * Theme.scale;
+                font-size: 14.5px;
                 font-weight: 700;
                 horizontal-alignment: center;
                 wrap: word-wrap;
@@ -260,57 +266,85 @@ export component AnalyzingOverlay inherits Rectangle {
 
 export component DropHoverOverlay inherits Rectangle {
     in property <string> label;
-    background: Theme.dark ? #6366F122 : #4F46E51A;
+    background: Theme.high-contrast
+        ? Theme.scrim-bg
+        : (Theme.dark ? rgba(6, 8, 14, 0.68) : rgba(246, 244, 238, 0.72));
 
     Rectangle {
-        x: 16px; y: 16px;
-        width: parent.width - 32px;
-        height: parent.height - 32px;
-        border-radius: 18px;
-        border-width: 2.5px;
-        border-color: Theme.primary-bg;
-        background: transparent;
+        x: 18px; y: 18px;
+        width: parent.width - 36px;
+        height: parent.height - 36px;
+        border-radius: 20px;
+        border-width: 2px;
+        border-color: Theme.high-contrast ? Theme.border-strong : Theme.accent-a.with-alpha(0.85);
+        background: Theme.high-contrast
+            ? transparent
+            : (Theme.dark ? rgba(34, 211, 238, 0.04) : rgba(79, 70, 229, 0.04));
 
-        StudioCard {
-            width: min(parent.width - 32px, 380px * Theme.scale);
-            height: 92px * Theme.scale;
+        GlassSurface {
+            width: min(parent.width - 32px, 430px);
+            height: 122px;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            bdr: Theme.primary-bg;
-            radius: 16px;
-            show-radiance: true;
+            surface-bg: Theme.dropdown-bg;
+            surface-border: Theme.accent-a;
+            corner-radius: 20px;
+            blur-amount: Theme.blur-overlay;
 
-            HorizontalLayout {
+            VerticalLayout {
                 alignment: center;
-                spacing: 12px;
-                padding: 16px;
-                VerticalLayout {
+                spacing: 8px;
+                padding: 18px;
+
+                HorizontalLayout {
                     alignment: center;
-                    StudioIcon { kind: "open"; size: 22px * Theme.scale; tint: Theme.primary-bg; }
+                    spacing: 12px;
+                    Rectangle {
+                        width: 40px;
+                        height: 40px;
+                        border-radius: 12px;
+                        background: Theme.accent-a.with-alpha(Theme.dark ? 0.18 : 0.12);
+                        border-width: 1px;
+                        border-color: Theme.accent-a.with-alpha(0.55);
+                        StudioIcon { x: 9px; y: 9px; kind: "open"; size: 22px; tint: Theme.accent-a; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 3px;
+                        Text {
+                            text: label;
+                            font-family: Theme.font-display;
+                            color: Theme.text;
+                            font-size: 16.5px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: I18n.s.trust-formats != "" ? I18n.s.trust-formats : "WAV · MP3 · FLAC · OGG";
+                            font-family: Theme.font-mono;
+                            color: Theme.muted;
+                            font-size: 11px;
+                        }
+                    }
                 }
-                Text { text: label; color: Theme.text; font-size: 15px * Theme.scale; font-weight: 700; vertical-alignment: center; }
             }
         }
     }
 }
 
-export component ToastBanner inherits Rectangle {
+export component ToastBanner inherits GlassSurface {
     in property <string> message;
     in property <bool> is-error;
     in property <length> max-toast-w: 600px;
     callback dismiss();
 
     property <color> fg: is-error ? Theme.coral : Theme.green;
-    property <color> bg: is-error ? Theme.coral-bg : Theme.green-bg;
 
     width: min(max-toast-w, max(240px, txt.preferred-width + 58px));
-    height: max(38px * Theme.scale, toast-row.preferred-height);
-    border-radius: 19px;
-    background: bg;
-    border-width: 1.5px;
-    border-color: fg;
-    drop-shadow-blur: 14px;
-    drop-shadow-color: #00000055;
+    height: max(38px, toast-row.preferred-height);
+    corner-radius: 19px;
+    surface-bg: is-error ? Theme.coral-bg : Theme.green-bg;
+    surface-border: fg;
+    blur-amount: Theme.blur-overlay;
     accessible-role: button;
     accessible-label: message;
     accessible-action-default => { root.dismiss(); }
@@ -321,12 +355,12 @@ export component ToastBanner inherits Rectangle {
         spacing: 10px;
         VerticalLayout {
             alignment: center;
-            Rectangle { width: 9px; height: 9px; border-radius: 4.5px; background: fg; }
+            Rectangle { width: 8px; height: 8px; border-radius: 4px; background: fg; }
         }
         txt := Text {
             text: message;
             color: Theme.text;
-            font-size: 12px * Theme.scale;
+            font-size: 12px;
             font-weight: 700;
             vertical-alignment: center;
             horizontal-stretch: 1;

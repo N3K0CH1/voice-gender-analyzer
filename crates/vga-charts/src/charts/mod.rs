@@ -100,11 +100,11 @@ pub(crate) fn clamp_scale(scale: f32) -> f32 {
     }
 }
 
-pub(crate) fn new_scaled_pixmap(
+pub(crate) fn new_scaled_pixmap_rgba(
     log_w: u32,
     log_h: u32,
     scale: f32,
-    bg: Rgb,
+    bg: tiny_skia::Color,
 ) -> (Pixmap, f32, f32, f32) {
     const MAX_PIXELS: f32 = 16_000_000.0; // <= 64 MiB RGBA cap
     let lw = log_w.clamp(16, 4096);
@@ -119,8 +119,17 @@ pub(crate) fn new_scaled_pixmap(
     let pw = (lw as f32 * s).round().clamp(16.0, 8192.0) as u32;
     let ph = (lh as f32 * s).round().clamp(16.0, 8192.0) as u32;
     let mut pm = Pixmap::new(pw, ph).expect("pixmap alloc");
-    pm.fill(bg.opaque());
+    pm.fill(bg);
     (pm, lw as f32, lh as f32, s)
+}
+
+pub(crate) fn new_scaled_pixmap(
+    log_w: u32,
+    log_h: u32,
+    scale: f32,
+    bg: Rgb,
+) -> (Pixmap, f32, f32, f32) {
+    new_scaled_pixmap_rgba(log_w, log_h, scale, bg.opaque())
 }
 
 #[inline]

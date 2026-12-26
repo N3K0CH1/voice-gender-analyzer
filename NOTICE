@@ -45,10 +45,10 @@ following mandatory attribution and origin-marking requirements:
    distinct from the official releases by N3K0CH1.
 
 ================================================================================
-THIRD-PARTY OPEN-SOURCE COMPONENTS (v2.x UNIFIED RUST + SLINT STACK)
+THIRD-PARTY OPEN-SOURCE COMPONENTS (v3.x UNIFIED RUST + SLINT STACK)
 ================================================================================
 
-Voice Gender & Acoustic Analyzer (v2.x) incorporates the following open-source
+Voice Gender & Acoustic Analyzer (v3.x) incorporates the following open-source
 Rust libraries under licenses compatible with GNU GPL v3.0:
 
 - Slint UI Toolkit (slint / slint-build / android-activity / Skia OpenGL)
@@ -60,12 +60,16 @@ Rust libraries under licenses compatible with GNU GPL v3.0:
   Source:  https://github.com/pdeljanov/Symphonia
 
 - realfft / rustfft (real-valued & complex FFT DSP acceleration)
-  License: MIT OR Apache-2.0
+  License: MIT (realfft) / MIT OR Apache-2.0 (rustfft)
   Source:  https://github.com/HEnquist/realfft
 
 - tiny-skia (2D vector graphics rendering)
   License: BSD-3-Clause
   Source:  https://github.com/RazrFalcon/tiny-skia
+
+- glow (OpenGL bindings loaded dynamically via Slint's native GL context on Desktop)
+  License: MIT OR Apache-2.0 OR Zlib
+  Source:  https://github.com/grovesNL/glow
 
 - parley, fontique & swash (multilingual text shaping, font discovery & rasterization)
   License: MIT OR Apache-2.0
@@ -98,3 +102,22 @@ Rust libraries under licenses compatible with GNU GPL v3.0:
 - libc (raw C/POSIX FFI bindings for Linux runtime dlopen audio & secure file descriptors)
   License: MIT OR Apache-2.0
   Source:  https://github.com/rust-lang/libc
+
+================================================================================
+BUNDLED OPEN-SOURCE TYPOGRAPHY (SIL OPEN FONT LICENSE 1.1)
+================================================================================
+
+Voice Gender & Acoustic Analyzer bundles the following open-source typefaces
+under the SIL Open Font License 1.1 (full license texts in assets/fonts/):
+
+- Space Grotesk (Display Typography)
+  License: SIL Open Font License 1.1 (assets/fonts/OFL-SpaceGrotesk.txt)
+  Source:  https://github.com/floriankarsten/space-grotesk
+
+- Inter (Interface Typography)
+  License: SIL Open Font License 1.1 (assets/fonts/OFL-Inter.txt)
+  Source:  https://github.com/rsms/inter
+
+- JetBrains Mono (Tabular Acoustic Telemetry Typography)
+  License: SIL Open Font License 1.1 (assets/fonts/OFL-JetBrainsMono.txt)
+  Source:  https://github.com/JetBrains/JetBrainsMono

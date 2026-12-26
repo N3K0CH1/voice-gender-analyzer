@@ -1,0 +1,13 @@
+[package]
+name = "vga-tokens"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Voice Gender & Acoustic Analyzer — Zero-unsafe single-source design tokens & bundled SIL OFL typography"
+
+[features]
+default = ["fonts"]
+fonts = []

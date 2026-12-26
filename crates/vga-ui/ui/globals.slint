@@ -1,8 +1,9 @@
-// Shared Slint Globals: I18n, LayoutState (unified breakpoints), PrefsState, ModalState,
-// ResultState (eliminates duplicate VerdictTransportCard prop wiring), and AppActions.
+// Shared Slint Globals: I18n, LayoutState, PrefsState, ModalState, ResultState, TooltipState, AppActions.
 
 import { Theme } from "theme.slint";
-import { UiStrings, LangItem, TakeItem, PromptItem, TabDef } from "types.slint";
+import {
+    UiStrings, LangItem, TakeItem, JourneyTakeItem, SatellitePill, CommandItem, PromptItem, TabDef
+} from "types.slint";
 
 export global I18n {
     in-out property <UiStrings> s;
@@ -11,18 +12,61 @@ export global I18n {
     in-out property <string> current-lang-name: "English";
 
     out property <[TabDef]> tabs: [
-        { idx: 0, ico: "overview",  lbl: s.tab-overview },
-        { idx: 1, ico: "coaching",  lbl: s.tab-coaching },
-        { idx: 2, ico: "pitch",     lbl: s.tab-pitch },
-        { idx: 3, ico: "resonance", lbl: s.tab-formants },
-        { idx: 4, ico: "details",   lbl: s.tab-details },
+        { idx: 0, ico: "overview",  lbl: s.tab-overview,  shortcut: "1" },
+        { idx: 1, ico: "coaching",  lbl: s.tab-coaching,  shortcut: "2" },
+        { idx: 2, ico: "pitch",     lbl: s.tab-pitch,     shortcut: "3" },
+        { idx: 3, ico: "resonance", lbl: s.tab-formants,  shortcut: "4" },
+        { idx: 4, ico: "details",   lbl: s.tab-details,   shortcut: "5" },
+        { idx: 5, ico: "journey",   lbl: s.tab-journey,   shortcut: "6" },
     ];
+}
+
+export global TooltipState {
+    in-out property <bool> visible: false;
+    in-out property <string> text: "";
+    in-out property <length> anchor-x: 0px;
+    in-out property <length> anchor-y: 0px;
+    in-out property <length> anchor-height: 28px;
+    in-out property <bool> align-right: false;
+
+    public function show(txt: string, ax: length, ay: length, ah: length) {
+        if (txt != "") {
+            text = txt;
+            anchor-x = ax;
+            anchor-y = ay;
+            anchor-height = ah;
+            align-right = false;
+            visible = true;
+        }
+    }
+
+    public function show-right(txt: string, ax: length, ay: length, ah: length) {
+        if (txt != "") {
+            text = txt;
+            anchor-x = ax;
+            anchor-y = ay;
+            anchor-height = ah;
+            align-right = true;
+            visible = true;
+        }
+    }
+
+    public function hide() {
+        visible = false;
+    }
+
+    public function hide-if(owner: string) {
+        if (text == owner) {
+            visible = false;
+        }
+    }
 }
 
 export global LayoutState {
     in-out property <bool> is-mobile: false;
     in-out property <bool> is-android: false;
     in-out property <bool> has-desktop-hw: true;
+    in-out property <bool> use-native-frame: false;
     in-out property <length> safe-top: 0px;
     in-out property <length> safe-bottom: 0px;
     in-out property <length> safe-left: 0px;
@@ -31,11 +75,13 @@ export global LayoutState {
     in-out property <length> os-safe-bottom: 0px;
     in-out property <length> os-safe-left: 0px;
     in-out property <length> os-safe-right: 0px;
-    in-out property <length> win-width: 1220px;
-    in-out property <length> win-height: 880px;
-    in-out property <length> header-height: 52px;
-    in-out property <int> mode: 0;
+    in-out property <length> win-width: 1280px;
+    in-out property <length> win-height: 860px;
+    in-out property <length> header-height: 44px;
+    in-out property <int> mode: 0; // 0=welcome, 1=result, 2=live, 3=settings
+    in-out property <int> active-tab: 0; // 0..5
     in-out property <bool> has-result: false;
+    in-out property <bool> inspector-open: false;
 
     out property <length> eff-safe-top: max(safe-top, os-safe-top);
     out property <length> eff-safe-bottom: max(safe-bottom, os-safe-bottom);
@@ -44,13 +90,20 @@ export global LayoutState {
     out property <length> inner-width: max(1px, win-width - eff-safe-left - eff-safe-right);
 
     // Unified responsive breakpoints shared across Slint layout AND Rust chart rendering
-    out property <bool> mobile-layout: is-mobile || inner-width < 600px;
-    out property <bool> narrow-charts: mobile-layout || inner-width < 680px;
-    out property <bool> compact-layout: mobile-layout || inner-width < 980px * Theme.scale;
-    out property <bool> compact-header: inner-width < 1320px * min(Theme.scale, 1.25);
-    out property <bool> icon-only-header: mobile-layout || inner-width < 760px * min(Theme.scale, 1.25);
-    out property <bool> pin-verdict: mode == 1 && !compact-layout && win-height >= 660px * Theme.scale;
-    out property <length> stage-width: min(max(1px, inner-width - (mobile-layout ? 20px : 36px)), 1180px * Theme.scale);
+    out property <bool> mobile-layout: is-mobile || inner-width < 620px;
+    out property <bool> frameless-desktop: !is-android && !is-mobile && has-desktop-hw && !use-native-frame;
+    out property <bool> show-desktop-rail: !mobile-layout && !is-android && inner-width >= 820px;
+    out property <bool> show-inspector-pane: show-desktop-rail && inspector-open && has-result && mode == 1 && inner-width >= 1120px;
+    out property <length> rail-w: show-desktop-rail ? 76px : 0px;
+    out property <length> inspector-w: show-inspector-pane ? 296px : 0px;
+    out property <length> content-area-w: max(1px, inner-width - rail-w - inspector-w);
+
+    out property <bool> narrow-charts: mobile-layout || content-area-w < 660px;
+    out property <bool> compact-layout: mobile-layout || content-area-w < 860px * min(Theme.scale, 1.25);
+    out property <bool> compact-header: content-area-w < 1080px * min(Theme.scale, 1.25);
+    out property <bool> icon-only-header: mobile-layout || content-area-w < 680px * min(Theme.scale, 1.25);
+    out property <bool> pin-verdict: mode == 1 && active-tab != 5 && !compact-layout && win-height >= 700px * min(Theme.scale, 1.25);
+    out property <length> stage-width: min(max(1px, content-area-w - (mobile-layout ? 20px : 32px)), 1220px * Theme.scale);
 }
 
 export global PrefsState {
@@ -65,7 +118,17 @@ export global PrefsState {
     in-out property <bool> auto-boost: true;
     in-out property <int> auto-stop-s: 0;
     in-out property <int> gate-idx: 1;
-    in-out property <int> android-mic-mode: 0; // 0=Voice Filter, 1=Raw/Studio
+    in-out property <int> android-mic-mode: 0;
+    // Vocal Core v3 Optical Glass preferences
+    in-out property <string> accent-variant: "prism";
+    in-out property <bool> high-contrast: false;
+    in-out property <string> glow-intensity: "vivid";
+    in-out property <bool> compact-density: false;
+    in-out property <bool> compact-hero: false;
+    in-out property <bool> inspector-open: false;
+    in-out property <bool> focus-mode: false;
+    in-out property <bool> show-journey-sky: true;
+    in-out property <string> audio-backend-label: "PipeWire";
 }
 
 export global ModalState {
@@ -73,6 +136,10 @@ export global ModalState {
     in-out property <bool> show-onboarding-lang-menu: false;
     in-out property <bool> show-settings: false;
     in-out property <bool> show-help: false;
+    in-out property <bool> show-cmd-palette: false;
+    in-out property <string> cmd-query: "";
+    in-out property <int> cmd-selected-idx: 0;
+    in-out property <[CommandItem]> cmd-items: [];
     in-out property <bool> show-export-menu: false;
     in-out property <bool> show-lang-menu: false;
     in-out property <bool> show-takes-menu: false;
@@ -83,7 +150,7 @@ export global ModalState {
     in-out property <length> scroll-delta: 0px;
 
     out property <bool> any-popover: show-export-menu || show-lang-menu || show-takes-menu || show-prompt-menu;
-    out property <bool> any-modal: show-onboarding || show-onboarding-lang-menu || show-settings || show-help;
+    out property <bool> any-modal: show-onboarding || show-onboarding-lang-menu || show-settings || show-help || show-cmd-palette;
 
     public function close-popovers() {
         show-export-menu = false;
@@ -97,6 +164,7 @@ export global ModalState {
         show-onboarding-lang-menu = false;
         show-settings = false;
         show-help = false;
+        show-cmd-palette = false;
         close-popovers();
     }
 }
@@ -104,15 +172,22 @@ export global ModalState {
 export global ResultState {
     in-out property <string> female-pct-str: "--";
     in-out property <string> male-pct-str: "--";
+    in-out property <float> female-pct-val: 50.0;
     in-out property <string> verdict-text: "";
     in-out property <int> verdict-kind: 3;
     in-out property <string> conf-text: "";
     in-out property <string> meta-subtitle: "";
+    in-out property <string> clip-filename: "";
+    in-out property <string> f0-hero-str: "--";
+    in-out property <string> note-hero-str: "";
+    in-out property <string> vtl-hero-str: "--";
+    in-out property <string> snr-hero-str: "--";
     in-out property <float> needle-pos: 0.5;
     in-out property <float> pillar-anim-t: 1.0;
     in-out property <bool> show-ghost: false;
     in-out property <float> ghost-pos: 0.5;
     in-out property <bool> show-takes-strip: false;
+    in-out property <int> takes-count: 0;
     in-out property <string> vs-take-label: "";
     in-out property <string> delta-pct-label: "";
     in-out property <int> delta-pct-kind: 0;
@@ -133,13 +208,48 @@ export global ResultState {
     in-out property <bool> can-export-audio: false;
     in-out property <bool> can-export-report: false;
     in-out property <[PromptItem]> prompts;
+
+    // Vocal Core v3 Living Kinetic Images & Observatory State
+    in-out property <image> core-image;
+    in-out property <image> mini-core-image;
+    in-out property <image> pitch-ribbon-image;
+    in-out property <image> journey-sky-image;
+    in-out property <bool> goal-streak-active: false;
+    in-out property <string> goal-streak-badge: "";
+    in-out property <bool> breakthrough-active: false;
+    in-out property <bool> clip-alert-active: false;
+    in-out property <int> hovered-pillar-idx: -1;
+    in-out property <[SatellitePill]> satellite-pills: [];
+    in-out property <[JourneyTakeItem]> journey-takes: [];
+    in-out property <string> journey-best-align: "--";
+    in-out property <string> journey-steadiest: "--";
+    in-out property <string> journey-count-str: "0";
 }
 
 export global AppActions {
+    // Window Management (Frameless Optical Desktop Shell)
+    callback start-window-drag();
+    callback start-window-resize(string);
+    callback minimize-window();
+    callback toggle-maximize();
+    callback close-window();
+
+    // Core Studio Actions
     callback open-audio();
     callback go-live();
     callback select-tab(int);
+    callback open-settings-view();
     callback set-theme(bool);
+    callback set-accent-variant(string);
+    callback set-high-contrast(bool);
+    callback set-glow-intensity(string);
+    callback set-compact-density(bool);
+    callback toggle-compact-hero();
+    callback toggle-inspector();
+    callback toggle-focus-mode();
+    callback open-cmd-palette();
+    callback cmd-query-changed(string);
+    callback run-command(string);
     callback set-lang(int);
     callback set-expl(string);
     callback set-scale(int);
@@ -162,18 +272,24 @@ export global AppActions {
     callback prev-take();
     callback next-take();
     callback select-take(int);
+    callback select-baseline-take(int);
+    callback journey-hover-take(int);
+    callback toggle-journey-sky();
     callback export-wav();
     callback export-png();
     callback export-md();
     callback export-json();
     callback copy-report();
     callback practice-drill(int);
+    callback practice-drill-focus(int);
     callback dismiss-drill();
     callback select-prompt(int);
     callback start-live();
     callback stop-live();
     callback cancel-live();
     callback dismiss-toast();
+    callback pillar-hover(int, bool);
+    callback inspect-pillar(int);
     callback radar-hover(float, float, bool);
     callback radar-click(float, float);
     callback timeline-hover(float, float, bool);

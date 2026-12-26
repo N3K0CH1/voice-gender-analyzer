@@ -1,0 +1,584 @@
+// Vocal Core v3 — Edge-to-Edge Focus Practice Mirror (F)
+// Obsidian Dark + Porcelain Paperweight Light + Android 390x844 Mobile.
+// Monumental Vocal Resonance Core, Space Grotesk Hz/Likelihood readout, Champagne Gold Streak Pill,
+// Glowing Catmull-Rom Live Pitch Ribbon, 5 Live Pillar Satellite Legend Pills, Coach Prompt & Floating Glass Dock.
+
+import { Theme } from "../theme.slint";
+import { I18n, LayoutState, PrefsState, ModalState, ResultState, TooltipState, AppActions } from "../globals.slint";
+import { GlassSurface, StudioButton, PillBadge, StudioIcon, KeyCap } from "../components.slint";
+
+export component FocusModeOverlay inherits Rectangle {
+    in property <bool> live-active: false;
+    in property <bool> has-active-drill: false;
+    in property <string> drill-title: "";
+    in property <string> drill-body: "";
+    in property <string> prompt-title: "";
+    in property <string> prompt-body: "";
+    in property <string> live-female-str: "--";
+    in property <string> live-elapsed-line: "";
+    in property <string> live-goal-pill: "";
+
+    // Exported DPI-exact geometric center of the monumental Focus Vocal Core
+    out property <length> orb-abs-x: core-stage.absolute-position.x + core-stage.width / 2;
+    out property <length> orb-abs-y: core-stage.absolute-position.y + core-stage.height / 2;
+
+    private property <bool> is-mobile: LayoutState.mobile-layout;
+    private property <bool> compact: LayoutState.compact-layout;
+    private property <length> orb-sz: is-mobile ? 168px : (root.height < 740px ? 184px : 216px);
+    private property <color> verdict-col: ResultState.clip-alert-active
+        ? Theme.coral
+        : (ResultState.goal-streak-active
+            ? Theme.gold
+            : (ResultState.verdict-kind == 1 ? Theme.female : (ResultState.verdict-kind == 2 ? Theme.male : Theme.purple-txt)));
+    private property <string> hero-pct: live-active
+        ? (live-female-str != "" ? live-female-str : "--")
+        : ResultState.female-pct-str;
+    private property <string> hero-f0: ResultState.f0-hero-str != "--" && ResultState.f0-hero-str != ""
+        ? (ResultState.note-hero-str != "" ? (ResultState.f0-hero-str + " · " + ResultState.note-hero-str) : ResultState.f0-hero-str)
+        : "-- Hz";
+
+    background: (Theme.gpu-atmosphere-active && !Theme.high-contrast) ? transparent : Theme.base-grad;
+
+    // Gentle centered ambient radial halo behind Core (software fallback & Porcelain lift)
+    if !Theme.high-contrast && !Theme.gpu-atmosphere-active: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 - 48px;
+        width: min(parent.width, 640px);
+        height: min(parent.height, 640px);
+        border-radius: self.width / 2;
+        background: @radial-gradient(circle,
+            root.verdict-col.with-alpha(Theme.dark ? 0.14 : 0.08) 0%,
+            Theme.accent-b.with-alpha(Theme.dark ? 0.06 : 0.03) 48%,
+            transparent 74%);
+    }
+
+    // Top Ambient Drag + Controls Strip
+    Rectangle {
+        x: LayoutState.eff-safe-left;
+        y: LayoutState.eff-safe-top;
+        width: LayoutState.inner-width;
+        height: 50px;
+        background: transparent;
+
+        if LayoutState.frameless-desktop: TouchArea {
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    AppActions.start-window-drag();
+                }
+            }
+            double-clicked => { AppActions.toggle-maximize(); }
+        }
+
+        HorizontalLayout {
+            padding-left: is-mobile ? 12px : 20px;
+            padding-right: is-mobile ? 12px : 16px;
+            spacing: 8px;
+            alignment: space-between;
+
+            // Left: Focus Mirror Badge + Active Goal Pill
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 28px;
+                        width: min(fb-row.preferred-width + 18px, is-mobile ? 150px : 240px);
+                        border-radius: 14px;
+                        background: Theme.floating-pill-bg;
+                        border-width: Theme.high-contrast ? 1.5px : 1px;
+                        border-color: Theme.border-chrome;
+                        fb-row := HorizontalLayout {
+                            x: 9px;
+                            width: parent.width - 18px;
+                            height: parent.height;
+                            spacing: 6px;
+                            alignment: center;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 7px; height: 7px; border-radius: 3.5px;
+                                    background: root.live-active ? Theme.coral : Theme.accent-a;
+                                    drop-shadow-blur: 6px * Theme.halo-strength;
+                                    drop-shadow-color: self.background;
+                                }
+                            }
+                            Text {
+                                text: is-mobile ? I18n.s.focus-title : I18n.s.focus-badge;
+                                font-family: Theme.font-mono;
+                                font-size: 10.5px;
+                                font-weight: 700;
+                                letter-spacing: 0.6px;
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                if !is-mobile: VerticalLayout {
+                    alignment: center;
+                    StudioButton {
+                        label: live-goal-pill != "" ? live-goal-pill : (PrefsState.goal-pill-text != "" ? PrefsState.goal-pill-text : I18n.s.goal-short);
+                        trailing-icon-kind: "cycle";
+                        icon-sz: 12px;
+                        font-sz: 11px;
+                        min-height: 28px;
+                        radius: 14px;
+                        pad-x: 11px;
+                        bg: PrefsState.goal-mode == 1 ? Theme.female-bg : (PrefsState.goal-mode == 2 ? Theme.male-bg : (PrefsState.goal-mode == 3 ? Theme.purple-bg : Theme.floating-pill-bg));
+                        fg: PrefsState.goal-mode == 1 ? Theme.female : (PrefsState.goal-mode == 2 ? Theme.male : (PrefsState.goal-mode == 3 ? Theme.purple-txt : Theme.text));
+                        bdr: PrefsState.goal-mode == 1 ? Theme.female.with-alpha(0.55) : (PrefsState.goal-mode == 2 ? Theme.male.with-alpha(0.55) : (PrefsState.goal-mode == 3 ? Theme.purple-txt.with-alpha(0.55) : Theme.border-chrome));
+                        clicked => { AppActions.cycle-goal(); }
+                    }
+                }
+            }
+
+            // Right: Theme Flip + Exit Focus + Window Controls
+            HorizontalLayout {
+                spacing: 7px;
+                alignment: end;
+
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 30px; height: 28px; border-radius: 14px;
+                        background: fth-ta.has-hover ? Theme.pill-hover : Theme.floating-pill-bg;
+                        border-width: Theme.high-contrast ? 1.5px : 1px; border-color: Theme.border-chrome;
+                        accessible-role: button;
+                        accessible-label: I18n.s.set-theme;
+                        accessible-action-default => { AppActions.set-theme(!Theme.dark); }
+                        StudioIcon { x: 8px; y: 7px; size: 14px; kind: Theme.dark ? "sun" : "moon"; tint: Theme.dark ? Theme.gold : Theme.accent-b; }
+                        fth-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.set-theme(!Theme.dark); } }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    StudioButton {
+                        label: I18n.s.focus-exit;
+                        shrinkable: true;
+                        min-height: 28px;
+                        radius: 14px;
+                        pad-x: is-mobile ? 9px : 12px;
+                        font-sz: 11px;
+                        clicked => { AppActions.toggle-focus-mode(); }
+                    }
+                }
+
+                if LayoutState.frameless-desktop: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 28px; border-radius: 14px;
+                        background: Theme.floating-pill-bg; border-width: Theme.high-contrast ? 1.5px : 1px; border-color: Theme.border-chrome;
+                        HorizontalLayout {
+                            padding-left: 3px; padding-right: 3px; spacing: 2px;
+                            Rectangle {
+                                width: 26px; height: 22px; y: 3px; border-radius: 11px;
+                                background: fmin-ta.has-hover ? Theme.pill-hover : transparent;
+                                accessible-role: button;
+                                accessible-label: "Minimize";
+                                accessible-action-default => { AppActions.minimize-window(); }
+                                StudioIcon { x: 7.5px; y: 5.5px; size: 11px; kind: "minimize"; tint: Theme.text-secondary; }
+                                fmin-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.minimize-window(); } }
+                            }
+                            Rectangle {
+                                width: 26px; height: 22px; y: 3px; border-radius: 11px;
+                                background: fmax-ta.has-hover ? Theme.pill-hover : transparent;
+                                accessible-role: button;
+                                accessible-label: Theme.is-maximized ? "Restore" : "Maximize";
+                                accessible-action-default => { AppActions.toggle-maximize(); }
+                                StudioIcon { x: 7.5px; y: 5.5px; size: 11px; kind: Theme.is-maximized ? "restore" : "maximize"; tint: Theme.text-secondary; }
+                                fmax-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.toggle-maximize(); } }
+                            }
+                            Rectangle {
+                                width: 26px; height: 22px; y: 3px; border-radius: 11px;
+                                background: fcls-ta.has-hover ? Theme.coral-btn : transparent;
+                                accessible-role: button;
+                                accessible-label: I18n.s.close-lbl;
+                                accessible-action-default => { AppActions.close-window(); }
+                                StudioIcon { x: 7.5px; y: 5.5px; size: 11px; kind: "close"; tint: fcls-ta.has-hover ? Theme.white : Theme.text-secondary; }
+                                fcls-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.close-window(); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Center Optical Sanctuary Stage
+    Flickable {
+        x: LayoutState.eff-safe-left;
+        y: LayoutState.eff-safe-top + 52px;
+        width: LayoutState.inner-width;
+        height: max(200px, parent.height - LayoutState.eff-safe-top - LayoutState.eff-safe-bottom - 134px);
+        content-height: max(self.height, focus-col.preferred-height);
+
+        focus-col := VerticalLayout {
+            width: parent.width;
+            min-height: parent.height;
+            alignment: center;
+            padding-left: is-mobile ? 14px : 32px;
+            padding-right: is-mobile ? 14px : 32px;
+            padding-top: 8px;
+            padding-bottom: 12px;
+            spacing: is-mobile ? 10px : 14px;
+
+            // Clipping Alert Strip (only shown on peak >= 0.98)
+            if ResultState.clip-alert-active: HorizontalLayout {
+                alignment: center;
+                PillBadge {
+                    label: "⚠  " + I18n.s.clip-alert;
+                    mono: true;
+                    font-sz: 11px;
+                    height: 26px;
+                    pad-x: 14px;
+                    bg: Theme.coral-bg;
+                    fg: Theme.coral;
+                    bdr: Theme.coral;
+                }
+            }
+
+            // Monumental Vocal Resonance Core (clip: false so GPU FBO updates at 60fps!)
+            HorizontalLayout {
+                alignment: center;
+                core-stage := Rectangle {
+                    width: root.orb-sz;
+                    height: root.orb-sz;
+                    background: transparent;
+                    clip: false;
+
+                    Image {
+                        source: ResultState.core-image;
+                        width: 100%;
+                        height: 100%;
+                        image-fit: contain;
+                        accessible-role: none;
+                    }
+                }
+            }
+
+            // Giant Space Grotesk Readout + Champagne Gold Streak Pill
+            VerticalLayout {
+                spacing: 4px;
+                alignment: center;
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: is-mobile ? 8px : 12px;
+                    Text {
+                        text: root.hero-f0;
+                        font-family: Theme.font-display;
+                        font-size: is-mobile ? 26px : 38px;
+                        font-weight: 700;
+                        letter-spacing: -0.8px;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        min-width: 0px;
+                        overflow: elide;
+                    }
+                    if root.hero-pct != "--" && root.hero-pct != "": Text {
+                        text: root.hero-pct;
+                        font-family: Theme.font-display;
+                        font-size: is-mobile ? 26px : 38px;
+                        font-weight: 700;
+                        letter-spacing: -0.8px;
+                        color: root.verdict-col;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+
+                    if ResultState.goal-streak-active && ResultState.goal-streak-badge != "": PillBadge {
+                        label: "✦ " + ResultState.goal-streak-badge;
+                        mono: true;
+                        font-sz: 11px;
+                        height: 24px;
+                        pad-x: 12px;
+                        bg: Theme.gold-bg;
+                        fg: Theme.gold;
+                        bdr: Theme.gold;
+                    }
+
+                    if ResultState.vtl-hero-str != "--" && ResultState.vtl-hero-str != "": PillBadge {
+                        label: "VTL " + ResultState.vtl-hero-str;
+                        mono: true;
+                        font-sz: 10.5px;
+                        height: 23px;
+                        pad-x: 10px;
+                        bg: Theme.floating-pill-bg;
+                        fg: Theme.mint;
+                        bdr: Theme.border-card;
+                    }
+
+                    if !is-mobile && live-elapsed-line != "": PillBadge {
+                        label: live-elapsed-line;
+                        mono: true;
+                        font-sz: 10.5px;
+                        height: 23px;
+                        pad-x: 10px;
+                        bg: Theme.floating-pill-bg;
+                        fg: Theme.text-secondary;
+                        bdr: Theme.border-card;
+                    }
+                }
+
+                if is-mobile && live-elapsed-line != "": Text {
+                    text: live-elapsed-line;
+                    font-family: Theme.font-mono;
+                    font-size: 10px;
+                    color: Theme.text-secondary;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            // Wide Glowing Catmull-Rom Live Pitch Ribbon (clip-content: false!)
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: min(parent.width, 760px);
+                    height: is-mobile ? 64px : 84px;
+                    border-radius: 16px;
+                    background: Theme.high-contrast
+                        ? Theme.chart-bg
+                        : (Theme.dark ? rgba(12, 15, 24, 0.56) : rgba(255, 255, 252, 0.72));
+                    border-width: Theme.high-contrast ? 1.5px : 1px;
+                    border-color: Theme.border-chrome;
+                    clip: false;
+
+                    Image {
+                        source: ResultState.pitch-ribbon-image;
+                        width: 100%;
+                        height: 100%;
+                        image-fit: fill;
+                        accessible-role: none;
+                    }
+                }
+            }
+
+            // 5 Live Pillar Satellite Legend Pills (single row >= 860px, 3+2 wrap on 620..859px!)
+            if ResultState.satellite-pills.length > 0 && !is-mobile && !compact: HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+
+                for sp in ResultState.satellite-pills: sp-pill := Rectangle {
+                    property <color> dot-col: sp.accent-kind == 1 ? Theme.female : (sp.accent-kind == 2 ? Theme.male : (sp.accent-kind == 4 ? Theme.mint : (sp.accent-kind == 3 ? Theme.purple-txt : Theme.muted)));
+                    height: 26px;
+                    width: sp-row.preferred-width + 16px;
+                    border-radius: 13px;
+                    background: sp-ta.has-hover ? Theme.card-selected : Theme.floating-pill-bg;
+                    border-width: Theme.high-contrast ? 1.5px : 1px;
+                    border-color: sp-ta.has-hover ? self.dot-col : Theme.border-card;
+
+                    sp-row := HorizontalLayout {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height;
+                        spacing: 5px;
+                        alignment: center;
+                        Text { text: sp.shape; color: sp-pill.dot-col; font-size: 10px; vertical-alignment: center; }
+                        Text { text: sp.label; color: Theme.text-secondary; font-size: 10.5px; font-weight: 600; vertical-alignment: center; }
+                        Text { text: sp.value; font-family: Theme.font-mono; color: Theme.text; font-size: 10.5px; font-weight: 700; vertical-alignment: center; }
+                    }
+
+                    sp-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        changed has-hover => { AppActions.pillar-hover(sp.index, self.has-hover); }
+                    }
+                }
+            }
+            if ResultState.satellite-pills.length >= 5 && !is-mobile && compact: VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    for i in [0, 1, 2]: sp-pill-a := Rectangle {
+                        property <color> dot-col: ResultState.satellite-pills[i].accent-kind == 1 ? Theme.female : (ResultState.satellite-pills[i].accent-kind == 2 ? Theme.male : (ResultState.satellite-pills[i].accent-kind == 4 ? Theme.mint : (ResultState.satellite-pills[i].accent-kind == 3 ? Theme.purple-txt : Theme.muted)));
+                        height: 25px;
+                        width: sp-row-a.preferred-width + 14px;
+                        border-radius: 12.5px;
+                        background: sp-ta-a.has-hover ? Theme.card-selected : Theme.floating-pill-bg;
+                        border-width: Theme.high-contrast ? 1.5px : 1px;
+                        border-color: sp-ta-a.has-hover ? self.dot-col : Theme.border-card;
+                        sp-row-a := HorizontalLayout {
+                            x: 7px; width: parent.width - 14px; height: parent.height; spacing: 5px; alignment: center;
+                            Text { text: ResultState.satellite-pills[i].shape; color: sp-pill-a.dot-col; font-size: 10px; vertical-alignment: center; }
+                            Text { text: ResultState.satellite-pills[i].label; color: Theme.text-secondary; font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                            Text { text: ResultState.satellite-pills[i].value; font-family: Theme.font-mono; color: Theme.text; font-size: 10px; font-weight: 700; vertical-alignment: center; }
+                        }
+                        sp-ta-a := TouchArea {
+                            mouse-cursor: pointer;
+                            changed has-hover => { AppActions.pillar-hover(ResultState.satellite-pills[i].index, self.has-hover); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    for i in [3, 4]: sp-pill-b := Rectangle {
+                        property <color> dot-col: ResultState.satellite-pills[i].accent-kind == 1 ? Theme.female : (ResultState.satellite-pills[i].accent-kind == 2 ? Theme.male : (ResultState.satellite-pills[i].accent-kind == 4 ? Theme.mint : (ResultState.satellite-pills[i].accent-kind == 3 ? Theme.purple-txt : Theme.muted)));
+                        height: 25px;
+                        width: sp-row-b.preferred-width + 14px;
+                        border-radius: 12.5px;
+                        background: sp-ta-b.has-hover ? Theme.card-selected : Theme.floating-pill-bg;
+                        border-width: Theme.high-contrast ? 1.5px : 1px;
+                        border-color: sp-ta-b.has-hover ? self.dot-col : Theme.border-card;
+                        sp-row-b := HorizontalLayout {
+                            x: 7px; width: parent.width - 14px; height: parent.height; spacing: 5px; alignment: center;
+                            Text { text: ResultState.satellite-pills[i].shape; color: sp-pill-b.dot-col; font-size: 10px; vertical-alignment: center; }
+                            Text { text: ResultState.satellite-pills[i].label; color: Theme.text-secondary; font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                            Text { text: ResultState.satellite-pills[i].value; font-family: Theme.font-mono; color: Theme.text; font-size: 10px; font-weight: 700; vertical-alignment: center; }
+                        }
+                        sp-ta-b := TouchArea {
+                            mouse-cursor: pointer;
+                            changed has-hover => { AppActions.pillar-hover(ResultState.satellite-pills[i].index, self.has-hover); }
+                        }
+                    }
+                }
+            }
+
+            // Floating Calm Practice Prompt / Guided Coach Drill
+            HorizontalLayout {
+                alignment: center;
+                GlassSurface {
+                    width: min(parent.width, 660px);
+                    corner-radius: 14px;
+                    surface-bg: Theme.floating-pill-bg;
+                    surface-border: has-active-drill ? Theme.mint.with-alpha(0.55) : Theme.border-chrome;
+                    blur-amount: Theme.blur-chrome;
+
+                    VerticalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-top: 10px;
+                        padding-bottom: 10px;
+                        spacing: 4px;
+
+                        HorizontalLayout {
+                            alignment: space-between;
+                            spacing: 8px;
+                            Text {
+                                text: has-active-drill ? (I18n.s.active-drill + " · " + drill-title) : prompt-title;
+                                font-family: Theme.font-mono;
+                                font-size: 10.5px;
+                                font-weight: 700;
+                                color: has-active-drill ? Theme.mint : Theme.accent-a;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if has-active-drill: Rectangle {
+                                width: 20px; height: 20px; border-radius: 10px;
+                                background: dd-ta.has-hover ? Theme.pill-hover : transparent;
+                                accessible-role: button;
+                                accessible-label: I18n.s.close-lbl;
+                                accessible-action-default => { AppActions.dismiss-drill(); }
+                                StudioIcon { x: 5px; y: 5px; size: 10px; kind: "close"; tint: Theme.muted; }
+                                dd-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.dismiss-drill(); } }
+                            }
+                        }
+                        Text {
+                            text: has-active-drill ? drill-body : prompt-body;
+                            color: Theme.text;
+                            font-size: is-mobile ? 12.5px : 13.5px;
+                            font-weight: 500;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Pixel-Centered Floating Frosted Glass Dock at Bottom
+    GlassSurface {
+        width: min(LayoutState.inner-width - 24px, dock-row.preferred-width + 24px);
+        height: is-mobile ? 56px : 52px;
+        x: LayoutState.eff-safe-left + (LayoutState.inner-width - self.width) / 2;
+        y: parent.height - LayoutState.eff-safe-bottom - self.height - 16px;
+        corner-radius: 26px;
+        surface-bg: Theme.glass-bg;
+        surface-border: Theme.border-strong;
+        blur-amount: Theme.blur-overlay;
+
+        dock-row := HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 8px;
+            alignment: center;
+
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: is-mobile ? 1 : 0;
+                StudioButton {
+                    icon-kind: root.live-active ? "rec-dot" : "mic";
+                    icon-sz: 14px;
+                    label: root.live-active ? I18n.s.stop-reeval : I18n.s.start-rec;
+                    shrinkable: true;
+                    primary-cta: !root.live-active;
+                    bg: root.live-active ? Theme.coral-btn : Theme.sec-bg;
+                    hov-bg: root.live-active ? Theme.coral-btn.darker(0.10) : Theme.sec-hov;
+                    fg: Theme.white;
+                    min-height: 36px;
+                    radius: 18px;
+                    pad-x: is-mobile ? 12px : 16px;
+                    font-sz: 12px;
+                    clicked => {
+                        if (root.live-active) {
+                            AppActions.stop-live();
+                        } else {
+                            AppActions.start-live();
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    icon-kind: "cycle";
+                    icon-sz: 13.5px;
+                    label: is-mobile ? "" : I18n.s.goal-short;
+                    a11y-label: I18n.s.goal-short;
+                    min-height: 36px;
+                    radius: 18px;
+                    pad-x: is-mobile ? 10px : 12px;
+                    font-sz: 11.5px;
+                    clicked => { AppActions.cycle-goal(); }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    label: is-mobile ? "Aa" : I18n.s.prompt-mode;
+                    has-chevron: !is-mobile;
+                    min-height: 36px;
+                    radius: 18px;
+                    pad-x: 12px;
+                    font-sz: 11.5px;
+                    clicked => { ModalState.show-prompt-menu = !ModalState.show-prompt-menu; }
+                }
+            }
+
+            if !is-mobile: VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    label: I18n.s.focus-return;
+                    min-height: 36px;
+                    radius: 18px;
+                    pad-x: 13px;
+                    font-sz: 11.5px;
+                    clicked => { AppActions.toggle-focus-mode(); }
+                }
+            }
+        }
+    }
+}

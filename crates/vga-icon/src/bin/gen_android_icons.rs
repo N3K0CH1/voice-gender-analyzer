@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Generate crisp Android launcher, adaptive (bg + fg), and Material You monochrome icons
 //! directly from `vga-icon` so Desktop, Windows ICO, and Android icons share one source of truth.
 

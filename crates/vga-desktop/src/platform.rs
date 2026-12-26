@@ -232,10 +232,14 @@ fn linux_pick_save_file(title: &str, default_name: &str, filter_name: &str, ext:
     DialogOutcome::Unavailable
 }
 
+fn path_exists_or_symlink(path: &std::path::Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
 fn ensure_ext(mut p: PathBuf, ext: &str) -> PathBuf {
     if !ext.is_empty() && p.extension().is_none() {
         p.set_extension(ext);
-        if p.exists() {
+        if path_exists_or_symlink(&p) {
             return disambiguate_existing_path(p);
         }
     }
@@ -243,7 +247,7 @@ fn ensure_ext(mut p: PathBuf, ext: &str) -> PathBuf {
 }
 
 fn disambiguate_existing_path(path: PathBuf) -> PathBuf {
-    if !path.exists() {
+    if !path_exists_or_symlink(&path) {
         return path;
     }
     let parent = path.parent().map(PathBuf::from).unwrap_or_default();
@@ -262,11 +266,73 @@ fn disambiguate_existing_path(path: PathBuf) -> PathBuf {
             _ => format!("{stem}_{idx}"),
         };
         let cand = parent.join(candidate_name);
-        if !cand.exists() {
+        if !path_exists_or_symlink(&cand) {
             return cand;
         }
     }
     path
+}
+
+/// Write an exported file safely:
+/// - On Unix, sets `O_NOFOLLOW` so a pre-existing or race-planted symlink is never followed.
+/// - When `create_new_disambiguate` is `true` (fallback save without a dialog), atomically uses
+///   `create_new(true)` and retries suffixed names on `AlreadyExists` (zero TOCTOU overwrites!).
+pub fn write_export_file(
+    path: &std::path::Path,
+    bytes: &[u8],
+    create_new_disambiguate: bool,
+) -> std::io::Result<PathBuf> {
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    #[cfg(unix)]
+    use std::os::unix::fs::OpenOptionsExt;
+
+    if create_new_disambiguate {
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("voice_analysis");
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        for idx in 0..1000u32 {
+            let candidate = if idx == 0 {
+                path.to_path_buf()
+            } else if ext.is_empty() {
+                parent.join(format!("{stem}_{idx}"))
+            } else {
+                parent.join(format!("{stem}_{idx}.{ext}"))
+            };
+            let mut opts = OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            opts.custom_flags(libc::O_NOFOLLOW);
+            match opts.open(&candidate) {
+                Ok(mut f) => {
+                    f.write_all(bytes)?;
+                    f.flush()?;
+                    return Ok(candidate);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "could not allocate unique fallback export path",
+        ));
+    }
+
+    let mut opts = OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    opts.custom_flags(libc::O_NOFOLLOW);
+    let mut f = opts.open(path)?;
+    f.write_all(bytes)?;
+    f.flush()?;
+    Ok(path.to_path_buf())
 }
 
 /// Non-overwriting fallback save destination when no desktop file dialog is available.
@@ -438,51 +504,84 @@ pub fn copy_to_clipboard(text: &str) -> bool {
             }
         }
         if !candidates.is_empty() {
-            let owned = text.as_bytes().to_vec();
-            std::thread::spawn(move || {
-                for (bin, args) in candidates {
-                    if let Ok(mut child) = Command::new(bin)
-                        .args(args)
-                        .stdin(Stdio::piped())
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .spawn()
-                    {
-                        if let Some(mut stdin) = child.stdin.take() {
-                            let bytes = owned.clone();
-                            let _ = std::thread::spawn(move || {
-                                let _ = stdin.write_all(&bytes);
-                            });
-                        }
-                        let deadline = Instant::now() + Duration::from_millis(1500);
-                        let mut ok = false;
-                        loop {
-                            match child.try_wait() {
-                                Ok(Some(st)) => {
-                                    ok = st.success();
-                                    break;
+            // Bounded single serialized clipboard worker thread with latest-wins mailbox
+            // (bursty repeated clicks always deliver the newest text and never fail or spawn extra threads).
+            type ClipJob = (Vec<(&'static str, &'static [&'static str])>, Vec<u8>);
+            struct ClipMailbox {
+                slot: std::sync::Mutex<Option<ClipJob>>,
+                cv: std::sync::Condvar,
+            }
+            static CLIP_MAILBOX: OnceLock<std::sync::Arc<ClipMailbox>> = OnceLock::new();
+            let mb = CLIP_MAILBOX.get_or_init(|| {
+                let mb = std::sync::Arc::new(ClipMailbox {
+                    slot: std::sync::Mutex::new(None),
+                    cv: std::sync::Condvar::new(),
+                });
+                let worker_mb = std::sync::Arc::clone(&mb);
+                let _ = std::thread::Builder::new()
+                    .name("vga-clip-fallback".into())
+                    .spawn(move || loop {
+                        let job = {
+                            let mut guard = worker_mb
+                                .slot
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner());
+                            loop {
+                                if let Some(j) = guard.take() {
+                                    break j;
                                 }
-                                Ok(None) => {
-                                    if Instant::now() >= deadline {
-                                        let _ = child.kill();
-                                        let _ = child.wait();
-                                        break;
+                                guard = worker_mb
+                                    .cv
+                                    .wait(guard)
+                                    .unwrap_or_else(|e| e.into_inner());
+                            }
+                        };
+                        let (cands, owned) = job;
+                        for (bin, args) in cands {
+                            if let Ok(mut child) = Command::new(bin)
+                                .args(args)
+                                .stdin(Stdio::piped())
+                                .stdout(Stdio::null())
+                                .stderr(Stdio::null())
+                                .spawn()
+                            {
+                                if let Some(mut stdin) = child.stdin.take() {
+                                    let _ = stdin.write_all(&owned);
+                                }
+                                let deadline = Instant::now() + Duration::from_millis(1500);
+                                let mut ok = false;
+                                loop {
+                                    match child.try_wait() {
+                                        Ok(Some(st)) => {
+                                            ok = st.success();
+                                            break;
+                                        }
+                                        Ok(None) => {
+                                            if Instant::now() >= deadline {
+                                                let _ = child.kill();
+                                                let _ = child.wait();
+                                                break;
+                                            }
+                                            std::thread::sleep(Duration::from_millis(15));
+                                        }
+                                        Err(_) => {
+                                            let _ = child.kill();
+                                            let _ = child.wait();
+                                            break;
+                                        }
                                     }
-                                    std::thread::sleep(Duration::from_millis(15));
                                 }
-                                Err(_) => {
-                                    let _ = child.kill();
-                                    let _ = child.wait();
+                                if ok {
                                     break;
                                 }
                             }
                         }
-                        if ok {
-                            break;
-                        }
-                    }
-                }
+                    });
+                mb
             });
+            let mut guard = mb.slot.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = Some((candidates, text.as_bytes().to_vec()));
+            mb.cv.notify_one();
             return true;
         }
     }

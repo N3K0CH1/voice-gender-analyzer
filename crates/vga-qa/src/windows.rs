@@ -8,7 +8,7 @@ use std::time::Instant;
 use crate::pe::{
     parse_pe32_plus, IMAGE_SUBSYSTEM_WINDOWS_GUI, RT_GROUP_ICON, RT_ICON, RT_MANIFEST, RT_VERSION,
 };
-use crate::{find_subslice, pkg_version_parts, u16_le, u32_le};
+use crate::{check_no_builder_path_leak, find_subslice, pkg_version_parts, u16_le, u32_le};
 
 pub(crate) fn verify_windows(root: &Path) -> Result<String, String> {
     let t0 = Instant::now();
@@ -17,6 +17,7 @@ pub(crate) fn verify_windows(root: &Path) -> Result<String, String> {
         return Err(format!("Missing Windows binary: {}", exe.display()));
     }
     let data = fs::read(&exe).map_err(|e| format!("read win exe: {e}"))?;
+    check_no_builder_path_leak(&data, root, "Windows PE32+")?;
     let pe = parse_pe32_plus(&data)?;
 
     if pe.subsystem != IMAGE_SUBSYSTEM_WINDOWS_GUI {

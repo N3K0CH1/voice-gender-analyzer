@@ -1,4 +1,5 @@
-//! User preferences mutations, exports, clipboard copy, navigation, keyboard shortcuts, and host event draining.
+//! User preferences mutations, Vocal Core v3 Optical Glass actions, Command Palette,
+//! exports, clipboard copy, navigation, keyboard shortcuts, and host event draining.
 
 use std::time::{Duration, Instant};
 
@@ -17,10 +18,18 @@ use vga_core::{
 use super::{DirtyFlags, StudioController};
 use crate::host::{ExportKind, ExportPayload, HostEvent, PlatformHost};
 use crate::shortcuts::{route_shortcut, ShortcutAction, ShortcutContext};
-use crate::{AppWindow, I18n, ModalState, PrefsState, ResultState};
+use crate::ui_model::build_command_items;
+use crate::{AppWindow, I18n, LayoutState, ModalState, PrefsState, ResultState};
 
 impl<H: PlatformHost> StudioController<H> {
     pub fn set_identity(&mut self, id: &str, close_onboarding: bool, ui: &AppWindow) {
+        if !matches!(id, "" | "female" | "male" | "nonbinary") {
+            return;
+        }
+        if self.prefs.identity != id {
+            self.breakthrough_active = false;
+            self.goal_streak_s = 0.0;
+        }
         self.prefs.identity = id.to_string();
         if !id.is_empty() {
             self.prefs.identity_confirmed = true;
@@ -31,6 +40,7 @@ impl<H: PlatformHost> StudioController<H> {
             ui.global::<ModalState>().set_show_onboarding(false);
         }
         self.notify_identity_changed(id);
+        self.motion.wake();
         self.dirty.insert(
             DirtyFlags::PREFS
                 .union(DirtyFlags::RESULT_MODELS)
@@ -62,8 +72,279 @@ impl<H: PlatformHost> StudioController<H> {
         self.prefs.dark = dark;
         self.host.save_prefs(&self.prefs);
         self.host.on_theme_changed(ui, dark);
-        self.dirty
-            .insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS).union(DirtyFlags::LIVE));
+        self.motion.wake();
+        self.dirty.insert(
+            DirtyFlags::PREFS
+                .union(DirtyFlags::RESULT_MODELS)
+                .union(DirtyFlags::CHARTS)
+                .union(DirtyFlags::LIVE),
+        );
+        self.sync_to_ui(ui);
+    }
+
+    pub fn set_accent_variant(&mut self, variant: &str, ui: &AppWindow) {
+        if !matches!(variant, "prism" | "aurora" | "velvet" | "mint" | "mono") {
+            return;
+        }
+        self.prefs.accent_variant = variant.to_string();
+        self.host.save_prefs(&self.prefs);
+        self.motion.wake();
+        self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
+        self.sync_to_ui(ui);
+    }
+
+    pub fn set_high_contrast(&mut self, hc: bool, ui: &AppWindow) {
+        self.prefs.high_contrast = hc;
+        self.host.save_prefs(&self.prefs);
+        self.motion.wake();
+        self.dirty.insert(
+            DirtyFlags::PREFS
+                .union(DirtyFlags::CHARTS)
+                .union(DirtyFlags::LIVE),
+        );
+        self.sync_to_ui(ui);
+    }
+
+    pub fn set_glow_intensity(&mut self, glow: &str, ui: &AppWindow) {
+        if !matches!(glow, "none" | "subtle" | "vivid" | "ultra") {
+            return;
+        }
+        self.prefs.glow_intensity = glow.to_string();
+        self.host.save_prefs(&self.prefs);
+        self.motion.wake();
+        self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
+        self.sync_to_ui(ui);
+    }
+
+    pub fn set_compact_density(&mut self, compact: bool, ui: &AppWindow) {
+        self.prefs.compact_density = compact;
+        self.host.save_prefs(&self.prefs);
+        self.dirty.insert(DirtyFlags::PREFS);
+        self.sync_to_ui(ui);
+    }
+
+    pub fn toggle_compact_hero(&mut self, ui: &AppWindow) {
+        self.prefs.compact_hero = !self.prefs.compact_hero;
+        self.host.save_prefs(&self.prefs);
+        self.motion.wake();
+        self.dirty.insert(DirtyFlags::PREFS);
+        self.sync_to_ui(ui);
+    }
+
+    pub fn toggle_inspector(&mut self, ui: &AppWindow) {
+        self.prefs.inspector_open = !self.prefs.inspector_open;
+        self.host.save_prefs(&self.prefs);
+        self.motion.wake();
+        self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
+        self.sync_to_ui(ui);
+    }
+
+    pub fn toggle_focus_mode(&mut self, ui: &AppWindow) {
+        if self.analyzing {
+            return;
+        }
+        let entering = !self.focus_mode;
+        self.clear_hovers();
+        if entering {
+            self.stop_playback_now();
+            if self.mode == 1 {
+                self.sync_playback_visuals(ui, true);
+            }
+        } else if self.is_capturing_effective() {
+            self.mode = 2;
+        }
+        self.focus_mode = entering;
+        self.motion.set_focus_mode(self.focus_mode);
+        ui.global::<ModalState>().invoke_close_all();
+        self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
+        if !entering && !self.is_capturing_effective() && self.result.is_some() {
+            self.dirty
+                .insert(DirtyFlags::RESULT_MODELS.union(DirtyFlags::CHARTS));
+        }
+        self.sync_to_ui(ui);
+    }
+
+    pub fn open_settings_view(&mut self, ui: &AppWindow) {
+        if self.analyzing {
+            return;
+        }
+        if self.is_capturing_effective() {
+            let li = lang_idx(&self.prefs.lang);
+            self.set_toast(ui_str(li, U_LISTENING), true, 2600);
+            self.sync_to_ui(ui);
+            return;
+        }
+        let had_chart_hover = self.hover.scrubber_x.is_some()
+            || self.hover.radar.is_some()
+            || self.hover.timeline.is_some()
+            || self.hover.hist.is_some()
+            || self.hover.vowel.is_some()
+            || self.hover.vtl.is_some();
+        self.clear_hovers();
+        if self.focus_mode {
+            self.focus_mode = false;
+            self.motion.set_focus_mode(false);
+            self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
+            if self.result.is_some() {
+                self.dirty.insert(DirtyFlags::RESULT_MODELS);
+            }
+        }
+        if self.mode == 3 {
+            self.mode = if self.result.is_some() { 1 } else { 0 };
+            ui.invoke_scroll_content_top();
+            self.motion.wake();
+            self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
+            self.sync_to_ui(ui);
+            return;
+        }
+        if ui.global::<LayoutState>().get_show_desktop_rail() {
+            self.stop_playback_now();
+            self.mode = 3;
+            ui.invoke_scroll_content_top();
+            self.motion.wake();
+            self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
+            self.sync_to_ui(ui);
+        } else {
+            let modals = ui.global::<ModalState>();
+            modals.invoke_close_popovers();
+            modals.set_show_settings(true);
+            if had_chart_hover && self.mode == 1 && self.result.is_some() {
+                self.dirty.insert(DirtyFlags::CHARTS);
+            }
+            if !self.dirty.is_empty() {
+                self.sync_to_ui(ui);
+            } else {
+                self.sync_motion_inputs(ui);
+                self.render_kinetic_canvases_to_ui(ui, false);
+            }
+        }
+    }
+
+    pub fn open_cmd_palette(&mut self, ui: &AppWindow) {
+        let modals = ui.global::<ModalState>();
+        let next = !modals.get_show_cmd_palette();
+        modals.invoke_close_all();
+        if next {
+            modals.set_cmd_query(SharedString::default());
+            modals.set_cmd_selected_idx(0);
+            modals.set_cmd_items(build_command_items(
+                "",
+                &self.prefs.lang,
+                self.result.is_some(),
+                self.prefs.dark,
+                self.prefs.inspector_open,
+                self.mode == 1 && !self.focus_mode,
+                self.analyzing || self.is_capturing_effective(),
+            ));
+            modals.set_show_cmd_palette(true);
+        }
+    }
+
+    pub fn update_cmd_query(&mut self, query: &str, ui: &AppWindow) {
+        let modals = ui.global::<ModalState>();
+        modals.set_cmd_selected_idx(0);
+        modals.set_cmd_items(build_command_items(
+            query,
+            &self.prefs.lang,
+            self.result.is_some(),
+            self.prefs.dark,
+            self.prefs.inspector_open,
+            self.mode == 1 && !self.focus_mode,
+            self.analyzing || self.is_capturing_effective(),
+        ));
+    }
+
+    pub fn run_command(&mut self, id: &str, ui: &AppWindow) {
+        match id {
+            "open" => self.request_open_audio(ui),
+            "live" => self.enter_live_mode(ui),
+            "focus" => self.toggle_focus_mode(ui),
+            "theme" => self.set_theme(!self.prefs.dark, ui),
+            "settings" => self.open_settings_view(ui),
+            "help" => ui.global::<ModalState>().set_show_help(true),
+            "hc" => self.set_high_contrast(!self.prefs.high_contrast, ui),
+            "goal:cycle" => self.cycle_voice_goal(ui),
+            "inspector" if self.mode == 1 && !self.focus_mode && self.result.is_some() => {
+                self.toggle_inspector(ui)
+            }
+            "hero" if self.mode == 1 && !self.focus_mode && self.result.is_some() => {
+                self.toggle_compact_hero(ui)
+            }
+            "export:png" => self.export(ExportKind::Png, ui),
+            "copy" => self.copy_report_to_clipboard(ui),
+            "tab:0" => self.select_tab(0, ui),
+            "tab:1" => self.select_tab(1, ui),
+            "tab:2" => self.select_tab(2, ui),
+            "tab:3" => self.select_tab(3, ui),
+            "tab:4" => self.select_tab(4, ui),
+            "tab:5" => self.select_tab(5, ui),
+            _ if id.starts_with("atmo:") => {
+                if let Some(v) = id.strip_prefix("atmo:") {
+                    self.set_accent_variant(v, ui);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn set_baseline_take(&mut self, idx: usize, ui: &AppWindow) {
+        if idx < self.take_ring.len() && Some(idx) != self.take_ring.current {
+            if self.baseline_take_idx == Some(idx) {
+                self.baseline_take_idx = None;
+            } else {
+                self.baseline_take_idx = Some(idx);
+            }
+            self.dirty.insert(DirtyFlags::RESULT_MODELS);
+            self.sync_to_ui(ui);
+        }
+    }
+
+    pub fn set_journey_hover(&mut self, idx: Option<usize>, ui: &AppWindow) {
+        if self.hovered_journey_take != idx {
+            self.hovered_journey_take = idx;
+            for st in &mut self.motion.scene.stars {
+                st.hovered = idx == Some(st.index);
+            }
+            self.motion.wake();
+            self.render_kinetic_canvases_to_ui(ui, false);
+        }
+    }
+
+    pub fn toggle_journey_sky(&mut self, ui: &AppWindow) {
+        self.show_journey_sky = !self.show_journey_sky;
+        self.motion.wake();
+        self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
+        self.sync_to_ui(ui);
+    }
+
+    pub fn set_pillar_hover(&mut self, idx: Option<usize>, ui: &AppWindow) {
+        if self.hovered_pillar != idx {
+            self.hovered_pillar = idx;
+            ui.global::<ResultState>()
+                .set_hovered_pillar_idx(idx.map(|i| i as i32).unwrap_or(-1));
+            self.motion.wake();
+            self.sync_motion_inputs(ui);
+            self.render_kinetic_canvases_to_ui(ui, false);
+        }
+    }
+
+    pub fn start_drill_practice(&mut self, idx: usize, in_focus: bool, ui: &AppWindow) {
+        if self.analyzing || self.is_capturing_effective() {
+            return;
+        }
+        self.stop_playback_now();
+        self.clear_hovers();
+        if let Some(drill) = self.coach_items.get(idx).cloned() {
+            self.prefs.prompt_idx = drill.suggested_prompt_idx.clamp(0, 3) as usize;
+            self.active_drill = Some(drill);
+        }
+        self.mode = 2;
+        if in_focus {
+            self.focus_mode = true;
+            self.motion.set_focus_mode(true);
+        }
+        ui.invoke_scroll_content_top();
+        self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
         self.sync_to_ui(ui);
     }
 
@@ -111,8 +392,12 @@ impl<H: PlatformHost> StudioController<H> {
             self.host.save_prefs(&self.prefs);
             self.dirty.insert(DirtyFlags::PREFS);
             self.sync_to_ui(ui);
-            if self.mode == 1 && self.result.is_some() {
-                self.spawn_reanalyze_with_gate(ui);
+            if self.result.is_some() {
+                if self.mode == 1 {
+                    self.spawn_reanalyze_with_gate(ui);
+                } else {
+                    self.reanalyze_pending = true;
+                }
             }
         }
     }
@@ -127,10 +412,15 @@ impl<H: PlatformHost> StudioController<H> {
         self.host.set_boost_live(self.prefs.auto_boost);
         self.host.save_prefs(&self.prefs);
         self.host.on_theme_changed(ui, self.prefs.dark);
+        self.motion.wake();
         let li = lang_idx(&self.prefs.lang);
         self.set_toast(desk_str(li, DS_RESET_TOAST), false, 2600);
-        if prev_gate != self.prefs.gate_idx && self.mode == 1 && self.result.is_some() {
-            self.spawn_reanalyze_with_gate(ui);
+        if prev_gate != self.prefs.gate_idx && self.result.is_some() {
+            if self.mode == 1 {
+                self.spawn_reanalyze_with_gate(ui);
+            } else {
+                self.reanalyze_pending = true;
+            }
         }
         self.dirty.insert(
             DirtyFlags::PREFS
@@ -142,6 +432,14 @@ impl<H: PlatformHost> StudioController<H> {
     }
 
     pub fn export(&mut self, kind: ExportKind, ui: &AppWindow) {
+        if self.analyzing || self.is_capturing_effective() {
+            if self.is_capturing_effective() {
+                let li = lang_idx(&self.prefs.lang);
+                self.set_toast(ui_str(li, U_LISTENING), true, 2600);
+                self.sync_to_ui(ui);
+            }
+            return;
+        }
         let li = lang_idx(&self.prefs.lang);
         let stamp = if self.analysis_stamp.is_empty() {
             capture_local_datetime().1
@@ -185,14 +483,18 @@ impl<H: PlatformHost> StudioController<H> {
             }
             ExportKind::Png => {
                 let Some(ref res) = self.result else { return };
-                let Some(png) = render_report_card_png(
-                    res,
-                    &self.prefs.identity,
-                    &self.prefs.lang,
-                    &self.prefs.expl,
-                    &self.analysis_date,
-                    self.prefs.dark,
-                ) else {
+                let Some(png) =
+                    vga_charts::palette::with_high_contrast(self.prefs.high_contrast, || {
+                        render_report_card_png(
+                            res,
+                            &self.prefs.identity,
+                            &self.prefs.lang,
+                            &self.prefs.expl,
+                            &self.analysis_date,
+                            self.prefs.dark,
+                        )
+                    })
+                else {
                     self.set_toast(ui_str(li, U_TOAST_SAVE_ERR), true, 4000);
                     self.sync_to_ui(ui);
                     return;
@@ -290,8 +592,9 @@ impl<H: PlatformHost> StudioController<H> {
         let prefs_g = ui.global::<PrefsState>();
         let res_g = ui.global::<ResultState>();
         let mut drop_dismissed = false;
-        if key.eq_ignore_ascii_case("escape") && ui.get_drop_hover() {
+        if key.eq_ignore_ascii_case("escape") && (ui.get_drop_hover() || self.motion.has_magnetic_drag()) {
             ui.set_drop_hover(false);
+            self.motion.set_drop_hover(false);
             drop_dismissed = true;
         }
         let ctx = ShortcutContext {
@@ -302,11 +605,13 @@ impl<H: PlatformHost> StudioController<H> {
             can_export: res_g.get_can_export(),
             has_desktop_hw: self.host.has_desktop_hw(),
             identity_confirmed: prefs_g.get_identity_confirmed(),
+            focus_mode: self.focus_mode,
             has_toast: !ui.get_toast_msg().is_empty(),
             show_onboarding: modals.get_show_onboarding(),
             show_onboarding_lang_menu: modals.get_show_onboarding_lang_menu(),
             show_settings: modals.get_show_settings(),
             show_help: modals.get_show_help(),
+            show_cmd_palette: modals.get_show_cmd_palette(),
             show_export_menu: modals.get_show_export_menu(),
             show_lang_menu: modals.get_show_lang_menu(),
             show_takes_menu: modals.get_show_takes_menu(),
@@ -315,6 +620,7 @@ impl<H: PlatformHost> StudioController<H> {
         let action = route_shortcut(&ctx, key, ctrl);
         match action {
             ShortcutAction::None => return drop_dismissed,
+            ShortcutAction::CloseCmdPalette => modals.set_show_cmd_palette(false),
             ShortcutAction::CloseOnboardingLangMenu => modals.set_show_onboarding_lang_menu(false),
             ShortcutAction::CloseOnboarding => modals.set_show_onboarding(false),
             ShortcutAction::CloseExportMenu => modals.set_show_export_menu(false),
@@ -323,12 +629,20 @@ impl<H: PlatformHost> StudioController<H> {
             ShortcutAction::ClosePromptMenu => modals.set_show_prompt_menu(false),
             ShortcutAction::CloseSettings => modals.set_show_settings(false),
             ShortcutAction::CloseHelp => modals.set_show_help(false),
+            ShortcutAction::ExitFocusMode => self.toggle_focus_mode(ui),
             ShortcutAction::DismissToast => {
                 self.toast_msg.clear();
                 self.toast_until = None;
                 ui.set_toast_msg(SharedString::default());
             }
             ShortcutAction::CancelLive => self.cancel_or_leave_live(ui),
+            ShortcutAction::LeaveSettings => {
+                self.clear_hovers();
+                self.mode = if self.result.is_some() { 1 } else { 0 };
+                self.motion.wake();
+                self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
+                self.sync_to_ui(ui);
+            }
             ShortcutAction::ToggleHelp => {
                 let next = !modals.get_show_help();
                 modals.invoke_close_all();
@@ -338,6 +652,11 @@ impl<H: PlatformHost> StudioController<H> {
                 modals.invoke_close_popovers();
                 modals.set_show_export_menu(true);
             }
+            ShortcutAction::ToggleCmdPalette => self.open_cmd_palette(ui),
+            ShortcutAction::ToggleFocusMode => self.toggle_focus_mode(ui),
+            ShortcutAction::ToggleInspector => self.toggle_inspector(ui),
+            ShortcutAction::ToggleCompactHero => self.toggle_compact_hero(ui),
+            ShortcutAction::OpenSettings => self.open_settings_view(ui),
             ShortcutAction::OpenAudio => self.request_open_audio(ui),
             ShortcutAction::GoLive => self.enter_live_mode(ui),
             ShortcutAction::StartLive => self.start_live_recording(ui),
@@ -389,8 +708,13 @@ impl<H: PlatformHost> StudioController<H> {
         }
         self.stop_playback_now();
         self.clear_hovers();
+        if self.focus_mode {
+            self.focus_mode = false;
+            self.motion.set_focus_mode(false);
+        }
         self.mode = 2;
         ui.invoke_scroll_content_top();
+        self.motion.wake();
         self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
         self.sync_to_ui(ui);
     }
@@ -407,11 +731,19 @@ impl<H: PlatformHost> StudioController<H> {
         }
         if self.mode == 2 {
             self.clear_live_capture_state();
+            if self.result.is_some() {
+                self.dirty.insert(DirtyFlags::RESULT_MODELS);
+            }
+        }
+        if self.focus_mode {
+            self.focus_mode = false;
+            self.motion.set_focus_mode(false);
         }
         self.clear_hovers();
         self.mode = 1;
-        self.active_tab = t.clamp(0, 4);
+        self.active_tab = t.clamp(0, 5);
         ui.invoke_scroll_content_top();
+        self.motion.wake();
         self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
         self.sync_to_ui(ui);
     }
@@ -494,6 +826,9 @@ impl<H: PlatformHost> StudioController<H> {
                             }
                         }
                         self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
+                        if self.result.is_some() {
+                            self.dirty.insert(DirtyFlags::RESULT_MODELS);
+                        }
                         self.sync_to_ui(ui);
                     }
                 }
@@ -507,7 +842,6 @@ impl<H: PlatformHost> StudioController<H> {
                         && self.worker_rx.is_none()
                         && self.pending_uri.is_some()
                     {
-                        // File load / MediaCodec failed before DSP worker spawned
                         self.analyzing = false;
                         self.pending_uri = None;
                         ui.set_is_analyzing(false);
@@ -516,7 +850,12 @@ impl<H: PlatformHost> StudioController<H> {
                     self.sync_to_ui(ui);
                 }
                 HostEvent::LifecyclePause => {
-                    if self.is_playing_effective() {
+                    if self.is_playing_flag || self.is_playing_effective() {
+                        if let Some(p) = self.host.playback_pos_sec() {
+                            if p.is_finite() && p >= 0.0 {
+                                self.play_pos_s = p;
+                            }
+                        }
                         self.stop_playback_now();
                         self.sync_playback_visuals(ui, true);
                     }
@@ -524,6 +863,9 @@ impl<H: PlatformHost> StudioController<H> {
                         self.host.stop_live_mic();
                         self.clear_live_capture_state();
                         self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
+                        if self.result.is_some() {
+                            self.dirty.insert(DirtyFlags::RESULT_MODELS);
+                        }
                         self.sync_to_ui(ui);
                     }
                 }

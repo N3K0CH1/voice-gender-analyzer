@@ -5,6 +5,8 @@
 //! plus `std::thread::scope` parallel CLI, multi-format codec, headless GUI self-test, Windows
 //! resource, and 3-APK Android verification.
 
+#![forbid(unsafe_code)]
+
 mod android;
 mod apk;
 mod elf;
@@ -15,7 +17,7 @@ mod windows;
 
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use vga_core::VGA_APP_VERSION;
@@ -49,6 +51,68 @@ pub(crate) fn find_subslice(hay: &[u8], needle: &[u8]) -> Option<usize> {
         return None;
     }
     hay.windows(needle.len()).position(|w| w == needle)
+}
+
+/// Rejects unremapped builder home/workspace/cargo paths inside release binaries (including
+/// symlinked `/var/home/<user>` canonical paths and shadowed `/home/builder/<workspace>` leaks).
+pub(crate) fn check_no_builder_path_leak(bytes: &[u8], root: &Path, label: &str) -> Result<(), String> {
+    let mut forbidden: Vec<String> = Vec::new();
+    let mut push_pat = |p: String| {
+        if p.len() >= 5 && p != "/vga/" && p != "/home/builder/" && !forbidden.contains(&p) {
+            forbidden.push(p);
+        }
+    };
+
+    let home_str = env::var("HOME").ok().filter(|s| s.len() >= 5 && s != "/home/builder");
+    let home_canon = home_str
+        .as_deref()
+        .and_then(|h| fs::canonicalize(h).ok())
+        .map(|p| p.to_string_lossy().into_owned())
+        .filter(|s| s.len() >= 5 && s != "/home/builder");
+
+    if let Some(ref h) = home_str {
+        push_pat(format!("{h}/"));
+    }
+    if let Some(ref hc) = home_canon {
+        push_pat(format!("{hc}/"));
+    }
+    if let Ok(ch) = env::var("CARGO_HOME") {
+        if ch.len() >= 5 && ch != "/home/builder/.cargo" {
+            push_pat(format!("{ch}/"));
+            if let Ok(canon) = fs::canonicalize(&ch) {
+                let cs = canon.to_string_lossy().into_owned();
+                if cs.len() >= 5 && cs != "/home/builder/.cargo" {
+                    push_pat(format!("{cs}/"));
+                }
+            }
+        }
+    }
+
+    let root_s = root.to_string_lossy().into_owned();
+    let root_canon = fs::canonicalize(root)
+        .ok()
+        .map(|p| p.to_string_lossy().into_owned());
+    for r in [Some(&root_s), root_canon.as_ref()].into_iter().flatten() {
+        push_pat(format!("{r}/"));
+        // Catch inverted `--remap-path-prefix` where `$HOME=/home/builder` shadowed `$ROOT_DIR=/vga`!
+        for h in [home_str.as_ref(), home_canon.as_ref()].into_iter().flatten() {
+            let prefix = format!("{h}/");
+            if let Some(rel) = r.strip_prefix(&prefix) {
+                if !rel.is_empty() {
+                    push_pat(format!("/home/builder/{rel}/"));
+                }
+            }
+        }
+    }
+
+    for pat in &forbidden {
+        if find_subslice(bytes, pat.as_bytes()).is_some() {
+            return Err(format!(
+                "{label} leaks unremapped builder path '{pat}' (check --remap-path-prefix)"
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn pkg_version_parts() -> (u16, u16, u16) {

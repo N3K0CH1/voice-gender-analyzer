@@ -4,6 +4,33 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux**, **
 
 ---
 
+## [v3.0.0](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v3.0.0) — 2026-12-26
+
+### Vocal Core v3 — Optical Kinetic Acoustic Studio Redesign
+- **Living Optical Kinetic Architecture & 3-Layer Desktop OpenGL Pipeline (`vga-desktop`, `vga-ui`)**:
+  - Redesigned the entire desktop & mobile studio around a calm **Obsidian Dark / Porcelain Light** glass visual hierarchy with **5 Studio Atmospheres** (`Aether`, `Prism`, `Aurora`, `Velvet`, `Mint`), a frameless unified title bar on desktop (with `--native-frame` opt-in), a collapsible **Vocal Rail** (`Studio`, `Live Mic`, `Journey`, `Focus Mirror`, `Settings`), and bundled SIL OFL 1.1 typography (**Space Grotesk** display, **Inter** UI, **JetBrains Mono** tabular telemetry; `--license` prints full GPL-3.0 + Section 7(b)/(c) + OFL notices).
+  - Implemented a 3-layer hardware-accelerated OpenGL ES 3.0 / desktop GL pipeline (`crates/vga-desktop/src/gpu_renderer.rs` via `glow 0.18`) compositing a living ambient aurora background (Layer 1), real-time FBO shaders for the **Vocal Core** harmonic prism orb, **Pitch Ribbon**, and **Voice Journey Observatory Star Map** (Layer 2), and crisp optical refraction/breakthrough overlays (Layer 3) — with full-parity zero-`unsafe` CPU software canvas fallbacks (`crates/vga-ui/src/software_canvas.rs`) for software renderers and Android.
+  - Designed the new **Optical Harmonic Prism** procedural app icon (`crates/vga-icon/`) rasterized identically across Linux RGBA, 4-size Windows ICO, and Android adaptive launcher icons.
+- **New Signature Practice & Analysis Surfaces (`vga-ui`, `vga-tokens`)**:
+  - **Voice Journey Observatory (`Journey` view):** Interactive multi-take constellation map plotting analyzed takes (`up to 5` in-session takes) with goal-alignment stars, pinnable A/B baseline (`is_pinned_baseline` toggle/unpin), breakthrough markers, and side-by-side `Δ %` / `Δ F0` / `Δ VTL` progress deltas.
+  - **Focus Mirror (`Ctrl+F` / `Focus` view):** Distraction-free, full-stage practice sanctuary centering the reactive Vocal Core orb, live F0 pitch + musical note readout, target alignment gauge, and 3+2 acoustic satellite pills.
+  - **Command Palette (`Ctrl+K`) & Full Keyboard Studio:** Instant fuzzy-searchable Unicode command palette covering views, atmospheres, theme/accessibility toggles, file open, live mic, exports, and language selection, alongside spring-physics motion (`crates/vga-ui/src/motion.rs`) and a global **Reduced Motion** toggle that cleanly disables every transition and animation.
+  - **Dedicated Settings View & WCAG AAA High Contrast Mode:** Full-view Settings panel (Appearance, Studio Atmosphere, High Contrast AAA, Reduced Motion, Audio Devices, Noise Gate, Explanation Mode, Voice Goal, 16 Languages, Licensing) with dedicated high-contrast dark (`#000000`) and light (`#ffffff`) palettes synchronized across Slint surfaces, `vga-charts` plots, CPU canvases, and OpenGL shaders.
+  - **Single-Source Design Token Compiler (`crates/vga-tokens/`):** Added a zero-`unsafe` build-time token generator compiling `tokens.toml` into synchronized Rust and Slint constants plus embedded SIL OFL 1.1 notices.
+
+### 5-Pass Exhaustive Codebase, Security, Accessibility & Visual QA Hardening (0 Remaining Issues)
+- **Visual Contrast, Chart Legibility & Accessibility (`vga-tokens`, `vga-charts`, `vga-ui`)**:
+  - Deepened Porcelain Light and Obsidian Dark AA/AAA token contrast across all 5 atmospheres, card hover/selected states, CTA gradients, toggle switches, radio dots, and focus indicators; gated 100% of Slint animations and press-scale effects on `Theme.motion-enabled`.
+  - Added full WCAG AAA High Contrast palettes + RAII `with_high_contrast` guard in `vga-charts`, fixed Android `fontique` multilingual fallback registration, added narrow-width pill stagger and 3-band Median collision avoidance in pitch charts, improved Live Studio draw order and Y-tick spacing, unclipped the Help modal on compact viewports, rounded the software Observatory Sky canvas without `unsafe`, and added complete `accessible-*` semantics across all custom Slint controls.
+- **State Machine, Desktop OpenGL & Platform Hardening (`vga-ui`, `vga-desktop`, `vga-android`)**:
+  - Fixed Focus Mode / Settings / Live Studio transitions, deferred `mode == 2` gate/reset reanalysis, playhead preservation on Android lifecycle pause, hero & pitch-ribbon cleanup on failed live mic starts or worker disconnects, global hover-state clearing across view switches, and Best Goal Alignment calculations for all goal modes (`Female`, `Male`, `Nonbinary`).
+  - Hardened the OpenGL renderer against GLSL undefined behavior, zero-size viewports, blend-equation clobbering, and startup FBO resizes; detached GL textures unconditionally during window teardown; eliminated frameless double-click maximize echo jitter; hardened desktop export file creation with `O_NOFOLLOW` + collision-safe retries; replaced Linux clipboard fallback with a latest-wins `Mutex + Condvar` worker; and fixed Windows resource compilation (`rc.exe` / `llvm-rc` / `windres`) with working-directory-relative paths.
+  - Added explicit Android sync mic-rejection toasts (`LiveMicStart::Rejected`), export failure propagation (`save_export`/`share_export -> bool`), and restored the Android `logcat` panic hook.
+- **Reproducible Packaging, Legal Compliance & `vga-qa` Verification**:
+  - Fixed `--remap-path-prefix` precedence across Linux, Windows, and Android build scripts so zero builder paths leak into shipped binaries, and verified all 5 binaries with `vga-qa` (including 37 GUI screenshot states, `--license` output, and `LICENSE` + `NOTICE` + 3 `OFL-*.txt` packaged inside Android APK `assets/licenses/` and GitHub Releases).
+
+---
+
 ## [v2.2.1](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v2.2.1) — 2026-12-25
 
 ### UI/UX Polish: Spectrum Bar Voice Goal Target Zone

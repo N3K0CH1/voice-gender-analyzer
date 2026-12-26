@@ -13,6 +13,7 @@ default = ["png-export"]
 png-export = ["vga-core/png-export"]
 
 [dependencies]
+vga-tokens = { workspace = true }
 vga-core = { workspace = true }
 vga-icon = { workspace = true }
 tiny-skia = { workspace = true }

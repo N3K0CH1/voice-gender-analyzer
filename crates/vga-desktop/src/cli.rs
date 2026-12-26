@@ -18,7 +18,9 @@ pub struct CliArgs {
     pub self_test: bool,
     pub prefer_wl: bool,
     pub prefer_x11: bool,
+    pub native_frame: bool,
     pub show_version: bool,
+    pub show_license: bool,
     pub show_help: bool,
     pub lang: Option<String>,
     pub expl: Option<String>,
@@ -58,7 +60,8 @@ Options:\n  \
 --noise-gate <mult>  0.70 (quiet), 1.00 (normal), 1.45 (noisy)\n  \
 --arrays             Include full timeline/pitch/vowel arrays in --json\n  \
 --self-test-gui      Verify native GUI & chart rendering headless & exit\n  \
---dump-screenshots <dir> Save rendered verification frames (with --self-test-gui)\n"
+--dump-screenshots <dir> Save rendered verification frames (with --self-test-gui)\n  \
+--native-frame       Use OS native window frame instead of frameless optical bar\n"
     );
     if cfg!(target_os = "linux") {
         msg.push_str(
@@ -66,6 +69,7 @@ Options:\n  \
   --wayland            Prefer native Wayland backend (falls back to X11 if unavailable)\n",
         );
     }
+    msg.push_str("  --license            Print GPL-3.0 & bundled SIL OFL 1.1 font notices\n");
     msg.push_str("  --version, --help    Show version / help\n");
     let _ = std::io::stdout().write_all(msg.as_bytes());
 }
@@ -97,6 +101,7 @@ pub fn parse_cli_args(raw_args: &[String]) -> Result<CliArgs, String> {
             "--json" => out.json_mode = true,
             "--arrays" => out.include_arrays = true,
             "--self-test-gui" => out.self_test = true,
+            "--native-frame" => out.native_frame = true,
             "--wayland" => {
                 out.prefer_wl = true;
                 out.prefer_x11 = false;
@@ -107,6 +112,10 @@ pub fn parse_cli_args(raw_args: &[String]) -> Result<CliArgs, String> {
             }
             "--version" | "-v" => {
                 out.show_version = true;
+                return Ok(out);
+            }
+            "--license" => {
+                out.show_license = true;
                 return Ok(out);
             }
             "--help" | "-h" => {

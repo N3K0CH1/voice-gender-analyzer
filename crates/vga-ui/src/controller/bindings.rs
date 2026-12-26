@@ -11,8 +11,6 @@ use crate::chart_cache::{hist_dims, scrubber_dims, timeline_dims, RADAR_DIMS, VO
 use crate::host::{ExportKind, PlatformHost};
 use crate::{AppActions, AppWindow};
 
-/// Bind every `AppActions` and `AppWindow` callback to `StudioController<H>` using `try_borrow_mut()`
-/// everywhere so re-entrant Slint/OS callbacks can never panic.
 pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
     ui: &AppWindow,
     ctrl: Rc<RefCell<StudioController<H>>>,
@@ -45,7 +43,6 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
         }};
     }
 
-    // Instant worker completion & host-event wakeup (drains host events + polls DSP worker)
     {
         let c_rc = Rc::clone(&ctrl);
         let u_w = ui.as_weak();
@@ -61,7 +58,19 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
     wire0!(on_open_audio, |c, u| { c.request_open_audio(&u); });
     wire0!(on_go_live, |c, u| { c.enter_live_mode(&u); });
     wire1!(on_select_tab, |c, u, t| { c.select_tab(t, &u); });
+    wire0!(on_open_settings_view, |c, u| { c.open_settings_view(&u); });
     wire1!(on_set_theme, |c, u, dark| { c.set_theme(dark, &u); });
+    wire1!(on_set_accent_variant, |c, u, v| { c.set_accent_variant(v.as_str(), &u); });
+    wire1!(on_set_high_contrast, |c, u, hc| { c.set_high_contrast(hc, &u); });
+    wire1!(on_set_glow_intensity, |c, u, g| { c.set_glow_intensity(g.as_str(), &u); });
+    wire1!(on_set_compact_density, |c, u, cd| { c.set_compact_density(cd, &u); });
+    wire0!(on_toggle_compact_hero, |c, u| { c.toggle_compact_hero(&u); });
+    wire0!(on_toggle_inspector, |c, u| { c.toggle_inspector(&u); });
+    wire0!(on_toggle_focus_mode, |c, u| { c.toggle_focus_mode(&u); });
+    wire0!(on_open_cmd_palette, |c, u| { c.open_cmd_palette(&u); });
+    wire1!(on_cmd_query_changed, |c, u, q| { c.update_cmd_query(q.as_str(), &u); });
+    wire1!(on_run_command, |c, u, id| { c.run_command(id.as_str(), &u); });
+
     wire1!(on_set_lang, |c, u, idx| { c.set_language(idx as usize, &u); });
     wire1!(on_set_expl, |c, u, mode| { c.set_expl(mode.as_str(), &u); });
     wire1!(on_set_scale, |c, u, sc| { c.set_scale(sc, &u); });
@@ -101,6 +110,9 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
         c.sync_to_ui(&u);
     });
     wire1!(on_set_autostop, |c, u, sec| {
+        if !matches!(sec, 0 | 10 | 15 | 30 | 60) {
+            return;
+        }
         let c = &mut *c;
         c.prefs.auto_stop_s = sec;
         c.host.save_prefs(&c.prefs);
@@ -118,7 +130,6 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
             let Some(u) = u_w.upgrade() else { return };
             if let Ok(mut c) = c_rc.try_borrow_mut() {
                 let (sw, _) = scrubber_dims(c.is_narrow_charts(&u));
-                // Match WaveformScrubber's 6 px left/right inset so click/drag aligns with hover time
                 let bar_frac = ((u_pos * sw as f32 - 6.0) / (sw as f32 - 12.0).max(1.0)) as f64;
                 let tot = c.total_dur_s();
                 c.seek_to_sec(clamp_f64(bar_frac, 0.0, 1.0) * tot, is_drag, &u);
@@ -157,6 +168,11 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
         }
     });
     wire1!(on_select_take, |c, u, i| { c.select_take(i as usize, &u); });
+    wire1!(on_select_baseline_take, |c, u, i| { c.set_baseline_take(i as usize, &u); });
+    wire1!(on_journey_hover_take, |c, u, i| {
+        c.set_journey_hover(if i >= 0 { Some(i as usize) } else { None }, &u);
+    });
+    wire0!(on_toggle_journey_sky, |c, u| { c.toggle_journey_sky(&u); });
 
     wire0!(on_export_wav, |c, u| { c.export(ExportKind::Wav, &u); });
     wire0!(on_export_png, |c, u| { c.export(ExportKind::Png, &u); });
@@ -164,17 +180,8 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
     wire0!(on_export_json, |c, u| { c.export(ExportKind::Json, &u); });
     wire0!(on_copy_report, |c, u| { c.copy_report_to_clipboard(&u); });
 
-    wire1!(on_practice_drill, |c, u, idx| {
-        c.stop_playback_now();
-        if let Some(drill) = c.coach_items.get(idx as usize).cloned() {
-            c.prefs.prompt_idx = drill.suggested_prompt_idx.clamp(0, 3) as usize;
-            c.active_drill = Some(drill);
-        }
-        c.mode = 2;
-        u.invoke_scroll_content_top();
-        c.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
-        c.sync_to_ui(&u);
-    });
+    wire1!(on_practice_drill, |c, u, idx| { c.start_drill_practice(idx as usize, false, &u); });
+    wire1!(on_practice_drill_focus, |c, u, idx| { c.start_drill_practice(idx as usize, true, &u); });
     wire0!(on_dismiss_drill, |c, u| {
         c.active_drill = None;
         c.dirty.insert(DirtyFlags::PREFS);
@@ -195,6 +202,23 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
         u.set_toast_msg(SharedString::default());
     });
 
+    {
+        let c_rc = Rc::clone(&ctrl);
+        let u_w = ui.as_weak();
+        actions.on_pillar_hover(move |idx, inside| {
+            let Some(u) = u_w.upgrade() else { return };
+            if let Ok(mut c) = c_rc.try_borrow_mut() {
+                c.set_pillar_hover(if inside && idx >= 0 { Some(idx as usize) } else { None }, &u);
+            }
+        });
+    }
+    wire1!(on_inspect_pillar, |c, u, idx| {
+        c.hovered_pillar = if idx >= 0 { Some(idx as usize) } else { None };
+        c.motion.wake();
+        c.sync_motion_inputs(&u);
+        c.render_kinetic_canvases_to_ui(&u, false);
+    });
+
     // Interactive chart hover & click callbacks
     {
         let c_rc = Rc::clone(&ctrl);
@@ -208,6 +232,9 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
                     None
                 };
                 c.render_radar_to_ui(&u);
+                c.motion.wake();
+                c.sync_motion_inputs(&u);
+                c.render_kinetic_canvases_to_ui(&u, false);
             }
         });
     }

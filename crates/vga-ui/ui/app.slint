@@ -1,8 +1,16 @@
-// Shared Root Application Window for Desktop & Android (built once in `vga-ui`)
+// Vocal Core v3 — Shared Root Application Window for Desktop & Android (built once in `vga-ui`)
+// Frameless Optical Glass TitleBar + 68px Optical Icon Rail + Directional View Glide +
+// Vocal Core Horizon + Slide-in Acoustic Inspector + Focus Practice Mirror + Voice Journey Observatory.
 
 import { Theme } from "theme.slint";
-import { UiStrings, PillarItem, CoachCardItem, KpiItem, MetricRow, SegmentRow, TakeItem, LangItem, PromptItem } from "types.slint";
-import { I18n, LayoutState, PrefsState, ModalState, ResultState, AppActions } from "globals.slint";
+import {
+    UiStrings, PillarItem, CoachCardItem, KpiItem, MetricRow, SegmentRow,
+    TakeItem, JourneyTakeItem, SatellitePill, CommandItem, LangItem, PromptItem
+} from "types.slint";
+import { I18n, LayoutState, PrefsState, ModalState, ResultState, TooltipState, AppActions } from "globals.slint";
+import { GlassTooltipOverlay } from "components.slint";
+import { TitleBar } from "views/titlebar.slint";
+import { OpticalSidebar } from "views/sidebar.slint";
 import { HeaderBar, MobileBottomNav } from "views/header.slint";
 import { WelcomeView } from "views/welcome.slint";
 import { VerdictTransportCard } from "views/verdict_card.slint";
@@ -11,25 +19,35 @@ import { CoachingTab } from "views/coaching_tab.slint";
 import { PitchTab } from "views/pitch_tab.slint";
 import { ResonanceTab } from "views/resonance_tab.slint";
 import { DetailsTab } from "views/details_tab.slint";
+import { JourneyTab } from "views/journey_tab.slint";
 import { LiveStudioView } from "views/live_studio.slint";
+import { SettingsView } from "views/settings_view.slint";
+import { AcousticInspectorDrawer } from "views/inspector.slint";
+import { FocusModeOverlay } from "views/focus_mode.slint";
 import { OnboardingModal } from "modals/onboarding.slint";
 import { SettingsModal } from "modals/settings.slint";
 import { HelpModal } from "modals/help.slint";
-import { ExportPopover, HeaderLangPopover, TakesPopover, PromptPopover, AnalyzingOverlay, DropHoverOverlay, ToastBanner } from "modals/popovers.slint";
+import { CommandPaletteOverlay } from "modals/command_palette.slint";
+import {
+    ExportPopover, HeaderLangPopover, TakesPopover, PromptPopover,
+    AnalyzingOverlay, DropHoverOverlay, ToastBanner
+} from "modals/popovers.slint";
 
 export {
-    Theme, I18n, LayoutState, PrefsState, ModalState, ResultState, AppActions,
-    UiStrings, PillarItem, CoachCardItem, KpiItem, MetricRow, SegmentRow, TakeItem, LangItem, PromptItem
+    Theme, I18n, LayoutState, PrefsState, ModalState, ResultState, TooltipState, AppActions,
+    UiStrings, PillarItem, CoachCardItem, KpiItem, MetricRow, SegmentRow,
+    TakeItem, JourneyTakeItem, SatellitePill, CommandItem, LangItem, PromptItem
 }
 
 export component AppWindow inherits Window {
     title: I18n.s.app-title != "" ? I18n.s.app-title : "Voice Gender & Acoustic Analyzer";
     icon: app-icon;
-    preferred-width: 1220px;
-    preferred-height: 880px;
+    no-frame: LayoutState.frameless-desktop;
+    preferred-width: 1280px;
+    preferred-height: 860px;
     min-width: (LayoutState.is-mobile || LayoutState.is-android) ? 320px : 820px;
     min-height: (LayoutState.is-mobile || LayoutState.is-android) ? 480px : 600px;
-    background: Theme.win-bg;
+    background: (Theme.gpu-atmosphere-active && !Theme.high-contrast) ? transparent : Theme.base-grad;
     forward-focus: kb;
 
     init => {
@@ -52,14 +70,30 @@ export component AppWindow inherits Window {
         LayoutState.os-safe-right = self.safe-area-insets.right;
     }
 
-    // Core Window-Scoped State Properties (all shared theme/i18n/prefs/modals/verdict live in globals!)
+    // Core Window-Scoped State Properties
     callback wake-worker();
     in-out property <image> app-icon;
-    in-out property <int> mode: 0;       // 0=welcome, 1=result, 2=live
-    in-out property <int> active-tab: 0; // 0..4
+    in-out property <int> mode: 0;       // 0=welcome, 1=result, 2=live, 3=settings
+    in-out property <int> active-tab: 0; // 0..5 (Overview, Coach, Pitch, Res, Details, Journey)
     in-out property <bool> has-result: false;
     in-out property <bool> is-analyzing: false;
     in-out property <bool> drop-hover: false;
+
+    private property <bool> _cmd-open: ModalState.show-cmd-palette;
+    private property <bool> _focus-open: PrefsState.focus-mode;
+    private property <bool> _any-modal: ModalState.any-modal;
+    private property <bool> _any-popover: ModalState.any-popover;
+
+    changed _cmd-open => {
+        TooltipState.hide();
+        if (!self._cmd-open) {
+            kb.focus();
+        }
+    }
+    changed _focus-open => { TooltipState.hide(); }
+    changed _any-modal => { TooltipState.hide(); }
+    changed _any-popover => { TooltipState.hide(); }
+    changed is-analyzing => { TooltipState.hide(); }
 
     // Toast
     in-out property <string> toast-msg: "";
@@ -118,7 +152,36 @@ export component AppWindow inherits Window {
     in-out property <string> live-goal-pill: "";
     in-out property <image> live-charts-image;
 
-    changed mode => { LayoutState.mode = self.mode; }
+    // Exported DPI-exact normalized centers for GPU Layer 3 FX (<0.5px exact!)
+    out property <float> orb-center-x:
+        PrefsState.focus-mode ? (focus-view.orb-abs-x / max(1px, root.width)) :
+        mode == 0 ? (welcome-view.orb-abs-x / max(1px, root.width)) :
+        mode == 2 ? (live-view.orb-abs-x / max(1px, root.width)) :
+        (mode == 1 && LayoutState.pin-verdict && pinned-horizon.orb-visible) ? (pinned-horizon.orb-abs-x / max(1px, root.width)) :
+        LayoutState.show-desktop-rail ? (rail.mini-orb-abs-x / max(1px, root.width)) : 0.5;
+    out property <float> orb-center-y:
+        PrefsState.focus-mode ? (focus-view.orb-abs-y / max(1px, root.height)) :
+        mode == 0 ? (welcome-view.orb-abs-y / max(1px, root.height)) :
+        mode == 2 ? (live-view.orb-abs-y / max(1px, root.height)) :
+        (mode == 1 && LayoutState.pin-verdict && pinned-horizon.orb-visible) ? (pinned-horizon.orb-abs-y / max(1px, root.height)) :
+        LayoutState.show-desktop-rail ? (rail.mini-orb-abs-y / max(1px, root.height)) : 0.35;
+    out property <float> rail-journey-x: LayoutState.show-desktop-rail ? (rail.journey-abs-x / max(1px, root.width)) : 0.04;
+    out property <float> rail-journey-y: LayoutState.show-desktop-rail ? (rail.journey-abs-y / max(1px, root.height)) : 0.42;
+
+    // Exported 1:1 Observatory Sky dimensions for Desktop GPU FBO crispness
+    out property <bool> starmap-visible: !PrefsState.focus-mode && mode == 1 && active-tab == 5 && PrefsState.show-journey-sky;
+    out property <float> starmap-aspect: journey-view.sky-aspect;
+    out property <float> starmap-logical-w: journey-view.sky-width / 1px;
+    out property <float> starmap-logical-h: journey-view.sky-height / 1px;
+
+    changed mode => {
+        LayoutState.mode = self.mode;
+        TooltipState.hide();
+    }
+    changed active-tab => {
+        LayoutState.active-tab = self.active-tab;
+        TooltipState.hide();
+    }
     changed has-result => { LayoutState.has-result = self.has-result; }
 
     public function scroll-content-by(delta: length) {
@@ -136,7 +199,16 @@ export component AppWindow inherits Window {
         main-flick.content-y = -max-y;
     }
 
-    // Global Keyboard Shortcut & Modal Scroll Handler
+    // Subtle 1px outer architectural bezel on frameless desktop (unmaximized)
+    if LayoutState.frameless-desktop && !Theme.is-maximized: Rectangle {
+        width: 100%;
+        height: 100%;
+        border-width: 1px;
+        border-color: Theme.border-chrome;
+        background: transparent;
+    }
+
+    // Global Keyboard Shortcut & Pointer Parallax Scope
     kb := FocusScope {
         width: 100%;
         height: 100%;
@@ -156,13 +228,28 @@ export component AppWindow inherits Window {
                 if (ModalState.show-onboarding && !PrefsState.identity-confirmed && !ModalState.show-onboarding-lang-menu) {
                     return reject;
                 }
-                if (ModalState.any-modal || ModalState.any-popover || root.toast-msg != "" || root.mode == 2) {
+                if (ModalState.any-modal || ModalState.any-popover) {
+                    AppActions.key-shortcut("escape", false);
+                    return accept;
+                }
+                if (PrefsState.focus-mode) {
+                    AppActions.toggle-focus-mode();
+                    return accept;
+                }
+                if (root.toast-msg != "" || root.mode == 2 || root.mode == 3) {
                     AppActions.key-shortcut("escape", false);
                     return accept;
                 }
                 return reject;
             }
             if (ev.text == Key.Tab || ev.text == Key.Backtab) {
+                return reject;
+            }
+            if (ev.modifiers.control && (ev.text == "k" || ev.text == "K")) {
+                AppActions.key-shortcut("k", true);
+                return accept;
+            }
+            if (ModalState.show-cmd-palette) {
                 return reject;
             }
             if (ev.text == Key.F1) {
@@ -191,7 +278,7 @@ export component AppWindow inherits Window {
                     ModalState.scroll-mode = ev.text == Key.Home ? 1 : (ev.text == Key.End ? 2 : 0);
                     ModalState.scroll-delta = d;
                     ModalState.scroll-tick += 1;
-                } else if (!ModalState.any-popover && !root.is-analyzing) {
+                } else if (!ModalState.any-popover && !root.is-analyzing && !PrefsState.focus-mode) {
                     if (ev.text == Key.Home) { root.scroll-content-top(); }
                     else if (ev.text == Key.End) { root.scroll-content-end(); }
                     else { root.scroll-content-by(d); }
@@ -205,132 +292,282 @@ export component AppWindow inherits Window {
             return reject;
         }
 
-        // Main Application Chrome
+        // Main Workspace Chrome (hidden cleanly when Focus Practice Mirror F is active!)
         VerticalLayout {
+            visible: !PrefsState.focus-mode;
             x: LayoutState.eff-safe-left;
             y: 0px;
             width: LayoutState.inner-width;
             height: 100%;
             spacing: 0px;
 
-            hdr := HeaderBar {
+            // Custom 44px Frameless Optical Glass TitleBar (Desktop)
+            if LayoutState.frameless-desktop: TitleBar {
                 app-icon: root.app-icon;
-                mode: root.mode;
-                active-tab: root.active-tab;
                 has-result: root.has-result;
                 live-active: root.live-active;
-                changed height => { LayoutState.header-height = self.height; }
             }
 
-            // Pinned Verdict & Transport Card on Desktop / Wide Tablet Viewports
-            if LayoutState.pin-verdict: Rectangle {
-                background: Theme.win-bg;
-                height: pinned-wrap.preferred-height;
-                pinned-wrap := VerticalLayout {
-                    width: LayoutState.inner-width;
-                    padding-left: 18px;
-                    padding-right: 18px;
-                    padding-top: 12px;
-                    padding-bottom: 6px;
-                    HorizontalLayout {
-                        alignment: center;
-                        VerdictTransportCard { width: LayoutState.stage-width; }
+            // Middle Studio Body: [Optical Icon Rail] | [Stage] | [Slide-In Acoustic Inspector]
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 0px;
+
+                // Left Floating 68px Optical Glass Icon Rail (Desktop)
+                Rectangle {
+                    visible: LayoutState.show-desktop-rail;
+                    width: LayoutState.show-desktop-rail ? 76px : 0px;
+                    background: transparent;
+
+                    rail := OpticalSidebar {
+                        x: 8px;
+                        y: 4px;
+                        width: 64px;
+                        height: max(120px, parent.height - 10px);
+                        mode: root.mode;
+                        active-tab: root.active-tab;
+                        has-result: root.has-result;
+                        live-active: root.live-active;
+                        mini-core-image: ResultState.mini-core-image;
                     }
                 }
-            }
 
-            // Scrollable Workspace Stage
-            main-flick := Flickable {
-                vertical-stretch: 1;
-                mouse-drag-pan-enabled: LayoutState.mobile-layout || LayoutState.is-android;
-                content-height: max(self.height, body-stage.preferred-height);
+                // Center Workspace Column
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    spacing: 0px;
 
-                body-stage := VerticalLayout {
-                    x: 0px;
-                    y: 0px;
-                    width: LayoutState.inner-width;
-                    min-height: main-flick.height;
-                    padding-left: LayoutState.mobile-layout ? 10px : 18px;
-                    padding-right: LayoutState.mobile-layout ? 10px : 18px;
-                    padding-top: LayoutState.pin-verdict ? 8px : (LayoutState.mobile-layout ? 10px : 16px);
-                    padding-bottom: !(LayoutState.mobile-layout && root.has-result) ? (18px + LayoutState.eff-safe-bottom) : 18px;
-                    spacing: 14px;
-                    alignment: mode == 0 ? center : start;
+                    hdr := HeaderBar {
+                        app-icon: root.app-icon;
+                        mode: root.mode;
+                        active-tab: root.active-tab;
+                        has-result: root.has-result;
+                        live-active: root.live-active;
+                        changed height => { LayoutState.header-height = self.height; }
+                    }
 
-                    HorizontalLayout {
-                        alignment: center;
-                        VerticalLayout {
-                            width: LayoutState.stage-width;
-                            spacing: 14px;
-
-                            if mode == 0: WelcomeView { wave-image: root.welcome-wave-image; }
-
-                            if mode == 1 && !LayoutState.pin-verdict: VerdictTransportCard {}
-
-                            if mode == 1 && active-tab == 0: OverviewTab {
-                                quality-warning: root.quality-warning;
-                                summary-text: root.summary-text;
-                                coaching-cta-label: root.coaching-cta-label;
-                                radar-image: root.radar-image;
-                                pillars: root.pillars;
-                                observations-text: root.observations-text;
-                            }
-
-                            if mode == 1 && active-tab == 1: CoachingTab {
-                                goal-heading: root.goal-heading;
-                                items: root.coach-items;
-                            }
-
-                            if mode == 1 && active-tab == 2: PitchTab {
-                                kpis: root.pitch-kpis;
-                                pitch-timeline-image: root.pitch-timeline-image;
-                                pitch-hist-image: root.pitch-hist-image;
-                            }
-
-                            if mode == 1 && active-tab == 3: ResonanceTab {
-                                kpis: root.res-kpis;
-                                vowel-image: root.vowel-image;
-                                vtl-image: root.vtl-image;
-                            }
-
-                            if mode == 1 && active-tab == 4: DetailsTab {
-                                analyzed-date: root.analyzed-date;
-                                copied-flash: root.copied-flash;
-                                quality-rows: root.quality-rows;
-                                metric-rows: root.metric-rows;
-                                segments: root.segments;
-                            }
-
-                            if mode == 2: LiveStudioView {
-                                has-active-drill: root.has-active-drill;
-                                drill-title: root.drill-title;
-                                drill-target: root.drill-target;
-                                drill-body: root.drill-body;
-                                prompt-title: root.prompt-title;
-                                prompt-body: root.prompt-body;
-                                live-active: root.live-active;
-                                live-female-str: root.live-female-str;
-                                live-male-str: root.live-male-str;
-                                live-elapsed-line: root.live-elapsed-line;
-                                live-status-line: root.live-status-line;
-                                meter-lit-leds: root.meter-lit-leds;
-                                meter-peak-led: root.meter-peak-led;
-                                meter-status-text: root.meter-status-text;
-                                meter-status-kind: root.meter-status-kind;
-                                live-pitch-pill: root.live-pitch-pill;
-                                live-res-pill: root.live-res-pill;
-                                live-goal-pill: root.live-goal-pill;
-                                live-charts-image: root.live-charts-image;
+                    // Pinned Vocal Core Horizon on Desktop / Wide Tablet Viewports
+                    Rectangle {
+                        visible: LayoutState.pin-verdict;
+                        background: transparent;
+                        height: LayoutState.pin-verdict ? pinned-wrap.preferred-height : 0px;
+                        pinned-wrap := VerticalLayout {
+                            width: parent.width;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            HorizontalLayout {
+                                alignment: center;
+                                pinned-horizon := VerdictTransportCard { width: LayoutState.stage-width; }
                             }
                         }
                     }
+
+                    // Scrollable Workspace Stage
+                    main-flick := Flickable {
+                        vertical-stretch: 1;
+                        mouse-drag-pan-enabled: LayoutState.mobile-layout || LayoutState.is-android;
+                        content-height: max(self.height, body-stage.preferred-height);
+
+                        body-stage := VerticalLayout {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            min-height: main-flick.height;
+                            padding-left: LayoutState.mobile-layout ? 10px : 16px;
+                            padding-right: LayoutState.mobile-layout ? 10px : 16px;
+                            padding-top: LayoutState.pin-verdict ? 6px : (LayoutState.mobile-layout ? 10px : 12px);
+                            padding-bottom: !(LayoutState.mobile-layout && root.has-result) ? (14px + LayoutState.eff-safe-bottom) : 14px;
+                            spacing: Theme.card-gap;
+                            alignment: mode == 0 ? center : start;
+
+                            HorizontalLayout {
+                                alignment: center;
+                                VerticalLayout {
+                                    width: LayoutState.stage-width;
+                                    spacing: 0px;
+
+                                    welcome-view := WelcomeView {
+                                        visible: mode == 0;
+                                        height: mode == 0 ? self.preferred-height : 0px;
+                                        wave-image: root.welcome-wave-image;
+                                    }
+
+                                    if mode == 1 && active-tab != 5: VerticalLayout {
+                                        spacing: Theme.card-gap;
+
+                                        if !LayoutState.pin-verdict: VerdictTransportCard {}
+
+                                        if active-tab == 0: OverviewTab {
+                                            quality-warning: root.quality-warning;
+                                            summary-text: root.summary-text;
+                                            coaching-cta-label: root.coaching-cta-label;
+                                            radar-image: root.radar-image;
+                                            pillars: root.pillars;
+                                            observations-text: root.observations-text;
+                                        }
+
+                                        if active-tab == 1: CoachingTab {
+                                            goal-heading: root.goal-heading;
+                                            items: root.coach-items;
+                                        }
+
+                                        if active-tab == 2: PitchTab {
+                                            kpis: root.pitch-kpis;
+                                            pitch-timeline-image: root.pitch-timeline-image;
+                                            pitch-hist-image: root.pitch-hist-image;
+                                        }
+
+                                        if active-tab == 3: ResonanceTab {
+                                            kpis: root.res-kpis;
+                                            vowel-image: root.vowel-image;
+                                            vtl-image: root.vtl-image;
+                                        }
+
+                                        if active-tab == 4: DetailsTab {
+                                            analyzed-date: root.analyzed-date;
+                                            copied-flash: root.copied-flash;
+                                            quality-rows: root.quality-rows;
+                                            metric-rows: root.metric-rows;
+                                            segments: root.segments;
+                                        }
+                                    }
+
+                                    journey-view := JourneyTab {
+                                        visible: mode == 1 && active-tab == 5;
+                                        height: (mode == 1 && active-tab == 5) ? self.preferred-height : 0px;
+                                    }
+
+                                    live-view := LiveStudioView {
+                                        visible: mode == 2;
+                                        height: mode == 2 ? self.preferred-height : 0px;
+                                        has-active-drill: root.has-active-drill;
+                                        drill-title: root.drill-title;
+                                        drill-target: root.drill-target;
+                                        drill-body: root.drill-body;
+                                        prompt-title: root.prompt-title;
+                                        prompt-body: root.prompt-body;
+                                        live-active: root.live-active;
+                                        live-female-str: root.live-female-str;
+                                        live-male-str: root.live-male-str;
+                                        live-elapsed-line: root.live-elapsed-line;
+                                        live-status-line: root.live-status-line;
+                                        meter-lit-leds: root.meter-lit-leds;
+                                        meter-peak-led: root.meter-peak-led;
+                                        meter-status-text: root.meter-status-text;
+                                        meter-status-kind: root.meter-status-kind;
+                                        live-pitch-pill: root.live-pitch-pill;
+                                        live-res-pill: root.live-res-pill;
+                                        live-goal-pill: root.live-goal-pill;
+                                        live-charts-image: root.live-charts-image;
+                                    }
+
+                                    if mode == 3: SettingsView {}
+                                }
+                            }
+                        }
+                    }
+
+                    if LayoutState.mobile-layout && root.has-result: MobileBottomNav {
+                        mode: root.mode;
+                        active-tab: root.active-tab;
+                    }
+                }
+
+                // Toggleable Right-Hand Frosted Acoustic Inspector Drawer (Desktop)
+                if LayoutState.show-inspector-pane: Rectangle {
+                    width: 296px;
+                    background: transparent;
+
+                    AcousticInspectorDrawer {
+                        x: 0px;
+                        y: 4px;
+                        width: 288px;
+                        height: max(180px, parent.height - 10px);
+                        pillars: root.pillars;
+                    }
                 }
             }
 
-            if LayoutState.mobile-layout && root.has-result: MobileBottomNav {
-                mode: root.mode;
-                active-tab: root.active-tab;
+            // Whisper-Thin Transparent 22px Bottom Telemetry Floor Strip (Desktop Only)
+            if LayoutState.show-desktop-rail && !LayoutState.is-android: Rectangle {
+                height: 22px;
+                background: transparent;
+
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        spacing: 10px;
+                        Text {
+                            text: "● " + I18n.s.offline-shield;
+                            font-family: Theme.font-mono;
+                            font-size: 9.5px;
+                            font-weight: 600;
+                            color: Theme.green;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: "·  " + (PrefsState.gate-idx == 0 ? I18n.s.gate-0 : (PrefsState.gate-idx == 2 ? I18n.s.gate-2 : I18n.s.gate-1));
+                            font-family: Theme.font-mono;
+                            font-size: 9.5px;
+                            color: Theme.muted;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: "·  " + PrefsState.audio-backend-label;
+                            font-family: Theme.font-mono;
+                            font-size: 9.5px;
+                            color: Theme.muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if PrefsState.goal-pill-text != "" && LayoutState.inner-width >= 960px: Text {
+                            text: "·  " + PrefsState.goal-pill-text;
+                            font-family: Theme.font-mono;
+                            font-size: 9.5px;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+
+                    Text {
+                        text: "Vocal Core " + I18n.s.version-str + " · N3K0CH1";
+                        font-family: Theme.font-mono;
+                        font-size: 9.5px;
+                        color: Theme.muted;
+                        vertical-alignment: center;
+                    }
+                }
             }
+        }
+
+        // Edge-to-Edge Focus Practice Mirror Overlay (F)
+        focus-view := FocusModeOverlay {
+            visible: PrefsState.focus-mode;
+            width: 100%;
+            height: 100%;
+            live-active: root.live-active;
+            has-active-drill: root.has-active-drill;
+            drill-title: root.drill-title;
+            drill-body: root.drill-body;
+            prompt-title: root.prompt-title;
+            prompt-body: root.prompt-body;
+            live-female-str: root.live-female-str;
+            live-elapsed-line: root.live-elapsed-line;
+            live-goal-pill: root.live-goal-pill;
         }
 
         // Popover & Modal Overlay Stack
@@ -338,6 +575,7 @@ export component AppWindow inherits Window {
         if ModalState.show-lang-menu: HeaderLangPopover { width: 100%; height: 100%; }
         if ModalState.show-takes-menu: TakesPopover { width: 100%; height: 100%; }
         if ModalState.show-prompt-menu: PromptPopover { width: 100%; height: 100%; has-active-drill: root.has-active-drill; }
+        if ModalState.show-cmd-palette: CommandPaletteOverlay { width: 100%; height: 100%; }
         if ModalState.show-settings: SettingsModal { width: 100%; height: 100%; }
         if ModalState.show-help: HelpModal { width: 100%; height: 100%; app-icon: root.app-icon; }
         if ModalState.show-onboarding: OnboardingModal { width: 100%; height: 100%; app-icon: root.app-icon; }
@@ -357,8 +595,56 @@ export component AppWindow inherits Window {
             is-error: root.toast-is-error;
             max-toast-w: max(160px, LayoutState.inner-width - 40px);
             x: LayoutState.eff-safe-left + (LayoutState.inner-width - self.width) / 2;
-            y: parent.height - self.height - ((LayoutState.mobile-layout && root.has-result) ? (72px + LayoutState.eff-safe-bottom) : (20px + LayoutState.eff-safe-bottom));
+            y: parent.height - self.height - ((LayoutState.mobile-layout && root.has-result) ? (72px + LayoutState.eff-safe-bottom) : (30px + LayoutState.eff-safe-bottom));
             dismiss => { AppActions.dismiss-toast(); }
+        }
+
+        // Click-Through Window-Level Optical Glass Tooltip Overlay
+        GlassTooltipOverlay {
+            width: 100%;
+            height: 100%;
+        }
+
+        // 8-Edge Frameless Desktop Resize Hit Strips (zero overhead when maximized or native-frame)
+        if LayoutState.frameless-desktop && !Theme.is-maximized: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: transparent;
+
+            // North / South / West / East edges (5px)
+            TouchArea {
+                x: 8px; y: 0px; width: parent.width - 16px; height: 5px; mouse-cursor: ns-resize;
+                pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { AppActions.start-window-resize("n"); } }
+            }
+            TouchArea {
+                x: 8px; y: parent.height - 5px; width: parent.width - 16px; height: 5px; mouse-cursor: ns-resize;
+                pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { AppActions.start-window-resize("s"); } }
+            }
+            TouchArea {
+                x: 0px; y: 8px; width: 5px; height: parent.height - 16px; mouse-cursor: ew-resize;
+                pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { AppActions.start-window-resize("w"); } }
+            }
+            TouchArea {
+                x: parent.width - 5px; y: 8px; width: 5px; height: parent.height - 16px; mouse-cursor: ew-resize;
+                pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { AppActions.start-window-resize("e"); } }
+            }
+            // Corners (10x10px)
+            TouchArea {
+                x: 0px; y: 0px; width: 10px; height: 10px; mouse-cursor: nwse-resize;
+                pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { AppActions.start-window-resize("nw"); } }
+            }
+            TouchArea {
+                x: parent.width - 10px; y: 0px; width: 10px; height: 10px; mouse-cursor: nesw-resize;
+                pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { AppActions.start-window-resize("ne"); } }
+            }
+            TouchArea {
+                x: 0px; y: parent.height - 10px; width: 10px; height: 10px; mouse-cursor: nesw-resize;
+                pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { AppActions.start-window-resize("sw"); } }
+            }
+            TouchArea {
+                x: parent.width - 10px; y: parent.height - 10px; width: 10px; height: 10px; mouse-cursor: nwse-resize;
+                pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { AppActions.start-window-resize("se"); } }
+            }
         }
     }
 }

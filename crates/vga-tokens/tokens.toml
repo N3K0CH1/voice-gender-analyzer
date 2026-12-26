@@ -1,0 +1,193 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 N3K0CH1
+# Vocal Core v3 Design Tokens — Single Source of Truth
+# Parsed by crates/vga-tokens/build.rs into Rust constants and Slint `Tokens` global.
+
+[meta]
+edition = "Vocal Core v3 — Optical Kinetic Acoustic Studio"
+
+[fonts]
+display = "Space Grotesk"
+ui = "Inter"
+mono = "JetBrains Mono"
+
+# ── Studio Atmosphere Channel (Chrome, CTAs, Active Rail, Caustics, Idle Orb) ──
+[palette.prism]
+a_dark = "#22d3ee"
+b_dark = "#6366f1"
+c_dark = "#e879f9"
+a_light = "#0e7490"
+b_light = "#4f46e5"
+c_light = "#c026d3"
+
+[palette.aurora]
+a_dark = "#34d399"
+b_dark = "#22d3ee"
+c_dark = "#6366f1"
+a_light = "#047857"
+b_light = "#0e7490"
+c_light = "#4f46e5"
+
+[palette.velvet]
+a_dark = "#fb7185"
+b_dark = "#e879f9"
+c_dark = "#f59e0b"
+a_light = "#be123c"
+b_light = "#a21caf"
+c_light = "#c2410c"
+
+[palette.mint]
+a_dark = "#2dd4bf"
+b_dark = "#38bdf8"
+c_dark = "#34d399"
+a_light = "#0f766e"
+b_light = "#0369a1"
+c_light = "#047857"
+
+[palette.mono]
+a_dark = "#e2e8f0"
+b_dark = "#94a3b8"
+c_dark = "#cbd5e1"
+a_light = "#334155"
+b_light = "#475569"
+c_light = "#64748b"
+
+# ── Semantic Acoustic Channel (Scientifically Invariant Across All Atmospheres) ──
+[palette.acoustic]
+female_dark = "#f472b6"
+female_glow_dark = "#f45cae"
+female_bg_dark = "#38182e"
+female_light = "#be1864"
+female_glow_light = "#f6489e"
+female_bg_light = "#fce5f1"
+
+male_dark = "#56aefe"
+male_glow_dark = "#38a2ff"
+male_bg_dark = "#142942"
+male_light = "#1d5cd6"
+male_glow_light = "#3a92ff"
+male_bg_light = "#e3effd"
+
+balanced_dark = "#a78bfa"
+balanced_bg_dark = "#261d45"
+balanced_light = "#7c3aed"
+balanced_bg_light = "#efe8ff"
+
+overlap_dark = "#f5b041"
+overlap_bg_dark = "#332515"
+overlap_light = "#9a5b00"
+overlap_bg_light = "#fef3d6"
+
+emerald_dark = "#34d399"
+emerald_bg_dark = "#122d26"
+emerald_light = "#047857"
+emerald_bg_light = "#dcf8ee"
+
+mint_dark = "#4edeba"
+mint_light = "#0f766e"
+
+coral_dark = "#fb7185"
+coral_bg_dark = "#391823"
+coral_light = "#be123c"
+coral_bg_light = "#fde6ec"
+
+amber_dark = "#f59e0b"
+amber_light = "#9a5b00"
+
+# ── Scarce Reward Accent — Champagne Gold (Strictly Reserved for Breakthroughs) ──
+[palette.gold]
+primary_dark = "#f5b942"
+highlight_dark = "#fff0b3"
+primary_light = "#8f5f00"
+highlight_light = "#fde68a"
+
+# ── Obsidian Studio (Dark) Surfaces ──
+[surfaces.obsidian]
+bg_base = "#08090d"
+bg_elevated = "#0e1118"
+chrome_bg = "rgba(13, 15, 22, 0.74)"
+glass_bg = "rgba(15, 17, 25, 0.80)"
+card_bg = "rgba(255, 255, 255, 0.034)"
+card_solid = "#11141e"
+card_hover = "rgba(255, 255, 255, 0.066)"
+card_selected = "rgba(99, 102, 241, 0.14)"
+inset_bg = "rgba(255, 255, 255, 0.028)"
+input_bg = "rgba(6, 7, 11, 0.72)"
+pill_bg = "rgba(255, 255, 255, 0.058)"
+pill_hover = "rgba(255, 255, 255, 0.11)"
+dropdown_bg = "rgba(14, 16, 24, 0.95)"
+scrim_bg = "rgba(4, 5, 9, 0.70)"
+track_bg = "rgba(255, 255, 255, 0.08)"
+segment_bg = "rgba(255, 255, 255, 0.045)"
+border_chrome = "rgba(255, 255, 255, 0.095)"
+border_card = "rgba(255, 255, 255, 0.080)"
+border_strong = "rgba(255, 255, 255, 0.21)"
+specular_top = "rgba(255, 255, 255, 0.17)"
+divider = "rgba(255, 255, 255, 0.068)"
+chart_bg = "#0c0f16"
+grid_line = "#232a3b"
+text_primary = "#f4f6fb"
+text_secondary = "#a8b1c6"
+text_muted = "#97a2bb"
+needle = "#f8fafc"
+
+# ── Porcelain Paper (Light) Surfaces — Warm Archival Alabaster, Never Inverted ──
+[surfaces.porcelain]
+bg_base = "#f6f4ee"
+bg_elevated = "#fcfbf8"
+chrome_bg = "rgba(252, 251, 248, 0.86)"
+glass_bg = "rgba(255, 255, 253, 0.92)"
+card_bg = "rgba(255, 255, 253, 0.90)"
+card_solid = "#fdfcf9"
+card_hover = "#ffffff"
+card_selected = "rgba(79, 70, 229, 0.085)"
+inset_bg = "#efece4"
+input_bg = "#f1eee6"
+pill_bg = "rgba(24, 24, 32, 0.050)"
+pill_hover = "rgba(24, 24, 32, 0.095)"
+dropdown_bg = "rgba(255, 255, 253, 0.98)"
+scrim_bg = "rgba(232, 228, 218, 0.72)"
+track_bg = "rgba(24, 24, 32, 0.08)"
+segment_bg = "#eae6dc"
+border_chrome = "rgba(24, 24, 32, 0.13)"
+border_card = "rgba(24, 24, 32, 0.14)"
+border_strong = "rgba(24, 24, 32, 0.24)"
+specular_top = "rgba(255, 255, 255, 0.88)"
+divider = "rgba(24, 24, 32, 0.10)"
+chart_bg = "#faf8f3"
+grid_line = "#dcd7ca"
+text_primary = "#14161f"
+text_secondary = "#43495c"
+text_muted = "#545b70"
+needle = "#14161f"
+
+# ── Metrics & Radii ──
+[metrics]
+radius_sm = 9
+radius_md = 14
+radius_lg = 20
+blur_overlay = 22
+blur_chrome = 18
+hero_height = 156
+hero_compact_height = 62
+
+# ── Deterministic Spring Presets ──
+[springs.snappy]
+stiffness = 460.0
+damping = 30.0
+mass = 1.0
+
+[springs.bouncy]
+stiffness = 340.0
+damping = 19.0
+mass = 1.0
+
+[springs.smooth]
+stiffness = 220.0
+damping = 28.0
+mass = 1.0
+
+[springs.heavy]
+stiffness = 140.0
+damping = 22.0
+mass = 1.35

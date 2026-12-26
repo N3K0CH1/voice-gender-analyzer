@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Shared high-DPI `tiny-skia` + `parley`/`swash` chart engine and `1400x1540` PNG Report Card renderer.
 //! Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0 (+ Section 7(b)/(c) Attribution Notice)
 //! Used by both `vga-desktop` and `vga-android` (Slint) for live interactive charts, animated welcome stage,

@@ -51,6 +51,18 @@ pub struct AppPrefs {
     /// Android microphone capture mode: `0` = Voice Filter (OS voice recognition + noise suppressor),
     /// `1` = Raw / Studio (`UNPROCESSED`, zero OS filtering). Ignored on Desktop.
     pub android_mic_mode: u8,
+    /// Studio Atmosphere accent key: `prism` | `aurora` | `velvet` | `mint` | `mono`.
+    pub accent_variant: String,
+    /// WCAG AAA High Contrast mode (opaque surfaces, zero translucency/blur, geometric stamps).
+    pub high_contrast: bool,
+    /// Ambient glow & motion intensity: `none` | `subtle` | `vivid` | `ultra`.
+    pub glow_intensity: String,
+    /// Compact card/row spacing density.
+    pub compact_density: bool,
+    /// Collapsible compact Vocal Core Horizon bar (`H` toggle).
+    pub compact_hero: bool,
+    /// Toggleable right-hand Acoustic Inspector Drawer on Desktop.
+    pub inspector_open: bool,
 }
 
 /// Backward-compatible alias during migration to `AppPrefs`.
@@ -70,6 +82,12 @@ impl Default for AppPrefs {
             ui_scale_pct: 100,
             prompt_idx: 0,
             android_mic_mode: 0,
+            accent_variant: "prism".to_string(),
+            high_contrast: false,
+            glow_intensity: "vivid".to_string(),
+            compact_density: false,
+            compact_hero: false,
+            inspector_open: false,
         }
     }
 }
@@ -96,7 +114,7 @@ impl AppPrefs {
 
     pub fn serialize_ini(&self) -> String {
         format!(
-            "lang={}\ntheme={}\nexpl={}\nidentity={}\nidentity_confirmed={}\ngate_idx={}\nauto_stop={}\nauto_boost={}\nscale={}\nmic_mode={}\n",
+            "lang={}\ntheme={}\nexpl={}\nidentity={}\nidentity_confirmed={}\ngate_idx={}\nauto_stop={}\nauto_boost={}\nscale={}\nmic_mode={}\naccent={}\nhigh_contrast={}\nglow={}\ncompact_density={}\ncompact_hero={}\ninspector={}\n",
             self.lang,
             if self.dark { "dark" } else { "light" },
             self.expl,
@@ -107,6 +125,12 @@ impl AppPrefs {
             if self.auto_boost { 1 } else { 0 },
             self.ui_scale_pct,
             self.android_mic_mode.min(1),
+            self.accent_variant,
+            if self.high_contrast { 1 } else { 0 },
+            self.glow_intensity,
+            if self.compact_density { 1 } else { 0 },
+            if self.compact_hero { 1 } else { 0 },
+            if self.inspector_open { 1 } else { 0 },
         )
     }
 
@@ -178,6 +202,28 @@ impl AppPrefs {
                             p.android_mic_mode = mm;
                         }
                     }
+                }
+                "accent" | "atmosphere" => {
+                    if matches!(v, "prism" | "aurora" | "velvet" | "mint" | "mono") {
+                        p.accent_variant = v.to_string();
+                    }
+                }
+                "high_contrast" => {
+                    p.high_contrast = v.parse::<i32>().unwrap_or(0) != 0;
+                }
+                "glow" | "glow_intensity" => {
+                    if matches!(v, "none" | "subtle" | "vivid" | "ultra") {
+                        p.glow_intensity = v.to_string();
+                    }
+                }
+                "compact_density" => {
+                    p.compact_density = v.parse::<i32>().unwrap_or(0) != 0;
+                }
+                "compact_hero" => {
+                    p.compact_hero = v.parse::<i32>().unwrap_or(0) != 0;
+                }
+                "inspector" | "inspector_open" => {
+                    p.inspector_open = v.parse::<i32>().unwrap_or(0) != 0;
                 }
                 _ => {}
             }

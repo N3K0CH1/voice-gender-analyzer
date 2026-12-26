@@ -114,6 +114,7 @@ jobs:
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
+          cargo test -p vga-tokens --no-default-features
           cargo test -p vga-core --no-default-features
           cargo test -p vga-core --no-default-features --features png-export
           cargo test -p vga-charts --no-default-features
@@ -351,8 +352,9 @@ jobs:
           name: release-android
           path: dist
 
-      - name: Generate SHA256SUMS.txt
+      - name: Stage license notices & Generate SHA256SUMS.txt
         run: |
+          cp LICENSE NOTICE assets/fonts/OFL-SpaceGrotesk.txt assets/fonts/OFL-Inter.txt assets/fonts/OFL-JetBrainsMono.txt dist/
           cd dist
           chmod +x VoiceGenderAnalyzer-linux-x86_64
           sha256sum \
@@ -401,7 +403,12 @@ jobs:
               dist/VoiceGenderAnalyzer-android-arm64-v8a.apk \
               dist/VoiceGenderAnalyzer-android-x86_64.apk \
               dist/VoiceGenderAnalyzer-android-universal.apk \
-              dist/SHA256SUMS.txt
+              dist/SHA256SUMS.txt \
+              dist/LICENSE \
+              dist/NOTICE \
+              dist/OFL-SpaceGrotesk.txt \
+              dist/OFL-Inter.txt \
+              dist/OFL-JetBrainsMono.txt
             gh release edit "$TAG" --notes-file "$RUNNER_TEMP/release_notes.md"
           else
             EXTRA_ARGS=()
@@ -418,5 +425,10 @@ jobs:
               dist/VoiceGenderAnalyzer-android-arm64-v8a.apk \
               dist/VoiceGenderAnalyzer-android-x86_64.apk \
               dist/VoiceGenderAnalyzer-android-universal.apk \
-              dist/SHA256SUMS.txt
+              dist/SHA256SUMS.txt \
+              dist/LICENSE \
+              dist/NOTICE \
+              dist/OFL-SpaceGrotesk.txt \
+              dist/OFL-Inter.txt \
+              dist/OFL-JetBrainsMono.txt
           fi

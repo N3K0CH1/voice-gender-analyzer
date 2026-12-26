@@ -36,6 +36,7 @@ impl<H: PlatformHost> StudioController<H> {
         self.pcm_boost = tk.pcm_boost;
         self.pcm_sr = tk.sr;
         self.play_pos_s = 0.0;
+        self.breakthrough_active = false;
         self.take_ring.current = Some(idx);
         self.cached_name = tk.res.filename.clone();
         self.cached_path = tk.res.filepath.clone();
@@ -46,6 +47,7 @@ impl<H: PlatformHost> StudioController<H> {
             self.pcm_sr,
             self.prefs.auto_boost,
         );
+        self.motion.wake();
 
         let li = lang_idx(&self.prefs.lang);
         let msg = fmt_c_template(

@@ -37,6 +37,7 @@ pub fn live_dims(narrow: bool) -> (u32, u32) {
 pub struct CommonChartKey {
     pub res_gen: u64,
     pub dark: bool,
+    pub high_contrast: bool,
     pub li: usize,
     pub scale_bits: u32,
 }
@@ -79,7 +80,9 @@ impl ChartCache {
         let key = (common, narrow);
         if self.scrubber.as_ref().is_none_or(|(k, _)| *k != key) {
             let (sw, sh) = scrubber_dims(narrow);
-            let base = render_waveform_scrubber_base(res, sw, sh, scale, common.dark, total_dur_s);
+            let base = vga_charts::palette::with_high_contrast(common.high_contrast, || {
+                render_waveform_scrubber_base(res, sw, sh, scale, common.dark, total_dur_s)
+            });
             self.scrubber = Some((key, base));
             self.builds_count += 1;
         }
@@ -98,16 +101,18 @@ impl ChartCache {
     ) -> &RadarBase {
         let key = (common, goal_mode);
         if self.radar.as_ref().is_none_or(|(k, _)| *k != key) {
-            let base = render_radar_base(
-                res,
-                identity,
-                lang,
-                common.dark,
-                RADAR_DIMS.0,
-                RADAR_DIMS.1,
-                scale,
-                false,
-            );
+            let base = vga_charts::palette::with_high_contrast(common.high_contrast, || {
+                render_radar_base(
+                    res,
+                    identity,
+                    lang,
+                    common.dark,
+                    RADAR_DIMS.0,
+                    RADAR_DIMS.1,
+                    scale,
+                    false,
+                )
+            });
             self.radar = Some((key, base));
             self.builds_count += 1;
         }
@@ -127,8 +132,18 @@ impl ChartCache {
         let key = (common, narrow);
         if self.timeline.as_ref().is_none_or(|(k, _)| *k != key) {
             let (tw, th) = timeline_dims(narrow);
-            let base =
-                render_pitch_timeline_base(res, lang, common.dark, tw, th, scale, total_dur_s, false);
+            let base = vga_charts::palette::with_high_contrast(common.high_contrast, || {
+                render_pitch_timeline_base(
+                    res,
+                    lang,
+                    common.dark,
+                    tw,
+                    th,
+                    scale,
+                    total_dur_s,
+                    false,
+                )
+            });
             self.timeline = Some((key, base));
             self.builds_count += 1;
         }
@@ -146,7 +161,9 @@ impl ChartCache {
         let key = (common, narrow);
         if self.hist.as_ref().is_none_or(|(k, _)| *k != key) {
             let (hw, hh) = hist_dims(narrow);
-            let base = render_pitch_histogram_base(res, lang, common.dark, hw, hh, scale, false);
+            let base = vga_charts::palette::with_high_contrast(common.high_contrast, || {
+                render_pitch_histogram_base(res, lang, common.dark, hw, hh, scale, false)
+            });
             self.hist = Some((key, base));
             self.builds_count += 1;
         }
@@ -161,15 +178,17 @@ impl ChartCache {
         scale: f32,
     ) -> &VowelSpaceBase {
         if self.vowel.as_ref().is_none_or(|(k, _)| *k != common) {
-            let base = render_vowel_space_base(
-                res,
-                lang,
-                common.dark,
-                VOWEL_DIMS.0,
-                VOWEL_DIMS.1,
-                scale,
-                false,
-            );
+            let base = vga_charts::palette::with_high_contrast(common.high_contrast, || {
+                render_vowel_space_base(
+                    res,
+                    lang,
+                    common.dark,
+                    VOWEL_DIMS.0,
+                    VOWEL_DIMS.1,
+                    scale,
+                    false,
+                )
+            });
             self.vowel = Some((common, base));
             self.builds_count += 1;
         }
@@ -184,15 +203,17 @@ impl ChartCache {
         scale: f32,
     ) -> &VtlLadderBase {
         if self.vtl.as_ref().is_none_or(|(k, _)| *k != common) {
-            let base = render_vtl_ladder_base(
-                res,
-                lang,
-                common.dark,
-                VTL_DIMS.0,
-                VTL_DIMS.1,
-                scale,
-                false,
-            );
+            let base = vga_charts::palette::with_high_contrast(common.high_contrast, || {
+                render_vtl_ladder_base(
+                    res,
+                    lang,
+                    common.dark,
+                    VTL_DIMS.0,
+                    VTL_DIMS.1,
+                    scale,
+                    false,
+                )
+            });
             self.vtl = Some((common, base));
             self.builds_count += 1;
         }

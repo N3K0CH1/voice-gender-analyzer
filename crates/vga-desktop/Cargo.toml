@@ -18,11 +18,13 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
+vga-tokens = { workspace = true }
 vga-core = { workspace = true, features = ["png-export", "full-codecs"] }
 vga-charts = { workspace = true, features = ["png-export"] }
 vga-app = { workspace = true, features = ["desktop"] }
 vga-ui = { workspace = true }
 arboard = { workspace = true }
+glow = { workspace = true }
 slint = { workspace = true, features = [
     "compat-1-2",
     "std",
@@ -31,6 +33,9 @@ slint = { workspace = true, features = [
     "renderer-femtovg",
     "renderer-software",
 ] }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 rfd = { workspace = true }

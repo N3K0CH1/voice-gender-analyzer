@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/vga-tokens",
     "crates/vga-icon",
     "crates/vga-core",
     "crates/vga-charts",
@@ -12,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version = "2.2.1"
+version = "3.0.0"
 edition = "2021"
 rust-version = "1.96"
 authors = ["N3K0CH1"]
@@ -20,6 +21,7 @@ license = "GPL-3.0-only"
 publish = false
 
 [workspace.dependencies]
+vga-tokens = { path = "crates/vga-tokens" }
 vga-icon = { path = "crates/vga-icon" }
 vga-core = { path = "crates/vga-core", default-features = false }
 vga-charts = { path = "crates/vga-charts", default-features = false }
@@ -29,6 +31,7 @@ vga-ui = { path = "crates/vga-ui" }
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 cpal = "0.15"
+glow = "0.18"
 jni = "0.22"
 libc = "0.2"
 parley = "0.12"

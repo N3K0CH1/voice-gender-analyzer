@@ -29,6 +29,8 @@ fn compile_windows_resources() {
     let (maj, min, pat, bld) = parse_pkg_version_quad();
     let ver_dot = format!("{maj}.{min}.{pat}.{bld}");
     let ver_comma = format!("{maj},{min},{pat},{bld}");
+    let target_arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_else(|_| "x86_64".into());
+    let arch_tag = target_arch.as_str();
 
     let manifest_path = out_dir.join("vga_app.manifest");
     let manifest_xml = format!(
@@ -63,11 +65,9 @@ fn compile_windows_resources() {
     let rc_path = out_dir.join("vga_res.rc");
     let mut rc = String::from("#pragma code_page(65001)\n");
     if ico_path.exists() {
-        let p = ico_path.to_string_lossy().replace('\\', "/");
-        rc.push_str(&format!("1 ICON \"{}\"\n", p));
+        rc.push_str("1 ICON \"vga_app.ico\"\n");
     }
-    let mp = manifest_path.to_string_lossy().replace('\\', "/");
-    rc.push_str(&format!("1 24 \"{}\"\n", mp));
+    rc.push_str("1 24 \"vga_app.manifest\"\n");
     rc.push_str(&format!(
         r#"1 VERSIONINFO
 FILEVERSION {ver_comma}
@@ -87,7 +87,7 @@ BEGIN
             VALUE "FileVersion", "{ver_dot}"
             VALUE "InternalName", "VoiceGenderAnalyzer"
             VALUE "LegalCopyright", "Copyright (C) 2026 N3K0CH1 — GNU GPL-3.0"
-            VALUE "OriginalFilename", "VoiceGenderAnalyzer-windows-x86_64.exe"
+            VALUE "OriginalFilename", "VoiceGenderAnalyzer-windows-{arch_tag}.exe"
             VALUE "ProductName", "Voice Gender & Acoustic Analyzer"
             VALUE "ProductVersion", "{ver_dot}"
         END
@@ -104,41 +104,43 @@ END
     let target_env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if target_env == "msvc" {
         let res_file = out_dir.join("vga_res.res");
-        let status = std::process::Command::new("rc.exe")
-            .args([
-                "/nologo",
-                "/c65001",
-                "/fo",
-                res_file.to_str().unwrap(),
-                rc_path.to_str().unwrap(),
-            ])
+        println!("cargo:rerun-if-env-changed=RC");
+        let rc_bin = std::env::var("RC").unwrap_or_else(|_| {
+            if std::env::consts::OS == "windows" {
+                "rc.exe".to_string()
+            } else {
+                "llvm-rc".to_string()
+            }
+        });
+        let status = std::process::Command::new(&rc_bin)
+            .current_dir(&out_dir)
+            .args(["/nologo", "/c65001", "/fo", "vga_res.res", "vga_res.rc"])
             .status()
-            .expect("Failed to execute rc.exe for Windows MSVC resources");
-        assert!(status.success(), "rc.exe failed with status {status}");
-        println!("cargo:rustc-link-arg={}", res_file.display());
+            .expect("Failed to execute Windows MSVC resource compiler (rc.exe / llvm-rc)");
+        assert!(status.success(), "{rc_bin} failed with status {status}");
+        println!("cargo:rustc-link-arg-bin=voice-gender-analyzer={}", res_file.display());
         return;
     }
 
     let res_obj = out_dir.join("vga_res.o");
-    let windres = if std::env::consts::OS == "windows" {
-        "windres"
-    } else {
-        "x86_64-w64-mingw32-windres"
-    };
-    let status = std::process::Command::new(windres)
-        .args([
-            "-c",
-            "65001",
-            "-O",
-            "coff",
-            "-i",
-            rc_path.to_str().unwrap(),
-            "-o",
-            res_obj.to_str().unwrap(),
-        ])
+    println!("cargo:rerun-if-env-changed=WINDRES");
+    let windres = std::env::var("WINDRES").unwrap_or_else(|_| {
+        if std::env::consts::OS == "windows" {
+            "windres".to_string()
+        } else {
+            match target_arch.as_str() {
+                "aarch64" => "aarch64-w64-mingw32-windres".to_string(),
+                "x86" => "i686-w64-mingw32-windres".to_string(),
+                _ => "x86_64-w64-mingw32-windres".to_string(),
+            }
+        }
+    });
+    let status = std::process::Command::new(&windres)
+        .current_dir(&out_dir)
+        .args(["-c", "65001", "-O", "coff", "-i", "vga_res.rc", "-o", "vga_res.o"])
         .status()
         .expect("Failed to execute windres for Windows resources");
     assert!(status.success(), "windres failed with status {status}");
 
-    println!("cargo:rustc-link-arg={}", res_obj.display());
+    println!("cargo:rustc-link-arg-bin=voice-gender-analyzer={}", res_obj.display());
 }

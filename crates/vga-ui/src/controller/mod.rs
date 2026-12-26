@@ -1,8 +1,8 @@
 //! Unified Desktop + Android Studio Controller (`StudioController<H: PlatformHost>`):
 //! - Single implementation of session takes, playback, live studio, coaching, exports, and hover state
-//! - `DirtyFlags` granular UI synchronization (avoids rebuilding ~145 `SharedString`s on minor toggles)
-//! - Granular `ChartCache` (`goal_mode` invalidates only radar; `narrow_charts` invalidates only responsive charts)
-//! - `Weak::upgrade_in_event_loop` instant worker wakeups + `needs_20ms_timer` idle power-saving.
+//! - `DirtyFlags` granular UI synchronization (avoids rebuilding ~190 `SharedString`s on minor toggles)
+//! - Deterministic `MotionEngine` + zero-`unsafe` `software_canvas` (Core, Pitch Ribbon, Observatory Sky)
+//! - Granular `ChartCache` + `Weak::upgrade_in_event_loop` instant worker wakeups + `0 Hz` idle freeze.
 
 mod actions;
 mod bindings;
@@ -23,12 +23,16 @@ use vga_app::prefs::AppPrefs;
 use vga_app::session::TakeRing;
 use vga_app::LIVE_SR;
 use vga_charts::{render_welcome_wave_scaled, LiveHistoryPoint};
-use vga_core::{build_coaching, lang_idx, ui_str, AudioData, CoachItem, LiveSnapshot, VgaResult, U_SYS_DEF};
+use vga_core::{
+    build_coaching, lang_idx, ui_str, AudioData, CoachItem, LiveSnapshot, VgaResult, U_SYS_DEF,
+};
 
 use crate::chart_cache::{ChartCache, CommonChartKey, WELCOME_DIMS};
 use crate::host::{AnalysisOutcome, PlatformHost};
-use crate::ui_model::{rendered_to_slint_image, UiPlatformProfile};
-use crate::{AppWindow, LayoutState, ModalState, ResultState, SegmentRow};
+use crate::motion::{is_female_pct_in_goal, pitch_goal_band_for_mode, MotionEngine};
+use crate::software_canvas::{render_observatory_sky, render_pitch_ribbon, render_vocal_core};
+use crate::ui_model::{build_satellite_pills, rendered_to_slint_image, UiPlatformProfile};
+use crate::{AppWindow, LayoutState, ModalState, ResultState, SegmentRow, Theme};
 
 pub use bindings::bind_ui_callbacks;
 
@@ -86,15 +90,44 @@ pub struct HoverState {
     pub vtl: Option<(f32, f32)>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SatelliteSig {
+    result_gen: u64,
+    has_result: bool,
+    live_on: bool,
+    voiced_count: usize,
+    overall_f_bits: u64,
+    cur_f0_bits: u64,
+    f0_med_bits: u64,
+    vtl_bits: u64,
+    lang_idx: usize,
+    hovered: Option<usize>,
+    dark: bool,
+}
+
 pub struct StudioController<H: PlatformHost> {
     pub host: H,
     pub prefs: AppPrefs,
-    pub mode: i32,       // 0=welcome, 1=result, 2=live
-    pub active_tab: i32, // 0..4
+    pub mode: i32,       // 0=welcome, 1=result, 2=live, 3=settings
+    pub active_tab: i32, // 0..5 (Overview, Coach, Pitch, Res, Details, Journey)
     pub analyzing: bool,
     pub reanalyze_pending: bool,
     pub pending_uri: Option<String>,
     pub surface_visible: bool,
+
+    // Vocal Core v3 Optical Kinetic state
+    pub motion: MotionEngine,
+    pub focus_mode: bool,
+    pub show_journey_sky: bool,
+    pub baseline_take_idx: Option<usize>,
+    pub hovered_pillar: Option<usize>,
+    pub hovered_journey_take: Option<usize>,
+    pub goal_streak_s: f64,
+    pub breakthrough_active: bool,
+    pub pending_breakthrough: Option<bool>,
+    pub gpu_managed_canvases: bool,
+    pub last_tick_at: Option<Instant>,
+    last_satellite_sig: Option<SatelliteSig>,
 
     // Active result (`Arc<VgaResult>` — O(1) clone!) & playback PCM
     pub result: Option<Arc<VgaResult>>,
@@ -161,6 +194,12 @@ pub struct StudioController<H: PlatformHost> {
 
 impl<H: PlatformHost> StudioController<H> {
     pub fn new(host: H, prefs: AppPrefs) -> Self {
+        let motion = MotionEngine::new(
+            prefs.dark,
+            &prefs.accent_variant,
+            prefs.high_contrast,
+            &prefs.glow_intensity,
+        );
         Self {
             host,
             prefs,
@@ -170,6 +209,18 @@ impl<H: PlatformHost> StudioController<H> {
             reanalyze_pending: false,
             pending_uri: None,
             surface_visible: true,
+            motion,
+            focus_mode: false,
+            show_journey_sky: true,
+            baseline_take_idx: None,
+            hovered_pillar: None,
+            hovered_journey_take: None,
+            goal_streak_s: 0.0,
+            breakthrough_active: false,
+            pending_breakthrough: None,
+            gpu_managed_canvases: false,
+            last_tick_at: None,
+            last_satellite_sig: None,
             result: None,
             result_gen: 0,
             proc_ms: 0.0,
@@ -217,7 +268,6 @@ impl<H: PlatformHost> StudioController<H> {
         }
     }
 
-    /// Initialize platform flags on `LayoutState` and perform initial full sync.
     pub fn init_ui(&mut self, ui: &AppWindow) {
         let is_android = self.host.profile() == UiPlatformProfile::Android;
         let layout = ui.global::<LayoutState>();
@@ -288,8 +338,6 @@ impl<H: PlatformHost> StudioController<H> {
             .unwrap_or(0.0)
     }
 
-    /// Synchronize physical window dimensions into `LayoutState` so `LayoutState.narrow-charts`
-    /// is accurate even on the very first headless frame before a resize event fires.
     pub fn sync_viewport_to_slint(&self, ui: &AppWindow) {
         let sz = ui.window().size();
         if sz.width > 0 && sz.height > 0 {
@@ -319,7 +367,6 @@ impl<H: PlatformHost> StudioController<H> {
         }
     }
 
-    /// Single source of truth for chart narrow-layout bucketing read directly from `LayoutState`.
     pub fn is_narrow_charts(&self, ui: &AppWindow) -> bool {
         self.sync_viewport_to_slint(ui);
         ui.global::<LayoutState>().get_narrow_charts()
@@ -340,6 +387,7 @@ impl<H: PlatformHost> StudioController<H> {
         let key = CommonChartKey {
             res_gen: self.result_gen,
             dark: self.prefs.dark,
+            high_contrast: self.prefs.high_contrast,
             li: lang_idx(&self.prefs.lang),
             scale_bits: (scale * 100.0).round() as u32,
         };
@@ -354,6 +402,9 @@ impl<H: PlatformHost> StudioController<H> {
         } else {
             Some(Instant::now() + Duration::from_millis(dur_ms))
         };
+        if is_err && !self.toast_msg.is_empty() {
+            self.motion.trigger_error_wash();
+        }
         self.dirty.insert(DirtyFlags::TOAST);
     }
 
@@ -366,6 +417,11 @@ impl<H: PlatformHost> StudioController<H> {
         self.hover.hist = None;
         self.hover.vowel = None;
         self.hover.vtl = None;
+        self.hovered_pillar = None;
+        self.hovered_journey_take = None;
+        for st in &mut self.motion.scene.stars {
+            st.hovered = false;
+        }
     }
 
     pub fn clear_live_capture_state(&mut self) {
@@ -380,6 +436,8 @@ impl<H: PlatformHost> StudioController<H> {
         self.live_last_elapsed_s = 0.0;
         self.display_rms = 0.0;
         self.display_peak = 0.0;
+        self.goal_streak_s = 0.0;
+        self.motion.scene.pitch_ribbon_samples.clear();
     }
 
     pub fn refresh_active_drill(&mut self) {
@@ -420,9 +478,154 @@ impl<H: PlatformHost> StudioController<H> {
         self.dirty.insert(DirtyFlags::PREFS);
     }
 
-    /// Returns `true` when the 20ms animation/streaming timer actually has work to perform.
-    /// When `false` (e.g., occluded window or idle on a static Result tab), hosts can skip work
-    /// or pause the 50 Hz timer for ~0% idle CPU/battery usage.
+    /// Synchronize live acoustic, layout, and satellite inputs into `self.motion.scene`.
+    pub fn sync_motion_inputs(&mut self, ui: &AppWindow) {
+        self.motion.sync_theme(
+            self.prefs.dark,
+            &self.prefs.accent_variant,
+            self.prefs.high_contrast,
+            &self.prefs.glow_intensity,
+        );
+        let goal_mode = self.goal_mode_code();
+        let live_on = self.is_capturing_effective();
+        let playing = self.is_playing_effective();
+
+        let (female_pct, f0_hz) = if live_on && self.live_snap.voiced_count > 0 {
+            let f0 = if self.live_snap.cur_f0 > 0.0 {
+                self.live_snap.cur_f0
+            } else {
+                self.live_snap.f0_median
+            };
+            (self.live_snap.overall_female_pct as f32, f0 as f32)
+        } else if let Some(ref r) = self.result {
+            (r.female_pct as f32, r.f0_median as f32)
+        } else {
+            (50.0, 0.0)
+        };
+
+        // Compute playback RMS envelope when playing back an analyzed audio clip
+        let rms_norm = if live_on {
+            (self.display_rms as f32 * 4.5).clamp(0.0, 1.0)
+        } else if playing {
+            if let Some(ref pcm) = self.pcm_raw {
+                let idx = ((self.play_pos_s * self.pcm_sr as f64) as usize).min(pcm.len());
+                let win = 512usize.min(pcm.len().saturating_sub(idx));
+                if win > 0 {
+                    let sum_sq: f64 = pcm[idx..idx + win]
+                        .iter()
+                        .map(|&s| {
+                            let f = s as f64 / 32768.0;
+                            f * f
+                        })
+                        .sum();
+                    ((sum_sq / win as f64).sqrt() as f32 * 4.2).clamp(0.0, 1.0)
+                } else {
+                    0.25
+                }
+            } else {
+                0.25
+            }
+        } else {
+            0.0
+        };
+
+        let in_goal = (live_on || self.result.is_some())
+            && is_female_pct_in_goal(female_pct, goal_mode);
+
+        let sc = &mut self.motion.scene;
+        sc.live_active = live_on;
+        sc.playing = playing;
+        sc.analyzing = self.analyzing;
+        sc.has_result = self.result.is_some();
+        sc.goal_mode = goal_mode;
+        sc.female_pct = female_pct;
+        sc.f0_hz = f0_hz;
+        sc.rms_norm = rms_norm;
+        sc.in_goal = in_goal;
+        sc.goal_streak_s = self.goal_streak_s as f32;
+        sc.pitch_goal_band = pitch_goal_band_for_mode(goal_mode);
+
+        // Read live DPI-exact normalized centers exported by Slint!
+        let ox = ui.get_orb_center_x();
+        let oy = ui.get_orb_center_y();
+        if ox.is_finite() && oy.is_finite() && ox > 0.01 && oy > 0.01 {
+            sc.orb_center = [ox.clamp(0.02, 0.98), oy.clamp(0.02, 0.98)];
+        }
+        let jx = ui.get_rail_journey_x();
+        let jy = ui.get_rail_journey_y();
+        if jx.is_finite() && jy.is_finite() && jx > 0.005 && jy > 0.01 {
+            sc.rail_journey = [jx.clamp(0.01, 0.98), jy.clamp(0.02, 0.98)];
+        }
+        sc.starmap_active = ui.get_starmap_visible();
+        let asp = ui.get_starmap_aspect();
+        if asp.is_finite() && asp >= 1.0 {
+            sc.starmap_aspect = asp;
+        }
+
+        // Update 5 orbiting satellites & Focus legend pills only when signature changes
+        let li = lang_idx(&self.prefs.lang);
+        let hov = self.hovered_pillar.or(self.hover.radar_axis);
+        let sat_sig = SatelliteSig {
+            result_gen: self.result_gen,
+            has_result: self.result.is_some(),
+            live_on,
+            voiced_count: if live_on { self.live_snap.voiced_count } else { 0 },
+            overall_f_bits: if live_on { self.live_snap.overall_female_pct.to_bits() } else { 0 },
+            cur_f0_bits: if live_on { self.live_snap.cur_f0.to_bits() } else { 0 },
+            f0_med_bits: if live_on { self.live_snap.f0_median.to_bits() } else { 0 },
+            vtl_bits: if live_on { self.live_snap.vtl_cm.to_bits() } else { 0 },
+            lang_idx: li,
+            hovered: hov,
+            dark: self.prefs.dark,
+        };
+        if self.last_satellite_sig != Some(sat_sig) {
+            let (pills_model, sats) = build_satellite_pills(
+                self.result.as_deref(),
+                &self.live_snap,
+                live_on,
+                &self.prefs.lang,
+                hov,
+                self.prefs.dark,
+            );
+            self.motion.scene.satellites = sats;
+            let res_g = ui.global::<ResultState>();
+            res_g.set_satellite_pills(pills_model);
+            res_g.set_hovered_pillar_idx(hov.map(|i| i as i32).unwrap_or(-1));
+            self.last_satellite_sig = Some(sat_sig);
+        }
+    }
+
+    /// Render the software-canvas Vocal Core, Mini Core, Pitch Ribbon & Observatory Sky into `ResultState`.
+    /// Skipped automatically when Desktop's Layer 2 OpenGL FBO renderer owns those textures (`gpu_managed_canvases = true`).
+    pub fn render_kinetic_canvases_to_ui(&mut self, ui: &AppWindow, force_all: bool) {
+        if self.gpu_managed_canvases {
+            return;
+        }
+        let scale = self.chart_scale(ui).clamp(1.0, 2.0);
+        let core_px = if self.focus_mode {
+            (220.0 * scale).round() as u32
+        } else if self.mode == 0 {
+            (164.0 * scale).round() as u32
+        } else {
+            (116.0 * scale).round() as u32
+        };
+        let res_g = ui.global::<ResultState>();
+        res_g.set_core_image(render_vocal_core(&self.motion.scene, core_px));
+        if force_all || self.mode == 3 || ui.global::<LayoutState>().get_show_desktop_rail() {
+            res_g.set_mini_core_image(render_vocal_core(&self.motion.scene, 72));
+        }
+        if force_all || self.focus_mode {
+            let rw = (680.0 * scale.min(1.5)).round() as u32;
+            let rh = (88.0 * scale.min(1.5)).round() as u32;
+            res_g.set_pitch_ribbon_image(render_pitch_ribbon(&self.motion.scene, rw, rh));
+        }
+        if force_all || (self.mode == 1 && self.active_tab == 5 && self.show_journey_sky) {
+            let sw = ((ui.get_starmap_logical_w().max(240.0)) * scale.min(1.5)).round() as u32;
+            let sh = ((ui.get_starmap_logical_h().max(120.0)) * scale.min(1.5)).round() as u32;
+            res_g.set_journey_sky_image(render_observatory_sky(&self.motion.scene, sw, sh));
+        }
+    }
+
     pub fn needs_20ms_timer(&self, ui: &AppWindow) -> bool {
         if !self.surface_visible || self.host.is_window_occluded() {
             return false;
@@ -436,7 +639,7 @@ impl<H: PlatformHost> StudioController<H> {
             && (self.anim_result_t < 1.0
                 || self.is_playing_effective()
                 || ui.global::<ResultState>().get_is_playing());
-        let live_anim = self.mode == 2
+        let live_anim = (self.mode == 2 || self.focus_mode)
             && (self.is_capturing_effective()
                 || ui.get_live_active()
                 || self.display_rms > 0.0005
@@ -444,6 +647,8 @@ impl<H: PlatformHost> StudioController<H> {
         welcome_anim
             || result_anim
             || live_anim
+            || self.motion.is_active()
+            || self.pending_breakthrough.is_some()
             || self.analyzing
             || self.reanalyze_pending
             || self.toast_until.is_some()
@@ -456,6 +661,12 @@ impl<H: PlatformHost> StudioController<H> {
         self.drain_host_events(ui);
 
         let now = Instant::now();
+        let dt = self
+            .last_tick_at
+            .map(|prev| now.duration_since(prev).as_secs_f32().clamp(0.005, 0.05))
+            .unwrap_or(0.02);
+        self.last_tick_at = Some(now);
+
         if let Some(until) = self.toast_until {
             if now >= until {
                 self.toast_until = None;
@@ -496,19 +707,22 @@ impl<H: PlatformHost> StudioController<H> {
 
         let modals = ui.global::<ModalState>();
         if self.mode == 0
+            && !self.focus_mode
             && !modals.get_show_settings()
             && !modals.get_show_help()
             && !modals.get_show_onboarding()
         {
             self.anim_phase += 0.045;
             let scale = self.chart_scale(ui);
-            let wave = render_welcome_wave_scaled(
-                WELCOME_DIMS.0,
-                WELCOME_DIMS.1,
-                scale,
-                self.prefs.dark,
-                self.anim_phase,
-            );
+            let wave = vga_charts::palette::with_high_contrast(self.prefs.high_contrast, || {
+                render_welcome_wave_scaled(
+                    WELCOME_DIMS.0,
+                    WELCOME_DIMS.1,
+                    scale,
+                    self.prefs.dark,
+                    self.anim_phase,
+                )
+            });
             ui.set_welcome_wave_image(rendered_to_slint_image(wave));
         }
 
@@ -536,13 +750,16 @@ impl<H: PlatformHost> StudioController<H> {
                 match self.mode {
                     0 => {
                         let scale = self.chart_scale(ui);
-                        let wave = render_welcome_wave_scaled(
-                            WELCOME_DIMS.0,
-                            WELCOME_DIMS.1,
-                            scale,
-                            self.prefs.dark,
-                            self.anim_phase,
-                        );
+                        let wave =
+                            vga_charts::palette::with_high_contrast(self.prefs.high_contrast, || {
+                                render_welcome_wave_scaled(
+                                    WELCOME_DIMS.0,
+                                    WELCOME_DIMS.1,
+                                    scale,
+                                    self.prefs.dark,
+                                    self.anim_phase,
+                                )
+                            });
                         ui.set_welcome_wave_image(rendered_to_slint_image(wave));
                     }
                     1 if self.result.is_some() => {
@@ -578,17 +795,23 @@ impl<H: PlatformHost> StudioController<H> {
             self.sync_playback_visuals(ui, true);
         }
 
-        // Live 24-LED meter smooth animation (20ms, wait-free atomics)
-        if self.mode == 2 {
+        // Live 24-LED meter & clipping alert (works in both Live Studio and Focus Mirror!)
+        if self.mode == 2 || self.focus_mode {
             let cap = self.host.capture_shared();
             if self.is_capturing_effective() {
                 self.display_rms = cap.smooth_rms();
                 self.display_peak = cap.peak_lvl();
+                if self.display_peak >= 0.98 {
+                    self.motion.trigger_clip_alert(true);
+                }
                 self.sync_live_meter(ui);
             } else if ui.get_live_active() {
                 self.host.stop_live_mic();
-                self.live_active_flag = false;
+                self.clear_live_capture_state();
                 self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
+                if self.result.is_some() {
+                    self.dirty.insert(DirtyFlags::RESULT_MODELS);
+                }
                 self.sync_to_ui(ui);
             } else if self.display_rms > 0.0005 || self.display_peak > 0.0005 {
                 self.display_rms *= 0.80;
@@ -601,6 +824,21 @@ impl<H: PlatformHost> StudioController<H> {
                 }
                 self.sync_live_meter(ui);
             }
+        }
+
+        // Step deterministic Optical Kinetic MotionEngine & update live canvases
+        self.sync_motion_inputs(ui);
+        if let Some(is_gold) = self.pending_breakthrough.take() {
+            let origin = self.motion.scene.orb_center;
+            let target = self.motion.scene.rail_journey;
+            self.motion.trigger_breakthrough(origin, target, is_gold);
+        }
+        if self.motion.step(dt) {
+            ui.global::<Theme>()
+                .set_alert_blend(self.motion.scene.alert_blend);
+            let res_g = ui.global::<ResultState>();
+            res_g.set_clip_alert_active(self.motion.scene.clip_alert);
+            self.render_kinetic_canvases_to_ui(ui, false);
         }
     }
 }

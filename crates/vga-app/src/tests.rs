@@ -79,13 +79,19 @@ fn test_prefs_ini_roundtrip_and_invalid_values() {
         ui_scale_pct: 150,
         prompt_idx: 0,
         android_mic_mode: 1,
+        accent_variant: "velvet".to_string(),
+        high_contrast: true,
+        glow_intensity: "subtle".to_string(),
+        compact_density: true,
+        compact_hero: true,
+        inspector_open: true,
     };
     let ini = p.serialize_ini();
     let parsed = AppPrefs::parse_ini(&ini);
     assert_eq!(parsed, p);
 
     // Invalid/malicious fields safely fall back to defaults
-    let bad = "lang=../../etc\ntheme=neon\nexpl=evil\nidentity=admin\ngate_idx=99\nauto_stop=999\nscale=9999\nmic_mode=7\n";
+    let bad = "lang=../../etc\ntheme=neon\nexpl=evil\nidentity=admin\ngate_idx=99\nauto_stop=999\nscale=9999\nmic_mode=7\naccent=rainbow\nglow=mega\n";
     let safe = AppPrefs::parse_ini(bad);
     assert_eq!(safe.lang, "en");
     assert!(safe.dark);
@@ -95,6 +101,12 @@ fn test_prefs_ini_roundtrip_and_invalid_values() {
     assert_eq!(safe.auto_stop_s, 0);
     assert_eq!(safe.ui_scale_pct, 175); // normalized to highest valid preset
     assert_eq!(safe.android_mic_mode, 0);
+    assert_eq!(safe.accent_variant, "prism");
+    assert_eq!(safe.glow_intensity, "vivid");
+    assert!(!safe.high_contrast);
+    assert!(!safe.compact_density);
+    assert!(!safe.compact_hero);
+    assert!(!safe.inspector_open);
 }
 
 #[test]
@@ -111,6 +123,12 @@ fn test_prefs_reset_preserves_lang_and_goal() {
         ui_scale_pct: 175,
         prompt_idx: 3,
         android_mic_mode: 1,
+        accent_variant: "aurora".to_string(),
+        high_contrast: true,
+        glow_intensity: "ultra".to_string(),
+        compact_density: true,
+        compact_hero: true,
+        inspector_open: true,
     };
     let reset = custom.reset_defaults_preserving_lang_and_goal();
     assert_eq!(reset.lang, "de");
@@ -123,6 +141,12 @@ fn test_prefs_reset_preserves_lang_and_goal() {
     assert!(reset.auto_boost);
     assert_eq!(reset.ui_scale_pct, 100);
     assert_eq!(reset.android_mic_mode, 0);
+    assert_eq!(reset.accent_variant, "prism");
+    assert!(!reset.high_contrast);
+    assert_eq!(reset.glow_intensity, "vivid");
+    assert!(!reset.compact_density);
+    assert!(!reset.compact_hero);
+    assert!(!reset.inspector_open);
 }
 
 #[cfg(feature = "desktop")]

@@ -400,8 +400,12 @@ impl<H: PlatformHost> StudioController<H> {
         let mut pcm = cap.clone_all_pcm();
         let li = lang_idx(&self.prefs.lang);
         if pcm.len() < 11025 {
+            self.clear_live_capture_state();
             self.set_toast(ui_str(li, U_SHORT_REC), true, 4000);
             self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
+            if self.result.is_some() {
+                self.dirty.insert(DirtyFlags::RESULT_MODELS);
+            }
             self.sync_to_ui(ui);
             return;
         }
@@ -546,9 +550,13 @@ impl<H: PlatformHost> StudioController<H> {
                 self.worker_rx = None;
                 self.analyzing = false;
                 self.pending_uri = None;
+                self.clear_live_capture_state();
                 ui.set_is_analyzing(false);
                 self.set_toast("Analysis worker terminated unexpectedly.", true, 5000);
                 self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
+                if self.result.is_some() {
+                    self.dirty.insert(DirtyFlags::RESULT_MODELS);
+                }
                 self.sync_to_ui(ui);
                 return true;
             }
@@ -606,8 +614,37 @@ impl<H: PlatformHost> StudioController<H> {
 
                 if is_reanalysis {
                     self.refresh_active_drill();
+                    if self.breakthrough_active
+                        && !crate::motion::is_female_pct_in_goal(
+                            res.female_pct as f32,
+                            self.goal_mode_code(),
+                        )
+                    {
+                        self.breakthrough_active = false;
+                    }
                     self.take_ring.update_current_result(res, proc_ms);
                 } else {
+                    let prev_take_pct = self
+                        .take_ring
+                        .takes
+                        .last()
+                        .map(|t| t.res.female_pct as f32);
+                    let new_pct = res.female_pct as f32;
+                    let goal_mode = self.goal_mode_code();
+                    let in_goal = crate::motion::is_female_pct_in_goal(new_pct, goal_mode);
+                    let improved = match (goal_mode, prev_take_pct) {
+                        (1, Some(p)) => new_pct > p + 2.0,
+                        (2, Some(p)) => new_pct < p - 2.0,
+                        (3, Some(p)) => (new_pct - 50.0).abs() + 2.0 < (p - 50.0).abs(),
+                        _ => false,
+                    };
+                    let is_breakthrough = in_goal && (improved || self.take_ring.is_empty());
+                    self.breakthrough_active = is_breakthrough;
+
+                    if self.take_ring.len() >= vga_core::VGA_MAX_SESSION_TAKES {
+                        self.baseline_take_idx =
+                            self.baseline_take_idx.and_then(|bi| bi.checked_sub(1));
+                    }
                     self.take_ring.push_take(SessionTake {
                         res,
                         proc_ms,
@@ -618,10 +655,21 @@ impl<H: PlatformHost> StudioController<H> {
                         pcm_boost: self.pcm_boost.clone(),
                         sr: self.pcm_sr,
                     });
+
+                    // Defer breakthrough shockwave + Supernova Comet by 1 layout tick so `orb_center`
+                    // settles onto the Result view's Vocal Core before firing!
+                    if is_breakthrough || self.take_ring.len() >= 2 {
+                        self.pending_breakthrough = Some(is_breakthrough);
+                        self.motion.wake();
+                    }
                 }
 
                 self.clear_hovers();
                 if !is_reanalysis {
+                    if self.focus_mode {
+                        self.focus_mode = false;
+                        self.motion.set_focus_mode(false);
+                    }
                     self.mode = 1;
                     ui.invoke_scroll_content_top();
                 }
@@ -637,8 +685,12 @@ impl<H: PlatformHost> StudioController<H> {
                 self.analyzing = false;
                 ui.set_is_analyzing(false);
                 self.pending_uri = None;
+                self.clear_live_capture_state();
                 self.set_toast(e, true, 5000);
                 self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
+                if self.result.is_some() {
+                    self.dirty.insert(DirtyFlags::RESULT_MODELS);
+                }
             }
         }
         self.sync_to_ui(ui);

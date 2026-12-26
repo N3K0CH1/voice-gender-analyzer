@@ -106,8 +106,11 @@ echo "JDK:  $JDK_DIR"
 echo "SDK:  $SDK_DIR (android-35 / build-tools $(basename "$BT_DIR"))"
 echo "NDK:  $NDK_DIR"
 
-# 1. Regenerate unified Rust icons if missing or requested
-if [ ! -f "$AND_DIR/res/mipmap-xxxhdpi/ic_launcher.png" ] || [ "${REGEN_ANDROID_ICONS:-0}" = "1" ]; then
+# 1. Regenerate unified Rust icons if missing, stale vs vga-icon source, or requested
+if [ ! -f "$AND_DIR/res/mipmap-xxxhdpi/ic_launcher.png" ] \
+    || [ "$ROOT_DIR/crates/vga-icon/src/lib.rs" -nt "$AND_DIR/res/mipmap-xxxhdpi/ic_launcher.png" ] \
+    || [ "$ROOT_DIR/crates/vga-icon/src/bin/gen_android_icons.rs" -nt "$AND_DIR/res/mipmap-xxxhdpi/ic_launcher.png" ] \
+    || [ "${REGEN_ANDROID_ICONS:-0}" = "1" ]; then
     (
         cd "$ROOT_DIR"
         cargo run --quiet --profile qa -p vga-icon --features png --bin vga-gen-android-icons -- "$AND_DIR/res"
@@ -124,7 +127,16 @@ echo "=== Building Rust + Slint libvga_native.so (arm64-v8a, x86_64) ==="
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$LLVM_BIN/aarch64-linux-android24-clang"
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$LLVM_BIN/x86_64-linux-android24-clang"
 
-REMAP_FLAGS="--remap-path-prefix=${ROOT_DIR}=/vga --remap-path-prefix=${HOME}=/home/builder"
+ROOT_REAL="$(cd "${ROOT_DIR}" && pwd -P)"
+HOME_REAL="$(cd "${HOME}" && pwd -P)"
+# Note: rustc applies --remap-path-prefix in reverse (last-match-wins) order, so broad prefixes
+# ($HOME, $CARGO_HOME) MUST precede the specific workspace prefix ($ROOT_DIR -> /vga).
+REMAP_FLAGS="--remap-path-prefix=${HOME}=/home/builder --remap-path-prefix=${HOME_REAL}=/home/builder"
+if [ -n "${CARGO_HOME:-}" ]; then
+    CARGO_HOME_REAL="$(cd "${CARGO_HOME}" 2>/dev/null && pwd -P || printf '%s' "${CARGO_HOME}")"
+    REMAP_FLAGS="${REMAP_FLAGS} --remap-path-prefix=${CARGO_HOME}=/home/builder/.cargo --remap-path-prefix=${CARGO_HOME_REAL}=/home/builder/.cargo"
+fi
+REMAP_FLAGS="${REMAP_FLAGS} --remap-path-prefix=${ROOT_DIR}=/vga --remap-path-prefix=${ROOT_REAL}=/vga"
 # Enforce -Wl,--no-undefined so any NDK / prebuilt Skia libc++ ABI mismatch fails immediately at link time
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,--no-undefined -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=android -C link-arg=-Wl,--build-id=none ${REMAP_FLAGS}"
 export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,--no-undefined -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=android -C link-arg=-Wl,--build-id=none ${REMAP_FLAGS}"
@@ -228,8 +240,14 @@ package_apk() {
     shift 2
     local STAGE="$BUILD_DIR/stage_${VARIANT}"
     rm -rf "$STAGE"
-    mkdir -p "$STAGE/lib"
+    mkdir -p "$STAGE/lib" "$STAGE/assets/licenses"
     cp "$BUILD_DIR/dex/classes.dex" "$STAGE/classes.dex"
+    cp "$ROOT_DIR/LICENSE" "$STAGE/assets/licenses/LICENSE"
+    cp "$ROOT_DIR/NOTICE" "$STAGE/assets/licenses/NOTICE"
+    cp "$ROOT_DIR/assets/fonts/OFL-SpaceGrotesk.txt" \
+       "$ROOT_DIR/assets/fonts/OFL-Inter.txt" \
+       "$ROOT_DIR/assets/fonts/OFL-JetBrainsMono.txt" \
+       "$STAGE/assets/licenses/"
     for ABI in "$@"; do
         cp -a "$BUILD_DIR/so/$ABI" "$STAGE/lib/$ABI"
     done
@@ -239,15 +257,17 @@ package_apk() {
     local ALIGNED="$BUILD_DIR/aligned_${VARIANT}.apk"
     cp "$BUILD_DIR/base_res.apk" "$UNALIGNED"
     (
+        export TZ=UTC
         cd "$STAGE"
         zip -q -X -u "$UNALIGNED" classes.dex
+        find assets -type f | LC_ALL=C sort | zip -q -X -u -@ "$UNALIGNED"
         find lib -type f | LC_ALL=C sort | zip -q -X -u -0 -@ "$UNALIGNED"
     )
     "$ZIPALIGN" -f -P 16 4 "$UNALIGNED" "$ALIGNED"
     mkdir -p "$(dirname "$OUT_APK")"
     local TMP_APK="${OUT_APK}.tmp.$$"
     rm -f "$TMP_APK" "${TMP_APK}.idsig"
-    if ! VGA_SIGN_PASS="$KEY_PASS" "$APKSIGNER" sign \
+    if ! TZ=UTC VGA_SIGN_PASS="$KEY_PASS" "$APKSIGNER" sign \
         --ks "$KEYSTORE" \
         --ks-key-alias "$KEY_ALIAS" \
         --ks-pass env:VGA_SIGN_PASS \

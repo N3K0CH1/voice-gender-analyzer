@@ -1,4 +1,4 @@
-// Tab 1: Voice Coach (Privacy-Gated Goal Picker + Guided Drills)
+// Vocal Core v3 — Tab 1: Voice Coach (Privacy-Gated Goal Picker + Calm Matte Drills + 1-Click Focus Mirror)
 
 import { Theme } from "../theme.slint";
 import { CoachCardItem } from "../types.slint";
@@ -11,35 +11,37 @@ export component CoachingTab inherits VerticalLayout {
 
     private property <bool> compact: LayoutState.compact-layout;
 
-    spacing: 14px;
+    spacing: Theme.card-gap;
 
     StudioCard {
         VerticalLayout {
-            padding: 16px;
+            padding: Theme.card-pad;
             spacing: 10px;
-            Text { text: I18n.s.coach-title; color: Theme.text; font-size: 15px * Theme.scale; font-weight: 700; wrap: word-wrap; }
-            Text { text: I18n.s.coach-desc; color: Theme.muted; font-size: 12px * Theme.scale; wrap: word-wrap; }
+            Text { text: I18n.s.coach-title; font-family: Theme.font-display; color: Theme.text; font-size: 16px * min(Theme.scale, 1.25); font-weight: 700; wrap: word-wrap; }
+            Text { text: I18n.s.coach-desc; color: Theme.text-secondary; font-size: 12px * min(Theme.scale, 1.25); wrap: word-wrap; }
 
             HorizontalLayout {
                 spacing: 8px;
                 StudioButton {
                     horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
-                    min-height: LayoutState.mobile-layout ? 42px : 32px * Theme.scale;
+                    font-sz: 12px * min(Theme.scale, 1.2);
+                    min-height: LayoutState.mobile-layout ? 42px : 32px * min(Theme.scale, 1.2);
                     label: I18n.s.id-f;
-                    bg: PrefsState.identity == "female" ? Theme.female : Theme.sec-bg;
-                    hov-bg: PrefsState.identity == "female" ? Theme.female : Theme.sec-hov;
+                    bg: PrefsState.identity == "female" ? Theme.female-btn : Theme.sec-bg;
+                    hov-bg: PrefsState.identity == "female" ? Theme.female-btn.darker(0.08) : Theme.sec-hov;
                     fg: PrefsState.identity == "female" ? Theme.white : Theme.text;
-                    bdr: PrefsState.identity == "female" ? Theme.female : Theme.card-border;
+                    bdr: PrefsState.identity == "female" ? Theme.female-btn : Theme.card-border;
                     clicked => { AppActions.set-identity("female"); }
                 }
                 StudioButton {
                     horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
-                    min-height: LayoutState.mobile-layout ? 42px : 32px * Theme.scale;
+                    font-sz: 12px * min(Theme.scale, 1.2);
+                    min-height: LayoutState.mobile-layout ? 42px : 32px * min(Theme.scale, 1.2);
                     label: I18n.s.id-m;
-                    bg: PrefsState.identity == "male" ? Theme.male : Theme.sec-bg;
-                    hov-bg: PrefsState.identity == "male" ? Theme.male : Theme.sec-hov;
+                    bg: PrefsState.identity == "male" ? Theme.male-btn : Theme.sec-bg;
+                    hov-bg: PrefsState.identity == "male" ? Theme.male-btn.darker(0.08) : Theme.sec-hov;
                     fg: PrefsState.identity == "male" ? Theme.white : Theme.text;
-                    bdr: PrefsState.identity == "male" ? Theme.male : Theme.card-border;
+                    bdr: PrefsState.identity == "male" ? Theme.male-btn : Theme.card-border;
                     clicked => { AppActions.set-identity("male"); }
                 }
             }
@@ -47,7 +49,8 @@ export component CoachingTab inherits VerticalLayout {
                 spacing: 8px;
                 StudioButton {
                     horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
-                    min-height: LayoutState.mobile-layout ? 42px : 32px * Theme.scale;
+                    font-sz: 12px * min(Theme.scale, 1.2);
+                    min-height: LayoutState.mobile-layout ? 42px : 32px * min(Theme.scale, 1.2);
                     label: I18n.s.id-nb;
                     bg: PrefsState.identity == "nonbinary" ? Theme.nb-btn : Theme.sec-bg;
                     hov-bg: PrefsState.identity == "nonbinary" ? Theme.nb-btn-hov : Theme.sec-hov;
@@ -57,7 +60,8 @@ export component CoachingTab inherits VerticalLayout {
                 }
                 StudioButton {
                     horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
-                    min-height: LayoutState.mobile-layout ? 42px : 32px * Theme.scale;
+                    font-sz: 12px * min(Theme.scale, 1.2);
+                    min-height: LayoutState.mobile-layout ? 42px : 32px * min(Theme.scale, 1.2);
                     label: I18n.s.hide-tips;
                     bg: Theme.sec-bg; hov-bg: Theme.sec-hov; fg: Theme.muted; bdr: Theme.card-border;
                     clicked => { AppActions.set-identity(""); }
@@ -82,8 +86,9 @@ export component CoachingTab inherits VerticalLayout {
 
     if PrefsState.identity != "": Text {
         text: goal-heading;
+        font-family: Theme.font-display;
         color: Theme.text;
-        font-size: 14.5px * Theme.scale;
+        font-size: 15px * min(Theme.scale, 1.25);
         font-weight: 700;
         wrap: word-wrap;
     }
@@ -93,21 +98,23 @@ export component CoachingTab inherits VerticalLayout {
         for c in items: StudioCard {
             accent-top: c.badge-kind == 0 ? Theme.coral : (c.badge-kind == 1 ? Theme.overlap : Theme.green);
             VerticalLayout {
-                padding: 16px;
-                spacing: 8px;
+                padding: Theme.card-pad;
+                spacing: 9px;
 
                 HorizontalLayout {
                     spacing: 10px;
                     PillBadge {
                         label: c.badge-text;
+                        mono: true;
                         bg: c.badge-kind == 0 ? Theme.coral-bg : (c.badge-kind == 1 ? Theme.overlap-bg : Theme.green-bg);
                         fg: c.badge-kind == 0 ? Theme.coral : (c.badge-kind == 1 ? Theme.overlap : Theme.green);
                         bdr: c.badge-kind == 0 ? Theme.coral : (c.badge-kind == 1 ? Theme.overlap : Theme.green);
                     }
                     Text {
                         text: c.title;
+                        font-family: Theme.font-display;
                         color: Theme.text;
-                        font-size: 14px * Theme.scale;
+                        font-size: 14.5px * min(Theme.scale, 1.25);
                         font-weight: 700;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
@@ -118,50 +125,75 @@ export component CoachingTab inherits VerticalLayout {
                 if !compact: HorizontalLayout {
                     spacing: 8px;
                     alignment: start;
-                    if c.current-label != "": PillBadge { label: c.current-label; bg: Theme.sec-bg; fg: Theme.text; bdr: Theme.card-border; }
-                    if c.target-label != "": PillBadge { label: "→  " + c.target-label; bg: Theme.green-bg; fg: Theme.green; bdr: Theme.green; }
+                    if c.current-label != "": PillBadge { label: c.current-label; mono: true; bg: Theme.inset-bg; fg: Theme.text; bdr: Theme.card-border; }
+                    if c.target-label != "": PillBadge { label: "→  " + c.target-label; mono: true; bg: Theme.green-bg; fg: Theme.green; bdr: Theme.green.with-alpha(0.55); }
                 }
                 if compact: VerticalLayout {
                     spacing: 6px;
                     if c.current-label != "": Rectangle {
-                        border-radius: 8px; background: Theme.sec-bg; border-width: 1px; border-color: Theme.card-border;
+                        border-radius: 8px; background: Theme.inset-bg; border-width: 1px; border-color: Theme.card-border;
                         VerticalLayout {
                             padding-left: 10px; padding-right: 10px; padding-top: 5px; padding-bottom: 5px;
-                            Text { text: c.current-label; color: Theme.text; font-size: 11px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                            Text { text: c.current-label; font-family: Theme.font-mono; color: Theme.text; font-size: 11px; font-weight: 700; wrap: word-wrap; }
                         }
                     }
                     if c.target-label != "": Rectangle {
                         border-radius: 8px; background: Theme.green-bg; border-width: 1px; border-color: Theme.green;
                         VerticalLayout {
                             padding-left: 10px; padding-right: 10px; padding-top: 5px; padding-bottom: 5px;
-                            Text { text: "→  " + c.target-label; color: Theme.green; font-size: 11px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                            Text { text: "→  " + c.target-label; font-family: Theme.font-mono; color: Theme.green; font-size: 11px; font-weight: 700; wrap: word-wrap; }
                         }
                     }
                 }
 
-                Text { text: c.advice; color: Theme.muted; font-size: 12px * Theme.scale; wrap: word-wrap; }
+                Text { text: c.advice; color: Theme.text-secondary; font-size: 12px * min(Theme.scale, 1.25); wrap: word-wrap; }
 
                 if c.drill-body != "": Rectangle {
-                    border-radius: 10px;
-                    background: Theme.win-bg;
+                    border-radius: 11px;
+                    background: Theme.inset-bg;
                     border-width: 1px;
                     border-color: Theme.card-border;
                     VerticalLayout {
-                        padding: 12px;
-                        spacing: 8px;
-                        Text { text: I18n.s.drill-lbl + ": " + c.drill-title; color: Theme.mint; font-size: 12px * Theme.scale; font-weight: 700; wrap: word-wrap; }
-                        Text { text: c.drill-body; color: Theme.text; font-size: 11.5px * Theme.scale; wrap: word-wrap; }
-                        HorizontalLayout {
-                            alignment: compact ? stretch : end;
+                        padding: 13px;
+                        spacing: 9px;
+                        Text { text: I18n.s.drill-lbl + ": " + c.drill-title; font-family: Theme.font-display; color: Theme.mint; font-size: 12.5px * min(Theme.scale, 1.2); font-weight: 700; wrap: word-wrap; }
+                        Text { text: c.drill-body; color: Theme.text; font-size: 12px * min(Theme.scale, 1.2); wrap: word-wrap; }
+                        if !compact: HorizontalLayout {
+                            alignment: end;
+                            spacing: 8px;
                             StudioButton {
-                                horizontal-stretch: compact ? 1 : 0;
+                                icon-kind: "mic";
+                                icon-sz: 13.5px;
+                                label: I18n.s.practice-live;
+                                min-height: 31px;
+                                font-sz: 11.5px;
+                                clicked => { AppActions.practice-drill(c.index); }
+                            }
+                            StudioButton {
+                                icon-kind: "focus";
+                                icon-sz: 13.5px;
+                                label: I18n.s.practice-focus;
+                                primary-cta: true;
+                                min-height: 31px;
+                                font-sz: 11.5px;
+                                clicked => { AppActions.practice-drill-focus(c.index); }
+                            }
+                        }
+                        if compact: VerticalLayout {
+                            spacing: 6px;
+                            StudioButton {
+                                icon-kind: "focus";
+                                label: I18n.s.practice-focus;
+                                primary-cta: true;
+                                min-height: 38px;
+                                font-sz: 11.5px;
+                                clicked => { AppActions.practice-drill-focus(c.index); }
+                            }
+                            StudioButton {
                                 icon-kind: "mic";
                                 label: I18n.s.practice-live;
-                                bg: Theme.primary-bg;
-                                hov-bg: Theme.primary-hov;
-                                fg: Theme.white;
-                                min-height: compact ? 36px : 30px * Theme.scale;
-                                font-sz: 11.5px * Theme.scale;
+                                min-height: 36px;
+                                font-sz: 11.5px;
                                 clicked => { AppActions.practice-drill(c.index); }
                             }
                         }

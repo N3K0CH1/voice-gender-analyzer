@@ -62,10 +62,16 @@ fn draw_vtl_ladder_core(
 
     let vals = [res.f1_median, res.f2_median, res.f3_median, res.f4_median];
 
+    let compact_rows = row_h < 44.0;
+    let norm_fs = if compact_rows { 8.5 } else { 9.5 };
+    let you_fs = if compact_rows { 9.0 } else { 10.0 };
+    let norm_dy = if compact_rows { 15.0 } else { 20.0 };
+    let you_dy = if compact_rows { 6.5 } else { 9.0 };
+
     for (i, &(lbl, m_norm, f_norm, max_hz)) in FORMANT_NORMS.iter().enumerate() {
         let val = vals[i];
         let ry = track_top + i as f32 * row_h;
-        let cy = ry + row_h * 0.45;
+        let cy = ry + row_h * 0.48;
         draw_text_c(c, lbl, x + 14.0, cy - 7.0, 30.0, 11.5, true, pal.text, TextAlign::Left);
 
         c.fill_round_rect(tx0, cy - 2.0, tw, 4.0, 2.0, pal.grid.opaque());
@@ -76,8 +82,8 @@ fn draw_vtl_ladder_core(
         c.fill_circle(xm, cy, 4.5, pal.male.opaque());
         c.fill_circle(xf, cy, 4.5, pal.female.opaque());
 
-        draw_text_c(c, &format!("M:{m_norm:.0}"), xm - 64.0, cy - 20.0, 62.0, 9.5, true, pal.male, TextAlign::Right);
-        draw_text_c(c, &format!("F:{f_norm:.0}"), xf + 4.0, cy - 20.0, 62.0, 9.5, true, pal.female, TextAlign::Left);
+        draw_text_c(c, &format!("M:{m_norm:.0}"), xm - 64.0, cy - norm_dy, 62.0, norm_fs, true, pal.male, TextAlign::Right);
+        draw_text_c(c, &format!("F:{f_norm:.0}"), xf + 4.0, cy - norm_dy, 62.0, norm_fs, true, pal.female, TextAlign::Left);
 
         if val.is_finite() && val > 0.0 {
             let xu = tx0 + ((val / max_hz) as f32).clamp(0.0, 1.0) * tw;
@@ -85,9 +91,9 @@ fn draw_vtl_ladder_core(
             c.fill_circle(xu, cy, 5.0, pal.needle.opaque());
             c.stroke_circle(xu, cy, 5.0, pal.mint.opaque(), 1.6);
             let you_s = format!("{}: {val:.0} Hz", ui_str(li, U_YOU_WORD));
-            let yw = measure_text_width(&you_s, 10.0, true);
+            let yw = measure_text_width(&you_s, you_fs, true);
             let ux = (xu - yw * 0.5).clamp(tx0, (tx0 + tw - yw).max(tx0));
-            draw_text_c(c, &you_s, ux, cy + 9.0, yw + 4.0, 10.0, true, pal.mint, TextAlign::Left);
+            draw_text_c(c, &you_s, ux, cy + you_dy, yw + 4.0, you_fs, true, pal.mint, TextAlign::Left);
         }
     }
 
@@ -122,10 +128,11 @@ fn draw_vtl_ladder_core(
         let lbl = format!("{:.2} cm", res.vtl_cm);
         let bw = measure_text_width(&lbl, 10.0, true) + 12.0;
         let bx = (xu - bw * 0.5).clamp(vx0, (vx0 + vw - bw).max(vx0));
+        let pill_y = (bar_y + bar_h + 20.0).min(y + h - 20.0);
         draw_pill_badge_c(
             c,
             bx,
-            bar_y + bar_h + 20.0,
+            pill_y,
             &lbl,
             10.0,
             pal.card_bg.opaque(),

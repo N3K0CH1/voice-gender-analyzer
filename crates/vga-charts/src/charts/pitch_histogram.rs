@@ -99,7 +99,7 @@ fn draw_pitch_histogram_static(
     }
 
     let xf = c.xform();
-    let draw_gauss = |c: &mut Canvas<'_>, mu: f64, sigma: f64, col: Rgb, label: &str| {
+    let draw_gauss_curve = |c: &mut Canvas<'_>, mu: f64, sigma: f64, col: Rgb| {
         let mut pb = PathBuilder::new();
         let steps = 120usize;
         for s in 0..=steps {
@@ -119,16 +119,42 @@ fn draw_pitch_histogram_static(
             paint.set_color(col.opaque());
             c.pm.stroke_path(&path, &paint, &Stroke { width: 1.9, ..Stroke::default() }, xf, None);
         }
-        let lx = x_of(mu);
-        draw_text_c(c, label, lx - 55.0, py0 + 6.0, 110.0, 10.0, true, col, TextAlign::Center);
     };
-    draw_gauss(c, 120.0, 18.0, pal.male, ui_str(li, U_TYP_MALE));
-    draw_gauss(c, 212.0, 22.0, pal.female, ui_str(li, U_TYP_FEMALE));
+    draw_gauss_curve(c, 120.0, 18.0, pal.male);
+    draw_gauss_curve(c, 212.0, 22.0, pal.female);
 
+    // Draw median needle BEFORE Gaussian reference labels so labels remain crisp and readable
     if res.f0_median.is_finite() && res.f0_median >= f_lo && res.f0_median <= f_hi {
         let mx = x_of(res.f0_median);
-        c.draw_line(mx, py0 + 2.0, mx, py0 + ph - 2.0, pal.needle.opaque(), 2.0);
+        c.draw_line(mx, py0 + 22.0, mx, py0 + ph - 2.0, pal.needle.opaque(), 2.0);
     }
+
+    let m_lbl = ui_str(li, U_TYP_MALE);
+    let f_lbl = ui_str(li, U_TYP_FEMALE);
+    let max_pill_tw = (pw * 0.46).max(40.0);
+    let mut fsz = 10.0f32;
+    let mut mw = crate::text::measure_text_width(m_lbl, fsz, true).min(max_pill_tw) + 12.0;
+    let mut fw = crate::text::measure_text_width(f_lbl, fsz, true).min(max_pill_tw) + 12.0;
+    if mw + fw + 8.0 > pw {
+        fsz = 8.5;
+        mw = crate::text::measure_text_width(m_lbl, fsz, true).min(max_pill_tw) + 10.0;
+        fw = crate::text::measure_text_width(f_lbl, fsz, true).min(max_pill_tw) + 10.0;
+    }
+    let mut lx_m = (x_of(120.0) - mw * 0.5).clamp(px0 + 2.0, (px0 + pw - mw - 2.0).max(px0 + 2.0));
+    let mut lx_f = (x_of(212.0) - fw * 0.5).clamp(px0 + 2.0, (px0 + pw - fw - 2.0).max(px0 + 2.0));
+    let mut ly_f = py0 + 3.0;
+    if lx_m + mw + 4.0 > lx_f {
+        lx_m = px0 + 2.0;
+        lx_f = (px0 + pw - fw - 2.0).max(px0 + 2.0);
+        if lx_m + mw + 4.0 > lx_f {
+            ly_f = py0 + 22.0;
+        }
+    }
+    let pill_h = if fsz < 9.5 { 15.0 } else { 17.0 };
+    c.fill_round_rect(lx_m, py0 + 3.0, mw, pill_h, 5.0, pal.chart_bg.color(220));
+    draw_text_c(c, m_lbl, lx_m + 4.0, py0 + 5.0, (mw - 8.0).max(8.0), fsz, true, pal.male, TextAlign::Center);
+    c.fill_round_rect(lx_f, ly_f, fw, pill_h, 5.0, pal.chart_bg.color(220));
+    draw_text_c(c, f_lbl, lx_f + 4.0, ly_f + 2.0, (fw - 8.0).max(8.0), fsz, true, pal.female, TextAlign::Center);
 
     (px0, py0, pw, ph, bins, max_bin, total_v)
 }

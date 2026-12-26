@@ -1,111 +1,324 @@
-// Pinned / Scrollable Verdict & Audio Transport Card (reads ResultState + PrefsState globals)
+// Vocal Core v3 — Vocal Core Horizon (Pinned/Scrollable Verdict + Inline Vocal Resonance Core + Collapse H + Audio Transport)
 
 import { Theme } from "../theme.slint";
 import { I18n, LayoutState, PrefsState, ModalState, ResultState, AppActions } from "../globals.slint";
-import { StudioCard, StudioButton, PillBadge, F2MBar, WaveformScrubber } from "../components.slint";
+import { StudioCard, StudioButton, PillBadge, F2MBar, WaveformScrubber, StudioIcon } from "../components.slint";
 
 export component VerdictTransportCard inherits StudioCard {
+    // Live DPI-exact center of the inline Vocal Resonance Core (for <0.5px GPU shockwaves & Supernova Comets!)
+    out property <length> orb-abs-x: self.absolute-position.x + (compact ? self.width / 2 : 59px);
+    out property <length> orb-abs-y: self.absolute-position.y + (compact ? 44px : 59px);
+    out property <bool> orb-visible: !collapsed;
+
     private property <bool> compact: LayoutState.compact-layout;
+    private property <bool> collapsed: !compact && PrefsState.compact-hero;
     private property <float> hdr-scale: compact ? min(Theme.scale, 1.2) : Theme.scale;
+    private property <color> verdict-col: ResultState.verdict-kind == 1
+        ? Theme.female
+        : (ResultState.verdict-kind == 2 ? Theme.male : Theme.overlap);
+    private property <color> verdict-bg: ResultState.verdict-kind == 1
+        ? Theme.female-bg
+        : (ResultState.verdict-kind == 2 ? Theme.male-bg : Theme.overlap-bg);
 
     show-radiance: true;
-    radius: 14px;
+    clip-content: false; // Critical: never freeze live BorrowedOpenGLTexture Vocal Core!
+    radius: 16px;
 
+    // Top Spectrum Hairline
     Rectangle {
-        x: 16px;
+        x: 18px;
         y: 0px;
-        width: parent.width - 32px;
-        height: 3px;
-        border-radius: 2px;
-        background: @linear-gradient(90deg, Theme.female 0%, #8B5CF6 50%, Theme.male 100%);
+        width: max(0px, parent.width - 36px);
+        height: 2.5px;
+        border-radius: 1.5px;
+        background: ResultState.goal-streak-active
+            ? Theme.gold-record-grad
+            : @linear-gradient(90deg, Theme.female 0%, Theme.purple-txt 50%, Theme.male 100%);
     }
 
+    // Unconditional root layout so Slint ALWAYS computes exact preferred-height (zero overlap!)
     VerticalLayout {
-        padding: compact ? 12px : 15px;
-        spacing: compact ? 8px : 10px;
+        padding: 0px;
+        spacing: 0px;
 
-        // Top Row: Female % | Verdict Pill + Metadata | Male %
-        if !compact: HorizontalLayout {
-            spacing: 12px;
-            alignment: space-between;
+        // ── Collapsed 62px Slim Horizon Bar (Desktop H toggle) ────────────────
+        if collapsed: HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 12px;
+        alignment: stretch;
 
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Text {
+                text: ResultState.female-pct-str;
+                font-family: Theme.font-display;
+                color: Theme.female;
+                font-size: 20px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
             VerticalLayout {
                 alignment: center;
-                Text { text: ResultState.female-pct-str; color: Theme.female; font-size: 30px * Theme.scale; font-weight: 800; }
-                Text { text: I18n.s.female-likelihood; color: Theme.muted; font-size: 10.5px * Theme.scale; font-weight: 600; overflow: elide; }
+                PillBadge {
+                    label: Theme.acoustic-shape(ResultState.verdict-kind) + " " + ResultState.verdict-text;
+                    bg: root.verdict-bg;
+                    fg: root.verdict-col;
+                    bdr: root.verdict-col.with-alpha(0.6);
+                    font-sz: 10.5px;
+                    height: 22px;
+                    pad-x: 9px;
+                }
+            }
+            Text {
+                text: ResultState.f0-hero-str;
+                font-family: Theme.font-mono;
+                color: Theme.text-secondary;
+                font-size: 11.5px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+
+        StudioButton {
+            icon-kind: ResultState.is-playing ? "pause" : "play";
+            icon-sz: 11px;
+            label: ResultState.is-playing ? I18n.s.pause-btn : I18n.s.play-btn;
+            enabled: ResultState.has-audio;
+            primary-cta: !ResultState.is-playing;
+            bg: ResultState.is-playing ? Theme.coral-btn : Theme.sec-bg;
+            hov-bg: ResultState.is-playing ? Theme.coral-btn.darker(0.10) : Theme.sec-hov;
+            fg: Theme.white;
+            min-height: 28px;
+            pad-x: 10px;
+            font-sz: 11px;
+            clicked => { AppActions.play-toggle(); }
+        }
+
+        WaveformScrubber {
+            horizontal-stretch: 1;
+            min-width: 100px;
+            height: 28px;
+            waveform-image: ResultState.waveform-image;
+            has-audio: ResultState.has-audio;
+            seek-transport(u, drag) => { AppActions.seek-transport(u, drag); }
+            scrubber-hover(u, h) => { AppActions.scrubber-hover(u, h); }
+        }
+
+        Text {
+            text: ResultState.play-time-label;
+            font-family: Theme.font-mono;
+            color: Theme.muted;
+            font-size: 10.5px;
+            vertical-alignment: center;
+        }
+
+        StudioButton {
+            icon-kind: "expand";
+            icon-sz: 13px;
+            tooltip: I18n.s.collapse-hero + " (H)";
+            min-width: 28px;
+            min-height: 28px;
+            pad-x: 4px;
+            clicked => { AppActions.toggle-compact-hero(); }
+        }
+    }
+
+        if !collapsed: VerticalLayout {
+            padding: compact ? 12px : (Theme.compact-density ? 12px : 15px);
+            spacing: compact ? 8px : 10px;
+
+        // Top Row (Wide Desktop): Inline Living Vocal Core + Female % + Center Verdict/Telemetry + Male % + Collapse Btn
+        if !compact: HorizontalLayout {
+            spacing: 14px;
+            alignment: space-between;
+
+            // Left: Inline Living Vocal Resonance Core (click opens Focus Mirror F!)
+            HorizontalLayout {
+                spacing: 14px;
+                alignment: start;
+
+                core-box := Rectangle {
+                    width: 88px;
+                    height: 88px;
+                    background: transparent;
+                    clip: false;
+                    accessible-role: button;
+                    accessible-label: I18n.s.focus-open;
+                    accessible-action-default => { AppActions.toggle-focus-mode(); }
+
+                    Image {
+                        source: ResultState.core-image;
+                        width: 100%;
+                        height: 100%;
+                        image-fit: contain;
+                        accessible-role: none;
+                    }
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { AppActions.toggle-focus-mode(); }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: ResultState.female-pct-str;
+                        font-family: Theme.font-display;
+                        color: Theme.female;
+                        font-size: 31px * min(Theme.scale, 1.25);
+                        font-weight: 700;
+                        letter-spacing: -0.6px;
+                    }
+                    Text {
+                        text: I18n.s.female-likelihood;
+                        color: Theme.muted;
+                        font-size: 10.5px * min(Theme.scale, 1.25);
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                }
             }
 
+            // Center: Verdict Pill + Confidence + Gold Breakthrough/Streak + Mono Acoustic Telemetry
             VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: center;
                 spacing: 5px;
+
                 HorizontalLayout {
                     alignment: center;
-                    spacing: 10px;
+                    spacing: 8px;
                     PillBadge {
-                        label: ResultState.verdict-text;
-                        bg: ResultState.verdict-kind == 1 ? Theme.female-bg : (ResultState.verdict-kind == 2 ? Theme.male-bg : Theme.overlap-bg);
-                        fg: ResultState.verdict-kind == 1 ? Theme.female : (ResultState.verdict-kind == 2 ? Theme.male : Theme.overlap);
-                        bdr: ResultState.verdict-kind == 1 ? Theme.female : (ResultState.verdict-kind == 2 ? Theme.male : Theme.overlap);
-                        font-sz: 12px * Theme.scale;
-                        pad-x: 14px;
+                        label: Theme.acoustic-shape(ResultState.verdict-kind) + " " + ResultState.verdict-text;
+                        bg: root.verdict-bg;
+                        fg: root.verdict-col;
+                        bdr: root.verdict-col.with-alpha(0.65);
+                        font-sz: 11.5px * min(Theme.scale, 1.25);
+                        pad-x: 13px;
+                    }
+                    if ResultState.goal-streak-active || ResultState.breakthrough-active: PillBadge {
+                        label: "✦ " + (ResultState.goal-streak-badge != "" ? ResultState.goal-streak-badge : I18n.s.breakthrough-lbl);
+                        mono: true;
+                        bg: Theme.gold-bg;
+                        fg: Theme.gold;
+                        bdr: Theme.gold;
+                        font-sz: 10.5px;
+                        pad-x: 10px;
                     }
                     Text {
                         text: "·  " + ResultState.conf-text;
                         color: Theme.muted;
-                        font-size: 12.5px * Theme.scale;
+                        font-size: 12px * min(Theme.scale, 1.25);
                         vertical-alignment: center;
                         overflow: elide;
                     }
                 }
+
                 Text {
                     text: ResultState.meta-subtitle;
-                    color: Theme.muted;
-                    font-size: 11.5px * Theme.scale;
+                    font-family: Theme.font-mono;
+                    color: Theme.text-secondary;
+                    font-size: 11px * min(Theme.scale, 1.2);
                     horizontal-alignment: center;
                     overflow: elide;
                 }
             }
 
-            VerticalLayout {
-                alignment: center;
-                Text { text: ResultState.male-pct-str; color: Theme.male; font-size: 30px * Theme.scale; font-weight: 800; horizontal-alignment: right; }
-                Text { text: I18n.s.male-likelihood; color: Theme.muted; font-size: 10.5px * Theme.scale; font-weight: 600; horizontal-alignment: right; overflow: elide; }
+            // Right: Male % + Collapse Horizon Button (H)
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: ResultState.male-pct-str;
+                        font-family: Theme.font-display;
+                        color: Theme.male;
+                        font-size: 31px * min(Theme.scale, 1.25);
+                        font-weight: 700;
+                        letter-spacing: -0.6px;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: I18n.s.male-likelihood;
+                        color: Theme.muted;
+                        font-size: 10.5px * min(Theme.scale, 1.25);
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: start;
+                    StudioButton {
+                        icon-kind: "collapse";
+                        icon-sz: 13px;
+                        tooltip: I18n.s.collapse-hero + " (H)";
+                        min-width: 26px;
+                        min-height: 26px;
+                        pad-x: 3px;
+                        radius: 8px;
+                        clicked => { AppActions.toggle-compact-hero(); }
+                    }
+                }
             }
         }
 
+        // Compact / Mobile Hero Header
         if compact: VerticalLayout {
             spacing: 6px;
             HorizontalLayout {
-                spacing: 12px;
+                spacing: 10px;
                 alignment: space-between;
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    Text { text: ResultState.female-pct-str; color: Theme.female; font-size: 26px * hdr-scale; font-weight: 800; }
-                    Text { text: I18n.s.female-likelihood; color: Theme.muted; font-size: 10px * hdr-scale; font-weight: 600; overflow: elide; }
+                    alignment: center;
+                    Text { text: ResultState.female-pct-str; font-family: Theme.font-display; color: Theme.female; font-size: 25px * hdr-scale; font-weight: 700; }
+                    Text { text: I18n.s.female-likelihood; color: Theme.muted; font-size: 9.5px * hdr-scale; font-weight: 600; overflow: elide; }
+                }
+                Rectangle {
+                    width: 64px; height: 64px; background: transparent;
+                    accessible-role: button;
+                    accessible-label: I18n.s.focus-open;
+                    accessible-action-default => { AppActions.toggle-focus-mode(); }
+                    Image { source: ResultState.core-image; width: 100%; height: 100%; image-fit: contain; accessible-role: none; }
+                    TouchArea { mouse-cursor: pointer; clicked => { AppActions.toggle-focus-mode(); } }
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    Text { text: ResultState.male-pct-str; color: Theme.male; font-size: 26px * hdr-scale; font-weight: 800; horizontal-alignment: right; }
-                    Text { text: I18n.s.male-likelihood; color: Theme.muted; font-size: 10px * hdr-scale; font-weight: 600; horizontal-alignment: right; overflow: elide; }
+                    alignment: center;
+                    Text { text: ResultState.male-pct-str; font-family: Theme.font-display; color: Theme.male; font-size: 25px * hdr-scale; font-weight: 700; horizontal-alignment: right; }
+                    Text { text: I18n.s.male-likelihood; color: Theme.muted; font-size: 9.5px * hdr-scale; font-weight: 600; horizontal-alignment: right; overflow: elide; }
                 }
             }
             HorizontalLayout {
                 alignment: center;
+                spacing: 6px;
                 PillBadge {
-                    label: ResultState.verdict-text;
-                    bg: ResultState.verdict-kind == 1 ? Theme.female-bg : (ResultState.verdict-kind == 2 ? Theme.male-bg : Theme.overlap-bg);
-                    fg: ResultState.verdict-kind == 1 ? Theme.female : (ResultState.verdict-kind == 2 ? Theme.male : Theme.overlap);
-                    bdr: ResultState.verdict-kind == 1 ? Theme.female : (ResultState.verdict-kind == 2 ? Theme.male : Theme.overlap);
-                    font-sz: 11.5px * hdr-scale;
-                    pad-x: 12px;
+                    label: Theme.acoustic-shape(ResultState.verdict-kind) + " " + ResultState.verdict-text;
+                    bg: root.verdict-bg; fg: root.verdict-col; bdr: root.verdict-col;
+                    font-sz: 11px * hdr-scale; pad-x: 11px;
+                }
+                if ResultState.goal-streak-active || ResultState.breakthrough-active: PillBadge {
+                    label: "✦ " + (ResultState.goal-streak-badge != "" ? ResultState.goal-streak-badge : I18n.s.breakthrough-lbl);
+                    mono: true; bg: Theme.gold-bg; fg: Theme.gold; bdr: Theme.gold;
+                    font-sz: 10px; pad-x: 8px;
                 }
             }
             Text { text: ResultState.conf-text; color: Theme.muted; font-size: 11px * hdr-scale; horizontal-alignment: center; overflow: elide; }
-            Text { text: ResultState.meta-subtitle; color: Theme.muted; font-size: 10.5px * hdr-scale; horizontal-alignment: center; overflow: elide; }
+            Text { text: ResultState.meta-subtitle; font-family: Theme.font-mono; color: Theme.muted; font-size: 10px * hdr-scale; horizontal-alignment: center; overflow: elide; }
         }
 
-        // Session Multi-Take Biofeedback Strip
+        // Session Multi-Take Biofeedback Delta Strip
         if ResultState.show-takes-strip && !compact: HorizontalLayout {
             alignment: space-between;
             spacing: 8px;
@@ -113,109 +326,80 @@ export component VerdictTransportCard inherits StudioCard {
             HorizontalLayout {
                 spacing: 6px;
                 alignment: start;
-                Text { text: ResultState.vs-take-label; color: Theme.muted; font-size: 11px * Theme.scale; font-weight: 600; vertical-alignment: center; }
+                Text { text: ResultState.vs-take-label; font-family: Theme.font-mono; color: Theme.muted; font-size: 11px * min(Theme.scale, 1.2); font-weight: 600; vertical-alignment: center; }
                 if ResultState.delta-pct-label != "": PillBadge {
-                    label: ResultState.delta-pct-label;
+                    label: ResultState.delta-pct-label; mono: true;
                     bg: ResultState.delta-pct-kind == 1 ? Theme.green-bg : (ResultState.delta-pct-kind == 2 ? Theme.coral-bg : Theme.sec-bg);
                     fg: ResultState.delta-pct-kind == 1 ? Theme.green : (ResultState.delta-pct-kind == 2 ? Theme.coral : Theme.muted);
-                    bdr: ResultState.delta-pct-kind == 1 ? Theme.green : (ResultState.delta-pct-kind == 2 ? Theme.coral : Theme.card-border);
+                    bdr: ResultState.delta-pct-kind == 1 ? Theme.green.with-alpha(0.55) : (ResultState.delta-pct-kind == 2 ? Theme.coral.with-alpha(0.55) : Theme.card-border);
                 }
                 if ResultState.delta-f0-label != "": PillBadge {
-                    label: ResultState.delta-f0-label;
+                    label: ResultState.delta-f0-label; mono: true;
                     bg: ResultState.delta-f0-kind == 1 ? Theme.green-bg : (ResultState.delta-f0-kind == 2 ? Theme.coral-bg : Theme.sec-bg);
                     fg: ResultState.delta-f0-kind == 1 ? Theme.green : (ResultState.delta-f0-kind == 2 ? Theme.coral : Theme.text);
-                    bdr: ResultState.delta-f0-kind == 1 ? Theme.green : (ResultState.delta-f0-kind == 2 ? Theme.coral : Theme.card-border);
+                    bdr: ResultState.delta-f0-kind == 1 ? Theme.green.with-alpha(0.55) : (ResultState.delta-f0-kind == 2 ? Theme.coral.with-alpha(0.55) : Theme.card-border);
                 }
                 if ResultState.delta-vtl-label != "": PillBadge {
-                    label: ResultState.delta-vtl-label;
+                    label: ResultState.delta-vtl-label; mono: true;
                     bg: ResultState.delta-vtl-kind == 1 ? Theme.green-bg : (ResultState.delta-vtl-kind == 2 ? Theme.coral-bg : Theme.sec-bg);
                     fg: ResultState.delta-vtl-kind == 1 ? Theme.green : (ResultState.delta-vtl-kind == 2 ? Theme.coral : Theme.mint);
-                    bdr: ResultState.delta-vtl-kind == 1 ? Theme.green : (ResultState.delta-vtl-kind == 2 ? Theme.coral : Theme.mint);
+                    bdr: ResultState.delta-vtl-kind == 1 ? Theme.green.with-alpha(0.55) : (ResultState.delta-vtl-kind == 2 ? Theme.coral.with-alpha(0.55) : Theme.mint.with-alpha(0.55));
                 }
             }
 
-            HorizontalLayout {
+            if !LayoutState.show-desktop-rail: HorizontalLayout {
                 spacing: 4px;
-                StudioButton { label: "<"; a11y-label: I18n.s.takes-title + " <"; enabled: ResultState.can-prev-take; min-width: 26px * Theme.scale; min-height: 24px * Theme.scale; pad-x: 4px; font-sz: 11px * Theme.scale; clicked => { AppActions.prev-take(); } }
+                StudioButton { label: "<"; a11y-label: I18n.s.takes-title + " <"; enabled: ResultState.can-prev-take; min-width: 26px; min-height: 24px; pad-x: 4px; font-sz: 11px; clicked => { AppActions.prev-take(); } }
                 StudioButton {
-                    label: ResultState.take-chip-label; has-chevron: true; min-height: 24px * Theme.scale; font-sz: 11px * Theme.scale; bdr: Theme.card-border;
+                    label: ResultState.take-chip-label; has-chevron: true; min-height: 24px; font-sz: 11px; bdr: Theme.card-border;
                     clicked => {
                         let next = !ModalState.show-takes-menu;
                         ModalState.close-popovers();
                         ModalState.show-takes-menu = next;
                     }
                 }
-                StudioButton { label: ">"; a11y-label: I18n.s.takes-title + " >"; enabled: ResultState.can-next-take; min-width: 26px * Theme.scale; min-height: 24px * Theme.scale; pad-x: 4px; font-sz: 11px * Theme.scale; clicked => { AppActions.next-take(); } }
+                StudioButton { label: ">"; a11y-label: I18n.s.takes-title + " >"; enabled: ResultState.can-next-take; min-width: 26px; min-height: 24px; pad-x: 4px; font-sz: 11px; clicked => { AppActions.next-take(); } }
             }
         }
 
         if ResultState.show-takes-strip && compact: VerticalLayout {
-            property <bool> tiny-w: LayoutState.inner-width < 390px;
             spacing: 6px;
-            Text { text: ResultState.vs-take-label; color: Theme.muted; font-size: 10.5px * hdr-scale; font-weight: 600; horizontal-alignment: center; overflow: elide; }
-            if !tiny-w: HorizontalLayout {
+            Text { text: ResultState.vs-take-label; font-family: Theme.font-mono; color: Theme.muted; font-size: 10px * hdr-scale; font-weight: 600; horizontal-alignment: center; overflow: elide; }
+            HorizontalLayout {
                 spacing: 5px;
                 alignment: center;
                 if ResultState.delta-pct-label != "": PillBadge {
-                    label: ResultState.delta-pct-label; font-sz: 10px * hdr-scale; pad-x: 6px;
+                    label: ResultState.delta-pct-label; mono: true; font-sz: 9.5px * hdr-scale; pad-x: 6px;
                     bg: ResultState.delta-pct-kind == 1 ? Theme.green-bg : (ResultState.delta-pct-kind == 2 ? Theme.coral-bg : Theme.sec-bg);
                     fg: ResultState.delta-pct-kind == 1 ? Theme.green : (ResultState.delta-pct-kind == 2 ? Theme.coral : Theme.muted);
                     bdr: ResultState.delta-pct-kind == 1 ? Theme.green : (ResultState.delta-pct-kind == 2 ? Theme.coral : Theme.card-border);
                 }
                 if ResultState.delta-f0-label != "": PillBadge {
-                    label: ResultState.delta-f0-label; font-sz: 10px * hdr-scale; pad-x: 6px;
+                    label: ResultState.delta-f0-label; mono: true; font-sz: 9.5px * hdr-scale; pad-x: 6px;
                     bg: ResultState.delta-f0-kind == 1 ? Theme.green-bg : (ResultState.delta-f0-kind == 2 ? Theme.coral-bg : Theme.sec-bg);
                     fg: ResultState.delta-f0-kind == 1 ? Theme.green : (ResultState.delta-f0-kind == 2 ? Theme.coral : Theme.text);
                     bdr: ResultState.delta-f0-kind == 1 ? Theme.green : (ResultState.delta-f0-kind == 2 ? Theme.coral : Theme.card-border);
                 }
                 if ResultState.delta-vtl-label != "": PillBadge {
-                    label: ResultState.delta-vtl-label; font-sz: 10px * hdr-scale; pad-x: 6px;
+                    label: ResultState.delta-vtl-label; mono: true; font-sz: 9.5px * hdr-scale; pad-x: 6px;
                     bg: ResultState.delta-vtl-kind == 1 ? Theme.green-bg : (ResultState.delta-vtl-kind == 2 ? Theme.coral-bg : Theme.sec-bg);
                     fg: ResultState.delta-vtl-kind == 1 ? Theme.green : (ResultState.delta-vtl-kind == 2 ? Theme.coral : Theme.mint);
                     bdr: ResultState.delta-vtl-kind == 1 ? Theme.green : (ResultState.delta-vtl-kind == 2 ? Theme.coral : Theme.mint);
                 }
             }
-            if tiny-w: VerticalLayout {
-                spacing: 4px;
-                HorizontalLayout {
-                    spacing: 5px;
-                    alignment: center;
-                    if ResultState.delta-pct-label != "": PillBadge {
-                        label: ResultState.delta-pct-label; font-sz: 10px * hdr-scale; pad-x: 6px;
-                        bg: ResultState.delta-pct-kind == 1 ? Theme.green-bg : (ResultState.delta-pct-kind == 2 ? Theme.coral-bg : Theme.sec-bg);
-                        fg: ResultState.delta-pct-kind == 1 ? Theme.green : (ResultState.delta-pct-kind == 2 ? Theme.coral : Theme.muted);
-                        bdr: ResultState.delta-pct-kind == 1 ? Theme.green : (ResultState.delta-pct-kind == 2 ? Theme.coral : Theme.card-border);
-                    }
-                    if ResultState.delta-f0-label != "": PillBadge {
-                        label: ResultState.delta-f0-label; font-sz: 10px * hdr-scale; pad-x: 6px;
-                        bg: ResultState.delta-f0-kind == 1 ? Theme.green-bg : (ResultState.delta-f0-kind == 2 ? Theme.coral-bg : Theme.sec-bg);
-                        fg: ResultState.delta-f0-kind == 1 ? Theme.green : (ResultState.delta-f0-kind == 2 ? Theme.coral : Theme.text);
-                        bdr: ResultState.delta-f0-kind == 1 ? Theme.green : (ResultState.delta-f0-kind == 2 ? Theme.coral : Theme.card-border);
-                    }
-                }
-                if ResultState.delta-vtl-label != "": HorizontalLayout {
-                    alignment: center;
-                    PillBadge {
-                        label: ResultState.delta-vtl-label; font-sz: 10px * hdr-scale; pad-x: 6px;
-                        bg: ResultState.delta-vtl-kind == 1 ? Theme.green-bg : (ResultState.delta-vtl-kind == 2 ? Theme.coral-bg : Theme.sec-bg);
-                        fg: ResultState.delta-vtl-kind == 1 ? Theme.green : (ResultState.delta-vtl-kind == 2 ? Theme.coral : Theme.mint);
-                        bdr: ResultState.delta-vtl-kind == 1 ? Theme.green : (ResultState.delta-vtl-kind == 2 ? Theme.coral : Theme.mint);
-                    }
-                }
-            }
-            HorizontalLayout {
+            if !LayoutState.show-desktop-rail: HorizontalLayout {
                 alignment: end;
                 spacing: 4px;
-                StudioButton { label: "<"; a11y-label: I18n.s.takes-title + " <"; enabled: ResultState.can-prev-take; min-width: LayoutState.mobile-layout ? 38px : 30px * hdr-scale; min-height: LayoutState.mobile-layout ? 36px : 28px * hdr-scale; pad-x: 4px; font-sz: 11px * hdr-scale; clicked => { AppActions.prev-take(); } }
+                StudioButton { label: "<"; a11y-label: I18n.s.takes-title + " <"; enabled: ResultState.can-prev-take; min-width: LayoutState.mobile-layout ? 38px : 30px; min-height: LayoutState.mobile-layout ? 36px : 28px; pad-x: 4px; font-sz: 11px; clicked => { AppActions.prev-take(); } }
                 StudioButton {
-                    label: ResultState.take-chip-label; has-chevron: true; min-height: LayoutState.mobile-layout ? 36px : 28px * hdr-scale; font-sz: 11px * hdr-scale; bdr: Theme.card-border;
+                    label: ResultState.take-chip-label; has-chevron: true; min-height: LayoutState.mobile-layout ? 36px : 28px; font-sz: 11px; bdr: Theme.card-border;
                     clicked => {
                         let next = !ModalState.show-takes-menu;
                         ModalState.close-popovers();
                         ModalState.show-takes-menu = next;
                     }
                 }
-                StudioButton { label: ">"; a11y-label: I18n.s.takes-title + " >"; enabled: ResultState.can-next-take; min-width: LayoutState.mobile-layout ? 38px : 30px * hdr-scale; min-height: LayoutState.mobile-layout ? 36px : 28px * hdr-scale; pad-x: 4px; font-sz: 11px * hdr-scale; clicked => { AppActions.next-take(); } }
+                StudioButton { label: ">"; a11y-label: I18n.s.takes-title + " >"; enabled: ResultState.can-next-take; min-width: LayoutState.mobile-layout ? 38px : 30px; min-height: LayoutState.mobile-layout ? 36px : 28px; pad-x: 4px; font-sz: 11px; clicked => { AppActions.next-take(); } }
             }
         }
 
@@ -227,14 +411,14 @@ export component VerdictTransportCard inherits StudioCard {
                 show-ghost: ResultState.show-ghost;
                 ghost-pos: ResultState.ghost-pos;
                 goal-mode: PrefsState.goal-mode;
-                bar-h: 14px * Theme.scale;
+                bar-h: 13px * min(Theme.scale, 1.2);
                 large-needle: true;
             }
             HorizontalLayout {
                 spacing: 4px;
-                Text { text: I18n.s.gauge-l; color: Theme.female; font-size: (compact ? 10px : 11px) * hdr-scale; font-weight: 600; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
-                Text { text: I18n.s.gauge-m; color: Theme.muted;  font-size: (compact ? 10px : 11px) * hdr-scale; horizontal-alignment: center; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
-                Text { text: I18n.s.gauge-r; color: Theme.male;   font-size: (compact ? 10px : 11px) * hdr-scale; font-weight: 600; horizontal-alignment: right; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
+                Text { text: I18n.s.gauge-l; color: Theme.female; font-size: (compact ? 10px : 10.5px) * hdr-scale; font-weight: 600; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
+                Text { text: I18n.s.gauge-m; color: Theme.muted;  font-size: (compact ? 10px : 10.5px) * hdr-scale; horizontal-alignment: center; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
+                Text { text: I18n.s.gauge-r; color: Theme.male;   font-size: (compact ? 10px : 10.5px) * hdr-scale; font-weight: 600; horizontal-alignment: right; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
             }
         }
 
@@ -243,55 +427,66 @@ export component VerdictTransportCard inherits StudioCard {
             spacing: 10px;
             StudioButton {
                 icon-kind: ResultState.is-playing ? "pause" : "play";
-                icon-sz: 12px * Theme.scale;
+                icon-sz: 12px;
                 label: ResultState.is-playing ? I18n.s.pause-btn : I18n.s.play-btn;
+                font-sz: 12px * min(Theme.scale, 1.15);
                 enabled: ResultState.has-audio;
-                bg: ResultState.is-playing ? Theme.coral : Theme.primary-bg;
-                hov-bg: ResultState.is-playing ? Theme.coral : Theme.primary-hov;
+                primary-cta: !ResultState.is-playing;
+                bg: ResultState.is-playing ? Theme.coral-btn : Theme.sec-bg;
+                hov-bg: ResultState.is-playing ? Theme.coral-btn.darker(0.10) : Theme.sec-hov;
                 fg: Theme.white;
-                min-btn-width: 84px * min(Theme.scale, 1.25);
-                min-height: 30px * Theme.scale;
+                min-btn-width: 78px;
+                min-height: 30px;
                 clicked => { AppActions.play-toggle(); }
             }
             WaveformScrubber {
                 horizontal-stretch: 1;
-                min-width: 120px;
-                height: 30px * Theme.scale;
+                min-width: 84px;
+                height: 30px;
                 waveform-image: ResultState.waveform-image;
                 has-audio: ResultState.has-audio;
                 seek-transport(u, drag) => { AppActions.seek-transport(u, drag); }
                 scrubber-hover(u, h) => { AppActions.scrubber-hover(u, h); }
             }
-            Text { text: ResultState.play-time-label; color: Theme.muted; font-size: 11.5px * Theme.scale; vertical-alignment: center; }
+            Text {
+                text: ResultState.play-time-label;
+                font-family: Theme.font-mono;
+                color: Theme.muted;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
             HorizontalLayout {
                 spacing: 3px;
-                Text { text: I18n.s.goal-short + ":"; color: Theme.muted; font-size: 11px * Theme.scale; vertical-alignment: center; }
+                Text { text: I18n.s.goal-short + ":"; color: Theme.muted; font-size: 10.5px; vertical-alignment: center; }
                 for item in [
-                    { id: "female",    lbl: I18n.s.onb-female, col: Theme.female },
-                    { id: "male",      lbl: I18n.s.onb-male,   col: Theme.male },
+                    { id: "female",    lbl: I18n.s.onb-female, col: Theme.female-btn },
+                    { id: "male",      lbl: I18n.s.onb-male,   col: Theme.male-btn },
                     { id: "nonbinary", lbl: I18n.s.onb-nb,     col: Theme.nb-btn },
                 ]: StudioButton {
                     label: item.lbl;
-                    min-height: 26px * Theme.scale;
+                    shrinkable: true;
+                    min-height: 26px;
                     pad-x: 8px;
-                    radius: 6px;
-                    font-sz: 10.5px * Theme.scale;
+                    radius: 7px;
+                    font-sz: 10.5px;
                     bg: PrefsState.identity == item.id ? item.col : Theme.sec-bg;
-                    hov-bg: PrefsState.identity == item.id ? item.col : Theme.sec-hov;
+                    hov-bg: PrefsState.identity == item.id ? item.col.darker(0.08) : Theme.sec-hov;
                     fg: PrefsState.identity == item.id ? Theme.white : Theme.muted;
+                    bdr: PrefsState.identity == item.id ? item.col : Theme.card-border;
                     clicked => { AppActions.set-identity(item.id); }
                 }
             }
             StudioButton {
                 label: PrefsState.auto-boost ? I18n.s.boost-on : I18n.s.boost-off;
-                min-height: 26px * Theme.scale;
+                shrinkable: true;
+                min-height: 26px;
                 radius: 13px;
                 pad-x: 10px;
-                font-sz: 10.5px * Theme.scale;
+                font-sz: 10.5px;
                 bg: PrefsState.auto-boost ? Theme.green-bg : Theme.sec-bg;
                 hov-bg: Theme.sec-hov;
                 fg: PrefsState.auto-boost ? Theme.green : Theme.muted;
-                bdr: PrefsState.auto-boost ? Theme.green : Theme.card-border;
+                bdr: PrefsState.auto-boost ? Theme.green.with-alpha(0.55) : Theme.card-border;
                 clicked => { AppActions.toggle-boost(); }
             }
         }
@@ -305,8 +500,9 @@ export component VerdictTransportCard inherits StudioCard {
                     icon-sz: 12px * hdr-scale;
                     label: ResultState.is-playing ? I18n.s.pause-btn : I18n.s.play-btn;
                     enabled: ResultState.has-audio;
-                    bg: ResultState.is-playing ? Theme.coral : Theme.primary-bg;
-                    hov-bg: ResultState.is-playing ? Theme.coral : Theme.primary-hov;
+                    primary-cta: !ResultState.is-playing;
+                    bg: ResultState.is-playing ? Theme.coral-btn : Theme.sec-bg;
+                    hov-bg: ResultState.is-playing ? Theme.coral-btn.darker(0.10) : Theme.sec-hov;
                     fg: Theme.white;
                     font-sz: 11px * hdr-scale;
                     pad-x: 8px;
@@ -323,14 +519,14 @@ export component VerdictTransportCard inherits StudioCard {
                     seek-transport(u, drag) => { AppActions.seek-transport(u, drag); }
                     scrubber-hover(u, h) => { AppActions.scrubber-hover(u, h); }
                 }
-                Text { text: ResultState.play-time-label; color: Theme.muted; font-size: 10.5px * hdr-scale; vertical-alignment: center; }
+                Text { text: ResultState.play-time-label; font-family: Theme.font-mono; color: Theme.muted; font-size: 10px * hdr-scale; vertical-alignment: center; }
             }
             HorizontalLayout {
                 spacing: 4px;
                 Text { text: I18n.s.goal-short + ":"; color: Theme.muted; font-size: 10.5px * hdr-scale; vertical-alignment: center; }
                 for item in [
-                    { id: "female",    lbl: I18n.s.onb-female, col: Theme.female },
-                    { id: "male",      lbl: I18n.s.onb-male,   col: Theme.male },
+                    { id: "female",    lbl: I18n.s.onb-female, col: Theme.female-btn },
+                    { id: "male",      lbl: I18n.s.onb-male,   col: Theme.male-btn },
                     { id: "nonbinary", lbl: I18n.s.onb-nb,     col: Theme.nb-btn },
                 ]: StudioButton {
                     horizontal-stretch: 1;
@@ -342,7 +538,7 @@ export component VerdictTransportCard inherits StudioCard {
                     radius: 8px;
                     font-sz: 10.5px * hdr-scale;
                     bg: PrefsState.identity == item.id ? item.col : Theme.sec-bg;
-                    hov-bg: PrefsState.identity == item.id ? item.col : Theme.sec-hov;
+                    hov-bg: PrefsState.identity == item.id ? item.col.darker(0.08) : Theme.sec-hov;
                     fg: PrefsState.identity == item.id ? Theme.white : Theme.muted;
                     clicked => { AppActions.set-identity(item.id); }
                 }
@@ -363,5 +559,6 @@ export component VerdictTransportCard inherits StudioCard {
                 }
             }
         }
+    }
     }
 }

@@ -6,7 +6,8 @@ Only the latest release line receives active security updates:
 
 | Version | Supported |
 | :--- | :---: |
-| `v2.2.x` | :white_check_mark: |
+| `v3.0.x` | :white_check_mark: |
+| `v2.2.x` | :x: |
 | `v2.1.x` | :x: |
 | `v2.0.x` | :x: |
 | `v1.x` | :x: |
@@ -16,7 +17,7 @@ Only the latest release line receives active security updates:
 **Voice Gender & Acoustic Analyzer** is designed from the ground up as a **100% offline, zero-telemetry** acoustic studio:
 
 - **Zero Network Access:** The desktop and Android applications make no outbound network requests and collect zero analytics or crash reports. Android APKs declare only optional `RECORD_AUDIO` (`0` `INTERNET` permissions), `android:allowBackup="false"`, and API 31+ `dataExtractionRules` disabling cloud backup and device transfer.
-- **Hardened Untrusted Media Parsing:** All pure-Rust container/codec sanitizers (`crates/vga-core/src/decoders/sanitize/`) pre-validate WAV/ADPCM, FLAC, OGG/Vorbis, MP3, MP4/M4A/MOV, MKV/WebM, AIFF/AIFC, and ADTS headers with strict bounds and CPU/memory caps before invoking `Symphonia`. Core DSP, icon, and chart crates contain **zero `unsafe` blocks**.
+- **Hardened Untrusted Media Parsing:** All pure-Rust container/codec sanitizers (`crates/vga-core/src/decoders/sanitize/`) pre-validate WAV/ADPCM, FLAC, OGG/Vorbis, MP3, MP4/M4A/MOV, MKV/WebM, AIFF/AIFC, and ADTS headers with strict bounds and CPU/memory caps before invoking `Symphonia`. Core DSP, design-token, icon, and chart crates (`vga-core`, `vga-tokens`, `vga-icon`, `vga-charts`) contain **zero `unsafe` blocks**.
 - **Sandboxed Fallbacks:** Desktop `ffmpeg` fallback runs offline with `-protocol_whitelist file,pipe`, explicit format whitelisting, `O_NONBLOCK` regular-file verification, and a hard timeout. Android `content://` and `file://` URI loaders enforce canonical path and provider confinement (`validateReadableUri`).
 
 ## Verifying Official Release Artifacts

@@ -202,7 +202,7 @@ pub fn log_android(prio: i32, msg: &str) {
 #[cfg(target_os = "android")]
 pub enum LiveMicStart {
     Started(u64),
-    Rejected,
+    Rejected(u64),
     JniError,
 }
 
@@ -315,7 +315,7 @@ mod jni_impl {
                 Ok(v)
             }) {
                 Some(true) => LiveMicStart::Started(seq),
-                Some(false) => LiveMicStart::Rejected,
+                Some(false) => LiveMicStart::Rejected(seq),
                 None => LiveMicStart::JniError,
             }
         }
@@ -460,8 +460,8 @@ mod jni_impl {
             mime: &str,
             ok_msg: &str,
             err_msg: &str,
-        ) {
-            let _ = self.with_env("saveExport", |env, act| {
+        ) -> bool {
+            self.with_env("saveExport", |env, act| {
                 let arr = env.byte_array_from_slice(data)?;
                 let jname = env.new_string(filename)?;
                 let jmime = env.new_string(mime)?;
@@ -482,7 +482,8 @@ mod jni_impl {
                     ],
                 )?;
                 Ok(())
-            });
+            })
+            .is_some()
         }
 
         pub fn share_export(
@@ -492,8 +493,8 @@ mod jni_impl {
             mime: &str,
             title: &str,
             err_msg: &str,
-        ) {
-            let _ = self.with_env("shareExport", |env, act| {
+        ) -> bool {
+            self.with_env("shareExport", |env, act| {
                 let arr = env.byte_array_from_slice(data)?;
                 let jname = env.new_string(filename)?;
                 let jmime = env.new_string(mime)?;
@@ -514,7 +515,8 @@ mod jni_impl {
                     ],
                 )?;
                 Ok(())
-            });
+            })
+            .is_some()
         }
 
         pub fn copy_to_clipboard(&self, text: &str) -> bool {

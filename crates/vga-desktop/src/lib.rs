@@ -4,5 +4,6 @@
 //! Exposed cleanly so `cargo test --workspace` tests Desktop platform & CLI invariants directly.
 
 pub mod cli;
+pub mod gpu_renderer;
 pub mod platform;
 pub mod self_test;

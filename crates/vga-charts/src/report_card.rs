@@ -5,7 +5,8 @@ use vga_core::{
     build_beginner_summary, build_pillar_text, encode_png_opaque_rgba_mem, ext_str, hz_to_note,
     lang_idx, md_lbl, tr_conf, tr_verdict, ui_str, VgaResult, U_APP_TITLE, U_AX_PITCH, U_AX_SIB,
     U_AX_SOFT, U_AX_VOWEL, U_AX_VTL, U_DET_SEC1, U_FEMALE_LIKELIHOOD, U_FEMALE_W, U_GAUGE_L,
-    U_GAUGE_M, U_GAUGE_R, U_MALE_LIKELIHOOD, U_MALE_W, U_NA, U_NEUTRAL_W, U_RPT_DATE, U_RPT_FOOTER,
+    U_GAUGE_M, U_GAUGE_R, U_MALE_LIKELIHOOD, U_MALE_W, U_NA, U_NEUTRAL_W, U_NOT_MEASURED,
+    U_RPT_DATE, U_RPT_FOOTER,
     U_SUMMARY_TITLE, U_VOICED_WORD, VGA_APP_VERSION, X_AND_METRIC_JITTER_FRY,
 };
 use vga_icon::render_studio_icon_rgba;
@@ -16,7 +17,8 @@ use crate::charts::{
 };
 use crate::palette::{Canvas, Rgb, ThemePalette};
 use crate::text::{
-    draw_pill_badge_c, draw_text_c, draw_text_wrapped, measure_text_width, TextAlign,
+    draw_pill_badge_c, draw_text_c, draw_text_role_c, draw_text_wrapped, measure_text_width,
+    FontRole, TextAlign,
 };
 
 fn blit_straight_rgba_onto_pixmap(pm: &mut Pixmap, src_rgba: &[u8], sw: u32, sh: u32, dx: i32, dy: i32) {
@@ -72,11 +74,13 @@ pub fn render_report_card_png(
     pm.fill(pal.win_bg.opaque());
 
     let mut c = Canvas::new(&mut pm, 1.0);
-    let a_side: u8 = if dark { 24 } else { 34 };
-    let a_bot: u8 = if dark { 16 } else { 22 };
-    c.draw_radial_glow(W as f32 * 0.16, 150.0, 380.0, pal.female_glow, a_side);
-    c.draw_radial_glow(W as f32 * 0.84, 150.0, 380.0, pal.male_glow, a_side);
-    c.draw_radial_glow(W as f32 * 0.50, H as f32 - 40.0, 380.0, pal.iris_glow, a_bot);
+    if !pal.high_contrast {
+        let a_side: u8 = if dark { 24 } else { 34 };
+        let a_bot: u8 = if dark { 16 } else { 22 };
+        c.draw_radial_glow(W as f32 * 0.16, 150.0, 380.0, pal.female_glow, a_side);
+        c.draw_radial_glow(W as f32 * 0.84, 150.0, 380.0, pal.male_glow, a_side);
+        c.draw_radial_glow(W as f32 * 0.50, H as f32 - 40.0, 380.0, pal.iris_glow, a_bot);
+    }
 
     let mx = 32.0f32;
     let mw = 1336.0f32;
@@ -86,16 +90,18 @@ pub fn render_report_card_png(
     c.draw_studio_card(pal, mx, y, mw, 74.0, 8.0, pal.header_bg, pal.card_border);
     let icon = render_studio_icon_rgba(48);
     blit_straight_rgba_onto_pixmap(c.pm, &icon, 48, 48, (mx + 14.0) as i32, (y + 13.0) as i32);
-    draw_text_c(&mut c, ui_str(li, U_APP_TITLE), mx + 74.0, y + 14.0, 612.0, 17.0, true, pal.text, TextAlign::Left);
-    draw_text_c(
+    draw_text_role_c(&mut c, ui_str(li, U_APP_TITLE), mx + 74.0, y + 12.0, 612.0, 18.0, true, FontRole::Display, pal.text, 255, TextAlign::Left);
+    draw_text_role_c(
         &mut c,
         &format!("{VGA_APP_VERSION} · {}", res.filename),
         mx + 74.0,
         y + 41.0,
         612.0,
-        12.0,
+        11.5,
         false,
+        FontRole::Mono,
         pal.muted,
+        255,
         TextAlign::Left,
     );
     if !date_str.is_empty() {
@@ -132,18 +138,40 @@ pub fn render_report_card_png(
     );
     y += 86.0;
 
-    // 2. Verdict Hero Card (h = 136px)
+    // 2. Verdict Hero Card (h = 136px) — strictly clipped interior radial glows (no bleed over header!)
     c.draw_studio_card(pal, mx, y, mw, 136.0, 8.0, pal.card_bg, pal.card_border);
-    c.draw_radial_glow(mx + 120.0, y + 40.0, 220.0, pal.female_glow, 32);
-    c.draw_radial_glow(mx + mw - 120.0, y + 40.0, 220.0, pal.male_glow, 32);
+    if !pal.high_contrast {
+        if let Some(mut mask) = tiny_skia::Mask::new(W, H) {
+            if let Some(clip_path) = crate::palette::rounded_rect_path(mx + 1.0, y + 1.0, mw - 2.0, 134.0, 7.0) {
+                mask.fill_path(&clip_path, tiny_skia::FillRule::Winding, true, tiny_skia::Transform::identity());
+                for (gx, gc) in [(mx + 130.0, pal.female_glow), (mx + mw - 130.0, pal.male_glow)] {
+                    if let Some(sh) = tiny_skia::RadialGradient::new(
+                        tiny_skia::Point::from_xy(gx, y + 48.0),
+                        0.0,
+                        tiny_skia::Point::from_xy(gx, y + 48.0),
+                        200.0,
+                        vec![
+                            tiny_skia::GradientStop::new(0.0, gc.color(if pal.dark { 34 } else { 22 })),
+                            tiny_skia::GradientStop::new(1.0, gc.color(0)),
+                        ],
+                        tiny_skia::SpreadMode::Pad,
+                        tiny_skia::Transform::identity(),
+                    ) {
+                        let p = tiny_skia::Paint { shader: sh, anti_alias: true, ..Default::default() };
+                        c.pm.fill_path(&clip_path, &p, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), Some(&mask));
+                    }
+                }
+            }
+        }
+    }
     c.draw_f2m_gradient_bar(pal, mx + 2.0, y + 1.0, mw - 4.0, 3.0, 1.5);
 
     let fp = r.female_pct.clamp(0.0, 100.0);
     let mp = r.male_pct.clamp(0.0, 100.0);
-    draw_text_c(&mut c, &format!("{fp:.1}%"), mx + 24.0, y + 14.0, 260.0, 32.0, true, pal.female, TextAlign::Left);
+    draw_text_role_c(&mut c, &format!("{fp:.1}%"), mx + 24.0, y + 11.0, 260.0, 34.0, true, FontRole::Display, pal.female, 255, TextAlign::Left);
     draw_text_c(&mut c, ui_str(li, U_FEMALE_LIKELIHOOD), mx + 24.0, y + 54.0, 260.0, 10.5, true, pal.muted, TextAlign::Left);
 
-    draw_text_c(&mut c, &format!("{mp:.1}%"), mx + mw - 284.0, y + 14.0, 260.0, 32.0, true, pal.male, TextAlign::Right);
+    draw_text_role_c(&mut c, &format!("{mp:.1}%"), mx + mw - 284.0, y + 11.0, 260.0, 34.0, true, FontRole::Display, pal.male, 255, TextAlign::Right);
     draw_text_c(&mut c, ui_str(li, U_MALE_LIKELIHOOD), mx + mw - 284.0, y + 54.0, 260.0, 10.5, true, pal.muted, TextAlign::Right);
 
     let verdict = tr_verdict(r.scores.verdict_code, lang);
@@ -170,7 +198,7 @@ pub fn render_report_card_png(
         ui_str(li, U_NA).into()
     };
     let sub_meta = format!("F0 {f0_med:.1} Hz ({f0_note})  |  VTL {vtl_s}  |  SNR {snr:.1} dB");
-    draw_text_c(&mut c, &sub_meta, mx + 240.0, y + 48.0, mw - 480.0, 11.5, false, pal.muted, TextAlign::Center);
+    draw_text_role_c(&mut c, &sub_meta, mx + 240.0, y + 48.0, mw - 480.0, 11.0, false, FontRole::Mono, pal.muted, 255, TextAlign::Center);
 
     let gx = mx + 24.0;
     let gy = y + 82.0;
@@ -205,14 +233,21 @@ pub fn render_report_card_png(
     for i in 0..5 {
         let ry = pt_y + 7.0 + i as f32 * row_h;
         let pt = build_pillar_text(res, i, lang, expl_mode);
+        let summary_str = if r.scores.has_prob[i] {
+            pt.measured_summary.as_str()
+        } else if measure_text_width(&pt.measured_summary, 11.0, false) > 440.0 {
+            ui_str(li, U_NOT_MEASURED)
+        } else {
+            pt.measured_summary.as_str()
+        };
         draw_text_c(&mut c, &pt.short_name, mx + 16.0, ry + 7.0, 165.0, 11.5, true, pal.text, TextAlign::Left);
-        draw_text_c(&mut c, &pt.measured_summary, mx + 188.0, ry + 7.0, 445.0, 11.0, false, pal.muted, TextAlign::Left);
+        draw_text_c(&mut c, summary_str, mx + 188.0, ry + 7.0, 445.0, 11.0, false, pal.muted, TextAlign::Left);
         let bx = mx + 644.0;
         let by = ry + 11.0;
         let bw = 180.0f32;
-        if res.scores.has_prob[i] && res.scores.probs[i].is_finite() {
+        if r.scores.has_prob[i] && r.scores.probs[i].is_finite() {
             c.draw_f2m_gradient_bar(pal, bx, by, bw, 8.0, 4.0);
-            let p = res.scores.probs[i].clamp(0.0, 1.0);
+            let p = r.scores.probs[i].clamp(0.0, 1.0);
             let pnx = bx + ((1.0 - p) as f32) * bw;
             c.fill_round_rect(pnx - 3.0, by - 3.0, 6.0, 14.0, 2.0, pal.needle.opaque());
             let (disp_v, disp_lbl, col) = match mode {
@@ -347,16 +382,16 @@ pub fn render_report_card_png(
         }
     }
 
-    // Branding Footer (preserves GPL-3.0 Section 7(b) N3K0CH1 attribution)
+    // Branding Footer (preserves GPL-3.0 Section 7(b) N3K0CH1 attribution — non-overlapping left/right boxes)
     let fy = y + bot_h + 14.0;
-    draw_text_c(&mut c, ui_str(li, U_RPT_FOOTER), mx, fy, mw * 0.65, 11.0, true, pal.muted, TextAlign::Left);
+    draw_text_c(&mut c, ui_str(li, U_RPT_FOOTER), mx, fy, mw * 0.64, 11.0, true, pal.muted, TextAlign::Left);
     if !date_str.is_empty() {
         draw_text_c(
             &mut c,
             &format!("{}: {date_str}", ui_str(li, U_RPT_DATE)),
-            mx + mw * 0.5,
+            mx + mw * 0.66,
             fy,
-            mw * 0.5,
+            mw * 0.34,
             11.0,
             false,
             pal.muted,

@@ -1,4 +1,4 @@
-// Settings Modal (Desktop Hardware Controls + Android Mic Mode + Shared Studio Preferences)
+// Vocal Core v3 — Settings Modal (Mobile/Compact Modal + Full Optical Atmosphere & High Contrast Parity)
 
 import { Theme } from "../theme.slint";
 import { I18n, LayoutState, PrefsState, ModalState, AppActions } from "../globals.slint";
@@ -13,14 +13,212 @@ export component SettingsModal inherits ModalShell {
     header-title: I18n.s.set-title;
     close => { ModalState.show-settings = false; }
 
-    // GROUP 1: Appearance & Language
-    Text { text: I18n.s.set-grp1; color: Theme.text; font-size: 12.5px * Theme.scale; font-weight: 700; }
+    // GROUP 1: Appearance, Studio Atmospheres & Language
+    Text { text: I18n.s.set-grp1; font-family: Theme.font-display; color: Theme.text; font-size: 13px * Theme.scale; font-weight: 700; }
 
     StudioCard {
         radius: 12px;
         VerticalLayout {
             padding: 12px;
             spacing: 10px;
+
+            // Theme (Obsidian Studio vs Porcelain Paper — stacked vertically on mobile to prevent locale overflow!)
+            if !is-mobile: HorizontalLayout {
+                spacing: 8px;
+                Text { text: I18n.s.set-theme; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
+                StudioButton {
+                    label: I18n.s.theme-obsidian;
+                    min-btn-width: 112px;
+                    min-height: 30px;
+                    primary-cta: Theme.dark;
+                    font-sz: 11px;
+                    clicked => { AppActions.set-theme(true); }
+                }
+                StudioButton {
+                    label: I18n.s.theme-porcelain;
+                    min-btn-width: 112px;
+                    min-height: 30px;
+                    primary-cta: !Theme.dark;
+                    font-sz: 11px;
+                    clicked => { AppActions.set-theme(false); }
+                }
+            }
+            if is-mobile: VerticalLayout {
+                spacing: 6px;
+                Text { text: I18n.s.set-theme; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    StudioButton {
+                        horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                        label: I18n.s.theme-obsidian;
+                        min-height: 38px;
+                        pad-x: 6px;
+                        primary-cta: Theme.dark;
+                        font-sz: 11px;
+                        clicked => { AppActions.set-theme(true); }
+                    }
+                    StudioButton {
+                        horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                        label: I18n.s.theme-porcelain;
+                        min-height: 38px;
+                        pad-x: 6px;
+                        primary-cta: !Theme.dark;
+                        font-sz: 11px;
+                        clicked => { AppActions.set-theme(false); }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.divider; }
+
+            // 5 Studio Atmospheres (3+2 grid with color swatches on mobile; 5-up on tablet/desktop)
+            VerticalLayout {
+                spacing: 6px;
+                Text { text: I18n.s.set-atmosphere; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; }
+                if !is-mobile: HorizontalLayout {
+                    spacing: 5px;
+                    for atmo in [
+                        { id: "prism",  lbl: I18n.s.atmo-prism },
+                        { id: "aurora", lbl: I18n.s.atmo-aurora },
+                        { id: "velvet", lbl: I18n.s.atmo-velvet },
+                        { id: "mint",   lbl: I18n.s.atmo-mint },
+                        { id: "mono",   lbl: I18n.s.atmo-mono },
+                    ]: StudioButton {
+                        horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                        min-height: 28px;
+                        pad-x: 3px; font-sz: 10.5px;
+                        label: atmo.lbl;
+                        primary-cta: PrefsState.accent-variant == atmo.id;
+                        clicked => { AppActions.set-accent-variant(atmo.id); }
+                    }
+                }
+                if is-mobile: VerticalLayout {
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        for atmo in [
+                            { id: "prism",  lbl: I18n.s.atmo-prism,  ca: #22d3ee, cb: #e879f9 },
+                            { id: "aurora", lbl: I18n.s.atmo-aurora, ca: #34d399, cb: #6366f1 },
+                            { id: "velvet", lbl: I18n.s.atmo-velvet, ca: #fb7185, cb: #f59e0b },
+                        ]: Rectangle {
+                            property <bool> is-sel: PrefsState.accent-variant == atmo.id;
+                            horizontal-stretch: 1; min-width: 0px; height: 36px; border-radius: 9px;
+                            background: is-sel ? Theme.card-selected : Theme.inset-bg;
+                            border-width: is-sel ? 1.5px : 1px;
+                            border-color: is-sel ? atmo.ca : Theme.card-border;
+                            accessible-role: button;
+                            accessible-label: I18n.s.set-atmosphere + ": " + atmo.lbl;
+                            accessible-checked: is-sel;
+                            accessible-action-default => { AppActions.set-accent-variant(atmo.id); }
+                            HorizontalLayout {
+                                padding-left: 6px; padding-right: 6px; spacing: 5px; alignment: center;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: @linear-gradient(135deg, atmo.ca 0%, atmo.cb 100%); }
+                                }
+                                Text { text: atmo.lbl; font-size: 10.5px; font-weight: is-sel ? 700 : 600; color: is-sel ? Theme.text : Theme.text-secondary; vertical-alignment: center; overflow: elide; }
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { AppActions.set-accent-variant(atmo.id); } }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        for atmo in [
+                            { id: "mint", lbl: I18n.s.atmo-mint, ca: #2dd4bf, cb: #38bdf8 },
+                            { id: "mono", lbl: I18n.s.atmo-mono, ca: #e2e8f0, cb: #64748b },
+                        ]: Rectangle {
+                            property <bool> is-sel: PrefsState.accent-variant == atmo.id;
+                            horizontal-stretch: 1; min-width: 0px; height: 36px; border-radius: 9px;
+                            background: is-sel ? Theme.card-selected : Theme.inset-bg;
+                            border-width: is-sel ? 1.5px : 1px;
+                            border-color: is-sel ? atmo.ca : Theme.card-border;
+                            accessible-role: button;
+                            accessible-label: I18n.s.set-atmosphere + ": " + atmo.lbl;
+                            accessible-checked: is-sel;
+                            accessible-action-default => { AppActions.set-accent-variant(atmo.id); }
+                            HorizontalLayout {
+                                padding-left: 6px; padding-right: 6px; spacing: 5px; alignment: center;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: @linear-gradient(135deg, atmo.ca 0%, atmo.cb 100%); }
+                                }
+                                Text { text: atmo.lbl; font-size: 10.5px; font-weight: is-sel ? 700 : 600; color: is-sel ? Theme.text : Theme.text-secondary; vertical-alignment: center; overflow: elide; }
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { AppActions.set-accent-variant(atmo.id); } }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.divider; }
+
+            // WCAG AAA High Contrast Toggle
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: I18n.s.set-high-contrast; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; wrap: word-wrap; }
+                    Text { text: I18n.s.set-high-contrast-desc; color: Theme.muted; font-size: 10.5px * Theme.scale; wrap: word-wrap; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    ToggleSwitch { checked: PrefsState.high-contrast; a11y-label: I18n.s.set-high-contrast; toggled => { AppActions.set-high-contrast(!PrefsState.high-contrast); } }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.divider; }
+
+            // Glow Intensity
+            VerticalLayout {
+                spacing: 6px;
+                Text { text: I18n.s.set-glow; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; }
+                HorizontalLayout {
+                    spacing: 5px;
+                    for g in [
+                        { id: "none",   lbl: I18n.s.glow-none },
+                        { id: "subtle", lbl: I18n.s.glow-subtle },
+                        { id: "vivid",  lbl: I18n.s.glow-vivid },
+                        { id: "ultra",  lbl: I18n.s.glow-ultra },
+                    ]: StudioButton {
+                        horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                        min-height: is-mobile ? 36px : 28px;
+                        pad-x: 4px; font-sz: 10.5px;
+                        label: g.lbl;
+                        primary-cta: PrefsState.glow-intensity == g.id;
+                        clicked => { AppActions.set-glow-intensity(g.id); }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.divider; }
+
+            // Card Density (Desktop + Mobile full parity)
+            VerticalLayout {
+                spacing: 6px;
+                Text { text: I18n.s.set-density; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    StudioButton {
+                        horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                        min-height: is-mobile ? 36px : 28px;
+                        pad-x: 4px; font-sz: 10.5px;
+                        label: I18n.s.density-comfort;
+                        primary-cta: !PrefsState.compact-density;
+                        clicked => { AppActions.set-compact-density(false); }
+                    }
+                    StudioButton {
+                        horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                        min-height: is-mobile ? 36px : 28px;
+                        pad-x: 4px; font-sz: 10.5px;
+                        label: I18n.s.density-compact;
+                        primary-cta: PrefsState.compact-density;
+                        clicked => { AppActions.set-compact-density(true); }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.divider; }
 
             Text { text: I18n.s.set-lang; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; }
             if !is-mobile: VerticalLayout {
@@ -32,9 +230,7 @@ export component SettingsModal inherits ModalShell {
                         horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
                         min-height: 26px * Theme.scale; radius: 6px; pad-x: 4px; font-sz: 11px * Theme.scale;
                         label: idx < I18n.langs.length ? I18n.langs[idx].name : "";
-                        bg: (idx < I18n.langs.length && I18n.langs[idx].selected) ? Theme.primary-bg : Theme.sec-bg;
-                        hov-bg: (idx < I18n.langs.length && I18n.langs[idx].selected) ? Theme.primary-hov : Theme.sec-hov;
-                        fg: (idx < I18n.langs.length && I18n.langs[idx].selected) ? Theme.white : Theme.text;
+                        primary-cta: idx < I18n.langs.length && I18n.langs[idx].selected;
                         clicked => { AppActions.set-lang(idx); }
                     }
                 }
@@ -45,35 +241,7 @@ export component SettingsModal inherits ModalShell {
                 select-lang(idx) => { AppActions.set-lang(idx); }
             }
 
-            Rectangle { height: 1px; background: Theme.card-border; }
-
-            // Theme
-            HorizontalLayout {
-                spacing: 8px;
-                Text { text: I18n.s.set-theme; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
-                StudioButton {
-                    label: I18n.s.set-dark;
-                    min-btn-width: is-mobile ? 68px : 92px * Theme.scale;
-                    min-height: is-mobile ? 38px : 30px * Theme.scale;
-                    bg: Theme.dark ? Theme.primary-bg : Theme.sec-bg;
-                    hov-bg: Theme.dark ? Theme.primary-hov : Theme.sec-hov;
-                    fg: Theme.dark ? Theme.white : Theme.text;
-                    font-sz: 11.5px * Theme.scale;
-                    clicked => { AppActions.set-theme(true); }
-                }
-                StudioButton {
-                    label: I18n.s.set-light;
-                    min-btn-width: is-mobile ? 68px : 92px * Theme.scale;
-                    min-height: is-mobile ? 38px : 30px * Theme.scale;
-                    bg: !Theme.dark ? Theme.primary-bg : Theme.sec-bg;
-                    hov-bg: !Theme.dark ? Theme.primary-hov : Theme.sec-hov;
-                    fg: !Theme.dark ? Theme.white : Theme.text;
-                    font-sz: 11.5px * Theme.scale;
-                    clicked => { AppActions.set-theme(false); }
-                }
-            }
-
-            Rectangle { height: 1px; background: Theme.card-border; }
+            Rectangle { height: 1px; background: Theme.divider; }
 
             // Explanation Style
             VerticalLayout {
@@ -87,37 +255,29 @@ export component SettingsModal inherits ModalShell {
                         { id: "expert",   lbl: I18n.s.expl-exp },
                     ]: StudioButton {
                         horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
-                        min-height: is-mobile ? 38px : 30px * Theme.scale;
+                        min-height: is-mobile ? 38px : 30px;
                         label: item.lbl;
-                        bg: PrefsState.expl-mode == item.id ? Theme.primary-bg : Theme.sec-bg;
-                        hov-bg: PrefsState.expl-mode == item.id ? Theme.primary-hov : Theme.sec-hov;
-                        fg: PrefsState.expl-mode == item.id ? Theme.white : Theme.text;
-                        font-sz: 11px * Theme.scale;
+                        primary-cta: PrefsState.expl-mode == item.id;
+                        font-sz: 11px;
                         clicked => { AppActions.set-expl(item.id); }
                     }
                 }
             }
 
-            // Desktop-only UI Scale Presets (available even on narrow desktop windows!)
-            if show-desktop-hw: Rectangle { height: 1px; background: Theme.card-border; }
+            if show-desktop-hw: Rectangle { height: 1px; background: Theme.divider; }
             if show-desktop-hw: HorizontalLayout {
                 spacing: 5px;
                 Text { text: I18n.s.set-scale; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 2; min-width: 0px; overflow: elide; }
                 for sc in [100, 115, 125, 150, 175]: StudioButton {
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    preferred-width: 0px;
-                    label: sc + "%";
-                    pad-x: 4px;
-                    bg: PrefsState.scale-pct == sc ? Theme.primary-bg : Theme.sec-bg;
-                    hov-bg: PrefsState.scale-pct == sc ? Theme.primary-hov : Theme.sec-hov;
-                    fg: PrefsState.scale-pct == sc ? Theme.white : Theme.text;
-                    font-sz: 11px * min(Theme.scale, 1.3);
+                    horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+                    label: sc + "%"; pad-x: 4px;
+                    primary-cta: PrefsState.scale-pct == sc;
+                    font-sz: 11px;
                     clicked => { AppActions.set-scale(sc); }
                 }
             }
 
-            Rectangle { height: 1px; background: Theme.card-border; }
+            Rectangle { height: 1px; background: Theme.divider; }
 
             // Voice Identity / Coaching Goal
             VerticalLayout {
@@ -126,17 +286,17 @@ export component SettingsModal inherits ModalShell {
                 HorizontalLayout {
                     spacing: 6px;
                     for item in [
-                        { id: "female",    lbl: I18n.s.onb-female, col: Theme.female },
-                        { id: "male",      lbl: I18n.s.onb-male,   col: Theme.male },
+                        { id: "female",    lbl: I18n.s.onb-female, col: Theme.female-btn },
+                        { id: "male",      lbl: I18n.s.onb-male,   col: Theme.male-btn },
                         { id: "nonbinary", lbl: I18n.s.onb-nb,     col: Theme.nb-btn },
                     ]: StudioButton {
                         horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
-                        min-height: is-mobile ? 38px : 30px * Theme.scale;
+                        min-height: is-mobile ? 38px : 30px;
                         label: item.lbl;
                         bg: PrefsState.identity == item.id ? item.col : Theme.sec-bg;
-                        hov-bg: PrefsState.identity == item.id ? item.col : Theme.sec-hov;
+                        hov-bg: PrefsState.identity == item.id ? item.col.darker(0.08) : Theme.sec-hov;
                         fg: PrefsState.identity == item.id ? Theme.white : Theme.text;
-                        font-sz: 11px * Theme.scale;
+                        font-sz: 11px;
                         clicked => { AppActions.set-identity(item.id); }
                     }
                 }
@@ -145,7 +305,7 @@ export component SettingsModal inherits ModalShell {
     }
 
     // GROUP 2: Audio Input & Output
-    Text { text: I18n.s.set-grp2; color: Theme.text; font-size: 12.5px * Theme.scale; font-weight: 700; }
+    Text { text: I18n.s.set-grp2; font-family: Theme.font-display; color: Theme.text; font-size: 13px * Theme.scale; font-weight: 700; }
 
     StudioCard {
         radius: 12px;
@@ -155,36 +315,35 @@ export component SettingsModal inherits ModalShell {
 
             if show-desktop-hw: HorizontalLayout {
                 spacing: 6px;
-                Text { text: I18n.s.set-mic; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 2; min-width: 0px; overflow: elide; }
-                StudioButton { label: "<"; a11y-label: I18n.s.set-mic + " <"; min-width: 28px * min(Theme.scale, 1.3); pad-x: 4px; clicked => { AppActions.mic-prev(); } }
+                Text { text: I18n.s.set-mic; color: Theme.text; font-size: 12px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 2; min-width: 0px; overflow: elide; }
+                StudioButton { label: "<"; a11y-label: I18n.s.set-mic + " <"; min-width: 28px; min-height: 30px; font-sz: 12px; pad-x: 4px; clicked => { AppActions.mic-prev(); } }
                 Rectangle {
-                    horizontal-stretch: 3; min-width: 110px; height: 30px * Theme.scale; border-radius: 6px;
-                    background: Theme.win-bg; border-width: 1px; border-color: Theme.card-border;
-                    Text { text: PrefsState.mic-device-name; color: Theme.text; font-size: 11px * Theme.scale; horizontal-alignment: center; vertical-alignment: center; width: parent.width - 12px; x: 6px; height: parent.height; overflow: elide; }
+                    horizontal-stretch: 3; min-width: 110px; height: 30px; border-radius: 6px;
+                    background: Theme.input-bg; border-width: 1px; border-color: Theme.card-border;
+                    Text { text: PrefsState.mic-device-name; font-family: Theme.font-mono; color: Theme.text; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; width: parent.width - 12px; x: 6px; height: parent.height; overflow: elide; }
                 }
-                StudioButton { label: ">"; a11y-label: I18n.s.set-mic + " >"; min-width: 28px * min(Theme.scale, 1.3); pad-x: 4px; clicked => { AppActions.mic-next(); } }
+                StudioButton { label: ">"; a11y-label: I18n.s.set-mic + " >"; min-width: 28px; min-height: 30px; font-sz: 12px; pad-x: 4px; clicked => { AppActions.mic-next(); } }
             }
 
-            if show-desktop-hw: Rectangle { height: 1px; background: Theme.card-border; }
+            if show-desktop-hw: Rectangle { height: 1px; background: Theme.divider; }
 
             if show-desktop-hw: HorizontalLayout {
                 spacing: 6px;
-                Text { text: I18n.s.set-out; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 2; min-width: 0px; overflow: elide; }
-                StudioButton { label: "<"; a11y-label: I18n.s.set-out + " <"; min-width: 28px * min(Theme.scale, 1.3); pad-x: 4px; clicked => { AppActions.out-prev(); } }
+                Text { text: I18n.s.set-out; color: Theme.text; font-size: 12px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 2; min-width: 0px; overflow: elide; }
+                StudioButton { label: "<"; a11y-label: I18n.s.set-out + " <"; min-width: 28px; min-height: 30px; font-sz: 12px; pad-x: 4px; clicked => { AppActions.out-prev(); } }
                 Rectangle {
-                    horizontal-stretch: 3; min-width: 110px; height: 30px * Theme.scale; border-radius: 6px;
-                    background: Theme.win-bg; border-width: 1px; border-color: Theme.card-border;
-                    Text { text: PrefsState.out-device-name; color: Theme.text; font-size: 11px * Theme.scale; horizontal-alignment: center; vertical-alignment: center; width: parent.width - 12px; x: 6px; height: parent.height; overflow: elide; }
+                    horizontal-stretch: 3; min-width: 110px; height: 30px; border-radius: 6px;
+                    background: Theme.input-bg; border-width: 1px; border-color: Theme.card-border;
+                    Text { text: PrefsState.out-device-name; font-family: Theme.font-mono; color: Theme.text; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; width: parent.width - 12px; x: 6px; height: parent.height; overflow: elide; }
                 }
-                StudioButton { label: ">"; a11y-label: I18n.s.set-out + " >"; min-width: 28px * min(Theme.scale, 1.3); pad-x: 4px; clicked => { AppActions.out-next(); } }
+                StudioButton { label: ">"; a11y-label: I18n.s.set-out + " >"; min-width: 28px; min-height: 30px; font-sz: 12px; pad-x: 4px; clicked => { AppActions.out-next(); } }
             }
 
-            if show-desktop-hw: Rectangle { height: 1px; background: Theme.card-border; }
+            if show-desktop-hw: Rectangle { height: 1px; background: Theme.divider; }
 
-            // Android Microphone Mode: Voice Filter (OS NoiseSuppressor, no double-denoise) vs Raw / Studio (UNPROCESSED)
             if LayoutState.is-android: VerticalLayout {
                 spacing: 6px;
-                Text { text: I18n.s.set-mic; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; }
+                Text { text: I18n.s.set-mic; color: Theme.text; font-size: 12px; font-weight: 700; }
                 HorizontalLayout {
                     spacing: 6px;
                     for item in [
@@ -194,40 +353,37 @@ export component SettingsModal inherits ModalShell {
                         horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
                         min-height: 38px;
                         label: item.lbl;
-                        bg: PrefsState.android-mic-mode == item.m ? Theme.primary-bg : Theme.sec-bg;
-                        hov-bg: PrefsState.android-mic-mode == item.m ? Theme.primary-hov : Theme.sec-hov;
-                        fg: PrefsState.android-mic-mode == item.m ? Theme.white : Theme.text;
-                        font-sz: 11px * Theme.scale;
+                        primary-cta: PrefsState.android-mic-mode == item.m;
+                        font-sz: 11px;
                         clicked => { AppActions.set-android-mic-mode(item.m); }
                     }
                 }
                 Text {
                     text: PrefsState.android-mic-mode == 1 ? I18n.s.mic-mode-hint-raw : I18n.s.mic-mode-hint-filter;
                     color: Theme.muted;
-                    font-size: 11px * Theme.scale;
+                    font-size: 11px;
                     wrap: word-wrap;
                 }
             }
-            if LayoutState.is-android: Rectangle { height: 1px; background: Theme.card-border; }
+            if LayoutState.is-android: Rectangle { height: 1px; background: Theme.divider; }
 
-            // Auto-Boost Quiet Audio (Desktop + Android)
             HorizontalLayout {
                 spacing: 8px;
-                Text { text: I18n.s.set-boost; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                Text { text: I18n.s.set-boost; color: Theme.text; font-size: 12px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
                 ToggleSwitch { checked: PrefsState.auto-boost; a11y-label: I18n.s.set-boost; toggled => { AppActions.toggle-boost(); } }
             }
 
-            if show-desktop-hw: Rectangle { height: 1px; background: Theme.card-border; }
+            if show-desktop-hw: Rectangle { height: 1px; background: Theme.divider; }
             if show-desktop-hw: HorizontalLayout {
                 spacing: 8px;
-                Text { text: I18n.s.set-refr; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                StudioButton { label: I18n.s.refr-btn; font-sz: 11.5px * Theme.scale; clicked => { AppActions.refresh-devices(); } }
+                Text { text: I18n.s.set-refr; color: Theme.text; font-size: 12px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                StudioButton { label: I18n.s.refr-btn; font-sz: 11.5px; clicked => { AppActions.refresh-devices(); } }
             }
         }
     }
 
     // GROUP 3: Live Recording & Room Noise Filter
-    Text { text: I18n.s.set-grp3; color: Theme.text; font-size: 12.5px * Theme.scale; font-weight: 700; }
+    Text { text: I18n.s.set-grp3; font-family: Theme.font-display; color: Theme.text; font-size: 13px * Theme.scale; font-weight: 700; }
 
     StudioCard {
         radius: 12px;
@@ -237,7 +393,7 @@ export component SettingsModal inherits ModalShell {
 
             VerticalLayout {
                 spacing: 6px;
-                Text { text: I18n.s.set-auto; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; }
+                Text { text: I18n.s.set-auto; color: Theme.text; font-size: 12px; font-weight: 700; }
                 HorizontalLayout {
                     spacing: 5px;
                     for item in [
@@ -249,20 +405,18 @@ export component SettingsModal inherits ModalShell {
                     ]: StudioButton {
                         horizontal-stretch: item.sec == 0 ? 2 : 1;
                         min-width: 0px; preferred-width: 0px;
-                        min-height: is-mobile ? 38px : 30px * Theme.scale;
-                        label: item.lbl; pad-x: 4px; font-sz: 11px * Theme.scale;
-                        bg: PrefsState.auto-stop-s == item.sec ? Theme.primary-bg : Theme.sec-bg;
-                        hov-bg: PrefsState.auto-stop-s == item.sec ? Theme.primary-hov : Theme.sec-hov;
-                        fg: PrefsState.auto-stop-s == item.sec ? Theme.white : Theme.text;
+                        min-height: is-mobile ? 38px : 30px;
+                        label: item.lbl; pad-x: 4px; font-sz: 11px;
+                        primary-cta: PrefsState.auto-stop-s == item.sec;
                         clicked => { AppActions.set-autostop(item.sec); }
                     }
                 }
             }
 
-            Rectangle { height: 1px; background: Theme.card-border; }
+            Rectangle { height: 1px; background: Theme.divider; }
 
-            Text { text: I18n.s.set-gate; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 700; wrap: word-wrap; }
-            Text { text: I18n.s.set-gate-sub; color: Theme.muted; font-size: 11px * Theme.scale; wrap: word-wrap; }
+            Text { text: I18n.s.set-gate; color: Theme.text; font-size: 12px; font-weight: 700; wrap: word-wrap; }
+            Text { text: I18n.s.set-gate-sub; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
 
             for item in [
                 { idx: 0, lbl: I18n.s.gate-0 },
@@ -274,32 +428,31 @@ export component SettingsModal inherits ModalShell {
                 accessible-label: item.lbl;
                 accessible-checked: is-sel;
                 accessible-action-default => { AppActions.set-gate(item.idx); }
-                min-height: is-mobile ? 42px : 32px * Theme.scale;
+                min-height: is-mobile ? 42px : 32px;
                 border-radius: 8px;
                 border-width: 1px;
-                border-color: is-sel ? Theme.primary-bg : Theme.card-border;
-                background: is-sel ? Theme.sum-bg : (g-ta.has-hover ? Theme.sec-bg : Theme.win-bg);
+                border-color: is-sel ? Theme.accent-a : Theme.card-border;
+                background: is-sel ? Theme.card-selected : (g-ta.has-hover ? Theme.card-hover : Theme.inset-bg);
 
                 HorizontalLayout {
                     padding-left: 12px; padding-right: 12px; spacing: 10px;
                     VerticalLayout {
                         alignment: center;
                         Rectangle {
-                            width: 14px * Theme.scale; height: 14px * Theme.scale;
-                            border-radius: self.height / 2;
+                            width: 14px; height: 14px;
+                            border-radius: 7px;
                             border-width: 2px;
-                            border-color: is-sel ? Theme.primary-bg : Theme.muted;
-                            background: is-sel ? Theme.primary-bg : transparent;
+                            border-color: is-sel ? Theme.accent-a : Theme.muted;
+                            background: is-sel ? Theme.accent-a : transparent;
                             if is-sel: Rectangle {
-                                width: 6px * Theme.scale; height: 6px * Theme.scale;
-                                border-radius: self.height / 2;
-                                background: Theme.white;
-                                x: (parent.width - self.width) / 2;
-                                y: (parent.height - self.height) / 2;
+                                width: 6px; height: 6px;
+                                border-radius: 3px;
+                                background: Theme.dark ? #08090d : #ffffff;
+                                x: 4px; y: 4px;
                             }
                         }
                     }
-                    Text { text: item.lbl; color: is-sel ? Theme.text : Theme.muted; font-size: 11.5px * Theme.scale; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+                    Text { text: item.lbl; color: is-sel ? Theme.text : Theme.muted; font-size: 11.5px; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
                 }
                 g-ta := TouchArea {
                     mouse-cursor: pointer;
@@ -312,12 +465,10 @@ export component SettingsModal inherits ModalShell {
     StudioButton {
         label: I18n.s.reset-def;
         shrinkable: true;
-        bg: Theme.sec-bg;
-        hov-bg: Theme.sec-hov;
-        bdr: Theme.card-border;
         fg: Theme.coral;
         radius: 10px;
-        min-height: is-mobile ? 44px : 34px * Theme.scale;
+        font-sz: 12px * min(Theme.scale, 1.2);
+        min-height: is-mobile ? 44px : 34px * min(Theme.scale, 1.2);
         clicked => { AppActions.reset-defaults(); }
     }
 }

@@ -257,7 +257,54 @@ pub const X_AND_ERR_MIC_READ_FMT: usize = 85;
 pub const X_AND_ERR_NO_PICKER: usize = 86;
 pub const X_AND_ERR_DECODE_SHORT: usize = 87;
 pub const X_AND_ERR_PLAYBACK: usize = 88;
-pub const X_EXT_COUNT: usize = 89;
+pub const X_TAB_JOURNEY: usize = 89;
+pub const X_FOCUS_TITLE: usize = 90;
+pub const X_FOCUS_BADGE: usize = 91;
+pub const X_FOCUS_EXIT: usize = 92;
+pub const X_FOCUS_RETURN: usize = 93;
+pub const X_FOCUS_OPEN: usize = 94;
+pub const X_THEME_OBSIDIAN: usize = 95;
+pub const X_THEME_PORCELAIN: usize = 96;
+pub const X_SET_ATMOSPHERE: usize = 97;
+pub const X_SET_ATMOSPHERE_DESC: usize = 98;
+pub const X_SET_ATMO_PRISM: usize = 99;
+pub const X_SET_ATMO_AURORA: usize = 100;
+pub const X_SET_ATMO_VELVET: usize = 101;
+pub const X_SET_ATMO_MINT: usize = 102;
+pub const X_SET_ATMO_MONO: usize = 103;
+pub const X_SET_HIGH_CONTRAST: usize = 104;
+pub const X_SET_HIGH_CONTRAST_DESC: usize = 105;
+pub const X_SET_GLOW: usize = 106;
+pub const X_SET_GLOW_NONE: usize = 107;
+pub const X_SET_GLOW_SUBTLE: usize = 108;
+pub const X_SET_GLOW_VIVID: usize = 109;
+pub const X_SET_GLOW_ULTRA: usize = 110;
+pub const X_SET_DENSITY: usize = 111;
+pub const X_SET_DENSITY_COMFORT: usize = 112;
+pub const X_SET_DENSITY_COMPACT: usize = 113;
+pub const X_SET_LIVE_PREVIEW: usize = 114;
+pub const X_INSPECTOR_TITLE: usize = 115;
+pub const X_INSPECTOR_PULL: usize = 116;
+pub const X_INSPECTOR_PIPELINE: usize = 117;
+pub const X_INSPECTOR_CONTROLS: usize = 118;
+pub const X_INSPECTOR_SET_BASE: usize = 119;
+pub const X_INSPECTOR_OPEN: usize = 120;
+pub const X_CMD_PLACEHOLDER: usize = 121;
+pub const X_CMD_TITLE: usize = 122;
+pub const X_JOURNEY_SUBTITLE: usize = 123;
+pub const X_JOURNEY_HIDE_SKY: usize = 124;
+pub const X_JOURNEY_SHOW_SKY: usize = 125;
+pub const X_JOURNEY_BEST_ALIGN: usize = 126;
+pub const X_JOURNEY_STEADIEST: usize = 127;
+pub const X_JOURNEY_TAKES_COUNT: usize = 128;
+pub const X_JOURNEY_EMPTY: usize = 129;
+pub const X_STREAK_IN_GOAL: usize = 130;
+pub const X_BREAKTHROUGH: usize = 131;
+pub const X_CLIP_ALERT: usize = 132;
+pub const X_OFFLINE_SHIELD: usize = 133;
+pub const X_COLLAPSE_HERO: usize = 134;
+pub const X_PRACTICE_FOCUS: usize = 135;
+pub const X_EXT_COUNT: usize = 136;
 
 /// Typed coaching advice catalog identifier (1:1 index into 16-language coaching table).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -2613,10 +2660,116 @@ static STR_BLOB: &str = concat!(
     "Audiowiedergabe konnte nicht gestartet werden.No se pudo iniciar la reproducción de audio.Impossible de démarrer la lecture audio.",
     "Impossibile avviare la riproduzione audio.Não foi possível iniciar a reprodução de áudio.Kan het afspelen van audio niet starten.",
     "Nie można uruchomić odtwarzania dźwięku.Не удалось запустить воспроизведение аудио.音声の再生を開始できませんでした。无法开始音频播放。오디오 재생을 시작할 수 없습니다.Ses oynatma başlatılamadı.",
-    "Не вдалося запустити відтворення аудіо.Kunde inte starta ljuduppspelning.Tidak dapat memulai pemutaran audio.",
+    "Не вдалося запустити відтворення аудіо.Kunde inte starta ljuduppspelning.Tidak dapat memulai pemutaran audio.JourneyVerlaufTrayectoriaParcoursPercorsoJornada",
+    "TrajectPodróżПуть軌跡声程여정YolculukШляхResaPerjalananFocus MirrorFokus-SpiegelEspejo de EnfoqueMiroir FocusSpecchio FocusEspelho FocoFocusspiegelLustro Skupienia",
+    "Зеркало фокусаフォーカスミラー专注练习镜포커스 미러Odak AynasıДзеркало фокусуFokusspegelCermin FokusFOCUS MIRRORFOKUS-SPIEGELESPEJO DE ENFOQUEMIROIR FOCUSSPECCHIO FOCUS",
+    "ESPELHO FOCOFOCUSSPIEGELLUSTRO SKUPIENIAЗЕРКАЛО ФОКУСАODAK AYNASIДЗЕРКАЛО ФОКУСУFOKUSSPEGELCERMIN FOKUSExit Focus (F)Fokus beenden (F)Salir de enfoque (F)",
+    "Quitter Focus (F)Esci da Focus (F)Sair do Foco (F)Focus verlaten (F)Wyjdź ze Skupienia (F)Выйти из фокуса (F)フォーカス終了 (F)退出专注模式 (F)포커스 종료 (F)Odaktan Çık (F)",
+    "Вийти з фокусу (F)Avsluta fokus (F)Keluar Fokus (F)Return to StudioZurück zum StudioVolver al estudioRetour au studioTorna allo studioVoltar ao estúdio",
+    "Terug naar studioWróć do studiaВернуться в студиюスタジオに戻る返回工作室스튜디오로 돌아가기Stüdyoya DönПовернутися в студіюTillbaka till studionKembali ke StudioFocus Mirror (F)",
+    "Fokus-Spiegel (F)Espejo de Enfoque (F)Miroir Focus (F)Specchio Focus (F)Espelho Foco (F)Focusspiegel (F)Lustro Skupienia (F)Зеркало фокуса (F)フォーカスミラー (F)",
+    "专注练习镜 (F)포커스 미러 (F)Odak Aynası (F)Дзеркало фокусу (F)Fokusspegel (F)Cermin Fokus (F)Obsidian StudioObsidian-StudioEstudio ObsidianaStudio Obsidienne",
+    "Studio OssidianaEstúdio ObsidianaObsidiaan StudioObsydianowe StudioОбсидиан Студияオブシディアン黑曜石工作室옵시디언 스튜디오Obsidyen StüdyoОбсидіан СтудіяObsidianstudio",
+    "Studio ObsidianPorcelain PaperPorzellan-PapierPapel PorcelanaPapier PorcelaineCarta PorcellanaPorseleinpapierPorcelanowy PapierФарфоровая бумагаポーセリンペーパー温润瓷纸",
+    "포슬린 페이퍼Porselen KağıtПорцеляновий папірPorslinspapperKertas PorselenStudio AtmosphereStudio-AtmosphäreAtmósfera del estudioAtmosphère du studioAtmosfera studio",
+    "Atmosfera do estúdioStudio-sfeerAtmosfera studiaАтмосфера студииスタジオ・アトモスフィア工作室氛围光谱스튜디오 분위기Stüdyo AtmosferiАтмосфера студіїStudioatmosfärAtmosfer Studio",
+    "Styles chrome, caustics & idle orb live; acoustic data hues stay scientifically invariant.",
+    "Färbt Oberfläche, Kaustiken & Ruhe-Orb live; akustische Datenfarben bleiben wissenschaftlich konstant.",
+    "Personaliza interfaz, cáusticas y esfera en vivo (colores de voz siempre intactos).",
+    "Personnalise l'interface, les caustiques et l'orbe ; les couleurs acoustiques restent invariantes.",
+    "Personalizza interfaccia, caustiche e sfera in tempo reale (colori vocali sempre intatti).",
+    "Estiliza interface, cáusticas e orbe ao vivo; as cores dos dados acústicos permanecem constantes.",
+    "Past interface, lichteffecten en bol direct aan (stemkleuren blijven altijd intact).",
+    "Zmienia styl interfejsu, kaustyk i kuli; kolory danych akustycznych pozostają niezmienne.",
+    "Меняет интерфейс, каустику и сферу; акустические цвета данных остаются неизменными.UIとコースティクスを即座に切替（音響データ色は科学的一貫性を保持）。实时切换界面光感与静息声球；声学数据配色始终保持科学一致。",
+    "UI와 코스틱을 즉시 전환하며 음향 데이터 색상은 과학적으로 일정하게 유지됩니다.Arayüzü, kostikleri ve küreyi canlı değiştirir; akustik veri renkleri sabit kalır.",
+    "Змінює інтерфейс, каустику та сферу; акустичні кольори даних лишаються незмінними.",
+    "Anpassar gränssnitt, kaustik och viloklot live; akustiska datafärger förblir oförändrade.",
+    "Mengubah antarmuka, kaustik & bola secara langsung (warna suara tetap tidak berubah).PrismPrismaPrismePryzmatПризмаプリズム棱镜프리즘PrizmaAuroraAuroreZorzaАврораオーロラ极光",
+    "오로라NorrskenVelvetSamtTerciopeloVeloursVellutoVeludoFluweelAksamitБархатベルベット丝绒벨벳KadifeОксамитSammetBeludruMintMinzeMentaMentheMuntMiętaМятаミント薄荷민트NaneМ'ятаMynta",
+    "MonoМоноモノ纯银모노High Contrast Mode (WCAG AAA)Hoher Kontrast (WCAG AAA)Alto contraste (WCAG AAA)Contraste élevé (WCAG AAA)Alto contrasto (WCAG AAA)",
+    "Hoog contrast (WCAG AAA)Wysoki kontrast (WCAG AAA)Высокий контраст (WCAG AAA)ハイコントラスト (WCAG AAA)高对比度模式 (WCAG AAA)고대비 모드 (WCAG AAA)Yüksek Kontrast (WCAG AAA)",
+    "Високий контраст (WCAG AAA)Hög kontrast (WCAG AAA)Kontras Tinggi (WCAG AAA)Crisp opaque surfaces, maximum text contrast, zero translucency & geometric markers.",
+    "Klare opake Flächen, maximaler Textkontrast, keine Transparenz & geometrische Symbole.",
+    "Superficies opacas nítidas, máximo contraste, cero translucidez y marcadores geométricos.",
+    "Surfaces opaques nettes, contraste maximal, aucune transparence et formes géométriques.",
+    "Superfici opache nitide, massimo contrasto, zero trasparenza e simboli geometrici.",
+    "Superfícies opacas nítidas, contraste máximo, zero translucidez e marcadores geométricos.",
+    "Scherpe ondoorzichtige vlakken, maximaal contrast, geen transparantie en geometrische tekens.",
+    "Wyraźne nieprzezroczyste powierzchnie, maksymalny kontrast i znaczniki geometryczne.",
+    "Чёткие непрозрачные поверхности, максимальный контраст и геометрические маркеры.不透明な高コントラスト面と幾何学マーカーで視認性を最大化します。清晰不透明表面、最高文字对比度、零半透明并配几何标记。",
+    "불투명 고대비 표면, 최대 텍스트 대비, 기하학적 마커를 제공합니다.Net opak yüzeyler, maksimum metin kontrastı, sıfır saydamlık ve geometrik işaretler.",
+    "Чіткі непрозорі поверхні, максимальний контраст і геометричні маркери.Tydliga opaka ytor, maximal kontrast, noll transparens och geometriska markörer.",
+    "Permukaan solid tajam, kontras maksimal, tanpa transparansi & penanda geometris.Glow & Motion IntensityLeucht- & Bewegungsintensität",
+    "Intensidad de brillo y movimientoIntensité lumineuse et mouvementIntensità bagliore e motoIntensidade de brilho e movimentoGloed- en bewegingsintensiteit",
+    "Intensywność blasku i ruchuИнтенсивность свечения и анимацииグローとモーション強度光效与动效强度글로우 및 모션 강도Parıltı ve Hareket YoğunluğuІнтенсивність сяйва та анімації",
+    "Glöd- och rörelseintensitetIntensitas Kilau & GerakNoneKeineNingunoAucunNessunoNenhumGeenBrakНетオフ없음НемаєIngenMatiSubtleDezentSutilSubtilLeggeroSubtielSubtelny",
+    "Мягкий控えめ柔和은은함HafifМ'якийHalusVividLebendigVívidoVifVividoLevendigŻywyЯркий鮮やか生动선명함CanlıЯскравийLivfullCerahUltraУльтраウルトラ极致울트라Card DensityKartendichte",
+    "Densidad de tarjetasDensité des cartesDensità schedeDensidade dos cartõesKaartdichtheidGęstość kartПлотность карточекカード密度卡片密度카드 밀도Kart Yoğunluğu",
+    "Щільність картокKorttäthetKepadatan KartuComfortableKomfortabelCómodaConfortableComodaConfortávelComfortabelKomfortowaКомфортная標準舒适여유롭게RahatКомфортнаBekväm",
+    "NyamanCompactKompaktCompactaCompacteCompattaKompaktowaКомпактнаяコンパクト紧凑컴팩트КомпактнаRingkasLIVE APPEARANCE PREVIEWLIVE-DARSTELLUNGSVORSCHAUVISTA PREVIA EN VIVO",
+    "APERÇU EN DIRECTANTEPRIMA LIVEPRÉVIA AO VIVOLIVE VOORBEELDPODGLĄD NA ŻYWOПРЕДПРОСМОТР В РЕАЛЬНОМ ВРЕМЕНИライブ外観プレビュー实时外观预览실시간 외관 미리보기CANLI GÖRÜNÜM ÖNİZLEME",
+    "ПОПЕРЕДНІЙ ПЕРЕГЛЯД НАЖИВОLIVEFÖRHANDSVISNINGPRATINJAU TAMPILAN LANGSUNGACOUSTIC INSPECTORAKUSTIK-INSPEKTORINSPECTOR ACÚSTICOINSPECTEUR ACOUSTIQUE",
+    "ISPETTORE ACUSTICOINSPETOR ACÚSTICOAKOESTISCHE INSPECTEURINSPEKTOR AKUSTYCZNYАКУСТИЧЕСКИЙ ИНСПЕКТОР音響インスペクター声学检查器음향 인스펙터AKUSTİK DENETÇİАКУСТИЧНИЙ ІНСПЕКТОР",
+    "AKUSTIKINSPEKTÖRINSPEKTOR AKUSTIK5-PILLAR WEIGHTED PULL5-SÄULEN-GEWICHTUNGPESO DE LOS 5 PILARESPOIDS DES 5 PILIERSPESO DEI 5 PILASTRIPESO DOS 5 PILARES",
+    "5-PIJLER GEWICHTWAGA 5 FILARÓWВЕС 5 СТОЛПОВ5軸の重み付け寄与五维加权贡献5대 축 가중 기여도5 SÜTUN AĞIRLIK ETKİSİВАГА 5 СТОВПІВ5-PELARVIKTNINGBOBOT 5 PILARDSP SIGNAL PIPELINE",
+    "DSP-SIGNALPIPELINECADENA DSPPIPELINE DSPDSP-SIGNAALPADPOTOK SYGNAŁU DSPКОНВЕЙЕР DSPDSP 信号パイプラインDSP 信号管线DSP 신호 파이프라인DSP SİNYAL HATTIКОНВЕЄР DSPDSP-SIGNALVÄG",
+    "ALUR SINYAL DSPQUICK ACTIONSSCHNELLAKTIONENACCIONES RÁPIDASACTIONS RAPIDESAZIONI RAPIDEAÇÕES RÁPIDASSNELLE ACTIESSZYBKIE AKCJEБЫСТРЫЕ ДЕЙСТВИЯクイックアクション快捷操作빠른 작업",
+    "HIZLI İŞLEMLERШВИДКІ ДІЇSNABBÅTGÄRDERAKSI CEPATSet as A/B BaselineAls A/B-Referenz setzenUsar como base A/BDéfinir comme référence A/BImposta come base A/B",
+    "Definir como base A/BAls A/B-basis instellenUstaw jako bazę A/BСделать базой A/BA/B 基準に設定设为 A/B 对比基准A/B 기준으로 설정A/B Referansı YapЗробити базою A/B",
+    "Sätt som A/B-basJadikan Baseline A/BInspectorInspektorInspecteurIspettoreInspetorИнспекторインスペクター检查器인스펙터DenetçiІнспекторInspektör",
+    "Type a command, view, goal, language, or export...Befehl, Ansicht, Ziel, Sprache oder Export eingeben...",
+    "Escribe un comando, vista, objetivo, idioma o exportación...Saisissez une commande, vue, objectif, langue ou export...",
+    "Digita comando, vista, obiettivo, lingua o esportazione...Digite um comando, guia, meta, idioma ou exportação...",
+    "Typ een opdracht, weergave, doel, taal of export...Wpisz polecenie, widok, cel, język lub eksport...Введите команду, вкладку, цель, язык или экспорт...",
+    "コマンド・画面・目標・言語・出力を検索...输入命令、视图、目标、语言或导出...명령, 화면, 목표, 언어 또는 내보내기 입력...Komut, görünüm, hedef, dil veya dışa aktarım yazın...",
+    "Введіть команду, вкладку, ціль, мову або експорт...Skriv kommando, vy, mål, språk eller export...Ketik perintah, tampilan, target, bahasa, atau ekspor...",
+    "Command PaletteBefehlspalettePaleta de comandosPalette de commandesTavolozza comandiOpdrachtenpaletPaleta poleceńПалитра командコマンドパレット命令面板명령 팔레트Komut Paleti",
+    "Палітра командKommandopalettPalet PerintahAcoustic Observatory · size = voiced length · hue = alignment · gold = in goal",
+    "Akustik-Observatorium · Größe = Sprechdauer · Farbe = Ausrichtung · Gold = im ZielObservatorio acústico · tamaño = voz · tono = afinidad · oro = en meta",
+    "Observatoire acoustique · taille = durée voisée · teinte = alignement · or = objectif atteint",
+    "Osservatorio acustico · dimensione = durata · tinta = allineamento · oro = in targetObservatório acústico · tamanho = voz · cor = alinhamento · ouro = na meta",
+    "Akoestisch observatorium · grootte = stemduur · tint = uitlijning · goud = op doel",
+    "Obserwatorium akustyczne · rozmiar = długość mowy · kolor = zgodność · złoto = w celuАкустическая обсерватория · размер = речь · цвет = баланс · золото = в цели",
+    "音響オブザーバトリー · 大きさ=発話長 · 色=傾向 · 金=目標達成声学星图 · 大小=发声时长 · 色相=声学倾向 · 金色=命中目标음향 관측소 · 크기=발화 길이 · 색=성향 · 골드=목표 달성",
+    "Akustik Gözlemevi · boyut = ses süresi · ton = uyum · altın = hedefteАкустична обсерваторія · розмір = мовлення · колір = баланс · золото = у цілі",
+    "Akustiskt observatorium · storlek = taltid · nyans = inriktning · guld = i mål",
+    "Observatorium Akustik · ukuran = durasi suara · warna = keselarasan · emas = sesuai targetHide SkyHimmel ausblendenOcultar cieloMasquer le cielNascondi cielo",
+    "Ocultar céuHemel verbergenUkryj nieboСкрыть небо星空を隠す隐藏星图별자리 숨기기Gökyüzünü GizleСховати небоDölj himmelSembunyikan LangitShow SkyHimmel anzeigenMostrar cielo",
+    "Afficher le cielMostra cieloMostrar céuHemel tonenPokaż nieboПоказать небо星空を表示显示星图별자리 표시Gökyüzünü GösterПоказати небоVisa himmelTampilkan Langit",
+    "BEST GOAL ALIGNMENTBESTE ZIELAUSRICHTUNGMEJOR AFINIDADMEILLEUR ALIGNEMENTMIGLIOR ALLINEAMENTOMELHOR ALINHAMENTOBESTE DOELUITLIJNINGNAJLEPSZE DOPASOWANIE",
+    "ЛУЧШЕЕ СОВПАДЕНИЕ最高目標一致率最佳目标契合度최고 목표 일치율EN İYİ HEDEF UYUMUНАЙКРАЩИЙ ЗБІГBÄSTA MÅLANPASSNINGKESELARASAN TERBAIKSTEADIEST PITCHSTABILSTE TONHÖHETONO MÁS ESTABLE",
+    "HAUTEUR LA PLUS STABLETONO PIÙ STABILETOM MAIS ESTÁVELMEEST STABIELE TOONNAJSTABILNIEJSZY TONСАМЫЙ СТАБИЛЬНЫЙ ТОН最安定ピッチ最稳音高가장 안정적인 피치EN KARARLI PERDE",
+    "НАЙСТАБІЛЬНІШИЙ ТОНSTABILASTE TONHÖJDNADA TERSTABILSESSION TAKESSITZUNGS-TAKESTOMAS DE SESIÓNPRISES DE SESSIONTAKE SESSIONETAKES DA SESSÃOSESSIE-TAKES",
+    "NAGRANIA SESJIДУБЛИ СЕССИИセッション回数本次录音数세션 테이크OTURUM KAYITLARIДУБЛІ СЕСІЇSESSIONSTAGNINGARTAKE SESI",
+    "Analyze 2 or more recordings or live takes to chart your voice constellation across acoustic space.",
+    "Analysiere 2 oder mehr Aufnahmen oder Live-Takes, um deine Stimmen-Konstellation im akustischen Raum zu sehen.",
+    "Analiza 2 o más grabaciones o tomas en vivo para trazar tu constelación vocal en el espacio acústico.",
+    "Analysez au moins 2 enregistrements ou prises en direct pour tracer votre constellation vocale.",
+    "Analizza 2 o più registrazioni o take dal vivo per tracciare la tua costellazione vocale.",
+    "Analise 2 ou mais gravações ou takes ao vivo para traçar sua constelação vocal.",
+    "Analyseer 2 of meer opnamen of live-takes om je stemconstellatie in de akoestische ruimte te zien.",
+    "Przeanalizuj 2 lub więcej nagrań, aby zobaczyć swoją konstelację głosu w przestrzeni akustycznej.",
+    "Проанализируйте 2 или более записи, чтобы увидеть созвездие вашего голоса в акустическом пространстве.2件以上の録音またはライブテイクを解析すると、音響空間の星座マップが表示されます。",
+    "分析 2 段及以上录音或实时录音，即可在声学空间中绘制你的声音星图。2개 이상의 녹음 또는 라이브 테이크를 분석하면 음향 공간의 음성 별자리가 그려집니다.",
+    "Ses takımyıldızınızı akustik alanda görmek için 2 veya daha fazla kayıt analiz edin.",
+    "Проаналізуйте 2 або більше записів, щоб побачити сузір'я вашого голосу в акустичному просторі.",
+    "Analysera minst 2 inspelningar eller live-tagningar för att se din röstkonstellation.",
+    "Analisis 2 atau lebih rekaman untuk memetakan konstelasi suara Anda di ruang akustik.IN GOALIM ZIELEN METADANS L'OBJECTIFNA METAВ ЦЕЛИ目標内命中目标목표 달성 중У ЦІЛІI MÅL",
+    "GOAL BREAKTHROUGHZIEL-DURCHBRUCHGRAN AVANCEPERCÉE OBJECTIFTRAGUARDO RAGGIUNTOAVANÇO NA METADOEL-DOORBRAAKPRZEŁOM W CELUПРОРЫВ К ЦЕЛИ目標ブレークスルー目标新突破목표 돌파",
+    "HEDEF ATILIMIПРОРИВ ДО ЦІЛІMÅLGENOMBROTTTEROBOSAN TARGETMic clipping — step back slightlyMikrofon übersteuert — etwas Abstand halten",
+    "Micrófono saturado — aléjate un pocoSaturation micro — reculez légèrementMicrofono in clipping — allontanati leggermente",
+    "Microfone estourando — afaste-se um poucoMicrofoon overstuurt — neem iets afstandPrzesterowanie mikrofonu — odsuń się lekko",
+    "Перегрузка микрофона — чуть отдалитесьマイク音割れ — 少し離れてください麦克风削波失真 — 请稍远离一点마이크 클리핑 — 조금 떨어져 주세요Mikrofon kırpılıyor — biraz uzaklaşın",
+    "Перевантаження мікрофона — трохи віддалітьсяMikrofonklippning — backa liteMikrofon clipping — menjauh sedikit100% Sin conexión100% Hors ligne100% 离线",
+    "Compact horizon (H)Kompakte Leiste (H)Horizonte compacto (H)Horizon compact (H)Orizzonte compatto (H)Compacte balk (H)Kompaktowy nagłówek (H)",
+    "Компактный режим (H)コンパクト表示 (H)紧凑声景栏 (H)컴팩트 호라이즌 (H)Kompakt Görünüm (H)Компактний режим (H)Kompakt vy (H)Horizon Ringkas (H)Practice in Focus Mirror",
+    "Im Fokus-Spiegel übenPracticar en Espejo de EnfoquePratiquer en Miroir FocusEsercitati nello Specchio FocusPraticar no Espelho FocoOefen in Focusspiegel",
+    "Ćwicz w Lustrze SkupieniaТренировка в Зеркале фокусаフォーカスミラーで練習在专注练习镜中练习포커스 미러에서 연습Odak Aynasında ÇalışТренуватися у Дзеркалі фокусуÖva i Fokusspegel",
+    "Latihan di Cermin Fokus",
 );
 
-static STR_OFFS: [u32; 6795] = [
+static STR_OFFS: [u32; 7467] = [
     0, 32, 59, 98, 126, 156, 184, 212, 240, 298, 334, 364, 398, 432, 486, 512,
     540, 550, 563, 574, 586, 596, 608, 620, 633, 658, 673, 685, 701, 708, 735, 746,
     756, 767, 780, 798, 817, 830, 844, 856, 873, 907, 922, 934, 950, 963, 984, 997,
@@ -3041,7 +3194,49 @@ static STR_OFFS: [u32; 6795] = [
     368068, 368106, 368142, 368206, 368272, 368311, 368365, 368400, 368468, 368503, 368541, 368581, 368629, 368688, 368745, 368804,
     368861, 368909, 368955, 369051, 369117, 369165, 369236, 369289, 369380, 369436, 369490, 369526, 369566, 369622, 369662, 369707,
     369759, 369797, 369842, 369934, 369988, 370030, 370093, 370132, 370216, 370254, 370301, 370332, 370378, 370423, 370464, 370506,
-    370558, 370598, 370642, 370723, 370774, 370801, 370848, 370877, 370950, 370984, 371020,
+    370558, 370598, 370642, 370723, 370774, 370801, 370848, 370877, 370950, 370984, 371020, 371027, 371034, 371045, 371053, 371061,
+    371068, 371075, 371083, 371091, 371097, 371103, 371109, 371117, 371125, 371129, 371139, 371151, 371164, 371181, 371193, 371207,
+    371219, 371231, 371247, 371274, 371298, 371313, 371329, 371341, 371370, 371381, 371393, 371405, 371418, 371435, 371447, 371461,
+    371473, 371485, 371501, 371528, 371539, 371568, 371579, 371591, 371605, 371622, 371642, 371659, 371676, 371692, 371710, 371733,
+    371765, 371790, 371812, 371832, 371849, 371879, 371896, 371912, 371928, 371946, 371963, 371979, 371996, 372014, 372031, 372047,
+    372081, 372102, 372117, 372145, 372159, 372197, 372218, 372235, 372251, 372268, 372289, 372305, 372323, 372339, 372355, 372375,
+    372406, 372434, 372453, 372473, 372489, 372522, 372537, 372553, 372568, 372583, 372600, 372617, 372633, 372651, 372667, 372685,
+    372714, 372735, 372753, 372778, 372794, 372823, 372837, 372852, 372867, 372883, 372898, 372915, 372931, 372946, 372964, 372997,
+    373024, 373036, 373055, 373071, 373106, 373120, 373135, 373152, 373170, 373192, 373213, 373229, 373250, 373262, 373278, 373309,
+    373345, 373366, 373388, 373405, 373436, 373451, 373466, 373556, 373660, 373744, 373842, 373932, 374031, 374115, 374205, 374359,
+    374460, 374547, 374658, 374747, 374899, 374993, 375078, 375083, 375089, 375095, 375102, 375114, 375126, 375132, 375141, 375147,
+    375153, 375159, 375164, 375176, 375188, 375194, 375203, 375211, 375217, 375221, 375231, 375238, 375245, 375251, 375258, 375265,
+    375277, 375292, 375298, 375304, 375310, 375324, 375330, 375337, 375341, 375346, 375351, 375357, 375361, 375367, 375375, 375384,
+    375390, 375396, 375400, 375409, 375414, 375418, 375426, 375432, 375438, 375444, 375473, 375498, 375523, 375551, 375576, 375600,
+    375626, 375668, 375703, 375732, 375759, 375786, 375828, 375852, 375877, 375961, 376048, 376140, 376229, 376311, 376404, 376497,
+    376582, 376733, 376829, 376910, 377002, 377092, 377223, 377304, 377384, 377407, 377437, 377470, 377503, 377529, 377562, 377592,
+    377621, 377684, 377717, 377738, 377765, 377797, 377856, 377885, 377909, 377913, 377918, 377925, 377930, 377937, 377943, 377947,
+    377951, 377957, 377963, 377969, 377979, 377984, 377988, 377994, 378000, 378005, 378011, 378018, 378025, 378033, 378045, 378054,
+    378060, 378069, 378074, 378085, 378090, 378095, 378103, 378110, 378113, 378119, 378127, 378132, 378142, 378151, 378157, 378166,
+    378172, 378188, 378195, 378200, 378205, 378217, 378229, 378235, 378244, 378256, 378268, 378288, 378307, 378322, 378344, 378358,
+    378373, 378408, 378423, 378435, 378448, 378464, 378495, 378506, 378521, 378532, 378543, 378550, 378561, 378567, 378579, 378590,
+    378600, 378620, 378626, 378632, 378644, 378649, 378667, 378674, 378680, 378687, 378694, 378702, 378710, 378718, 378728, 378748,
+    378763, 378769, 378778, 378796, 378803, 378826, 378851, 378871, 378888, 378902, 378917, 378931, 378948, 379007, 379037, 379055,
+    379084, 379111, 379161, 379181, 379208, 379226, 379243, 379262, 379283, 379301, 379319, 379341, 379361, 379404, 379431, 379446,
+    379465, 379483, 379522, 379539, 379556, 379578, 379598, 379619, 379638, 379657, 379675, 379691, 379706, 379729, 379754, 379772,
+    379797, 379823, 379848, 379863, 379876, 379895, 379913, 379923, 379935, 379949, 379967, 379987, 380015, 380031, 380057, 380074,
+    380092, 380106, 380121, 380134, 380149, 380166, 380181, 380194, 380210, 380223, 380236, 380267, 380294, 380306, 380319, 380335,
+    380354, 380369, 380379, 380398, 380421, 380439, 380469, 380490, 380511, 380534, 380554, 380583, 380602, 380625, 380648, 380666,
+    380695, 380712, 380732, 380741, 380750, 380760, 380769, 380777, 380795, 380816, 380825, 380837, 380845, 380863, 380873, 380923,
+    380977, 381038, 381096, 381154, 381210, 381261, 381311, 381401, 381461, 381512, 381572, 381632, 381722, 381770, 381826, 381841,
+    381855, 381873, 381893, 381910, 381925, 381940, 381967, 381991, 382003, 382019, 382031, 382058, 382072, 382086, 382167, 382254,
+    382329, 382427, 382514, 382593, 382678, 382772, 382905, 382992, 383073, 383151, 383226, 383363, 383445, 383538, 383546, 383563,
+    383576, 383591, 383605, 383617, 383632, 383643, 383664, 383679, 383691, 383710, 383729, 383752, 383764, 383782, 383790, 383805,
+    383818, 383834, 383846, 383858, 383869, 383881, 383906, 383921, 383933, 383949, 383970, 383995, 384006, 384022, 384041, 384062,
+    384076, 384095, 384115, 384133, 384153, 384174, 384207, 384228, 384249, 384272, 384292, 384319, 384340, 384359, 384374, 384392,
+    384409, 384431, 384448, 384465, 384484, 384504, 384542, 384560, 384572, 384598, 384614, 384651, 384670, 384684, 384697, 384711,
+    384727, 384744, 384757, 384773, 384785, 384799, 384822, 384843, 384858, 384874, 384890, 384911, 384928, 384937, 385036, 385146,
+    385250, 385345, 385435, 385519, 385617, 385720, 385909, 386030, 386126, 386244, 386337, 386509, 386596, 386681, 386688, 386695,
+    386702, 386717, 386724, 386735, 386744, 386756, 386773, 386784, 386790, 386807, 386822, 386833, 386849, 386868, 386883, 386897,
+    386912, 386936, 386963, 386978, 386991, 387004, 387030, 387044, 387060, 387095, 387141, 387181, 387222, 387271, 387314, 387356,
+    387402, 387475, 387525, 387569, 387619, 387663, 387748, 387780, 387817, 387835, 387850, 387861, 387880, 387899, 387921, 387940,
+    387962, 387979, 388004, 388039, 388064, 388083, 388109, 388131, 388166, 388180, 388199, 388223, 388245, 388275, 388300, 388331,
+    388355, 388376, 388402, 388453, 388486, 388513, 388542, 388566, 388621, 388639, 388662,
 ];
 
 pub(crate) const VGA_UI_STRS_IDX: [[u16; 16]; 159] = [
@@ -4123,7 +4318,7 @@ pub(crate) const VGA_MD_LBL_IDX: [[u16; 16]; 6] = [
 
 pub(crate) const VGA_DIAG_NOISE_REDUCED_IDX: [u16; 16] = [5481, 5482, 5483, 5484, 5485, 5486, 5487, 5488, 5489, 5490, 5491, 5492, 5493, 5494, 5495, 5496];
 
-pub(crate) const VGA_EXT_STRS_IDX: [[u16; 16]; 89] = [
+pub(crate) const VGA_EXT_STRS_IDX: [[u16; 16]; 136] = [
     [5497, 5498, 5499, 5500, 5501, 5502, 5503, 1076, 1077, 5504, 5505, 5506, 5507, 5508, 5509, 5510],
     [5511, 5512, 5513, 5514, 5515, 5516, 5517, 5518, 5519, 5520, 5521, 5522, 5523, 5524, 5525, 5526],
     [5527, 5528, 5529, 5530, 5531, 5532, 5533, 102, 103, 5534, 5535, 5536, 5537, 5538, 5539, 5540],
@@ -4213,5 +4408,52 @@ pub(crate) const VGA_EXT_STRS_IDX: [[u16; 16]; 89] = [
     [6746, 6747, 6748, 6749, 6750, 6751, 6752, 6753, 6754, 6755, 6756, 6757, 6758, 6759, 6760, 6761],
     [6762, 6763, 6764, 6765, 6766, 6767, 6768, 6769, 6770, 6771, 6772, 6773, 6774, 6775, 6776, 6777],
     [6778, 6779, 6780, 6781, 6782, 6783, 6784, 6785, 6786, 6787, 6788, 6789, 6790, 6791, 6792, 6793],
+    [6794, 6795, 6796, 6797, 6798, 6799, 6800, 6801, 6802, 6803, 6804, 6805, 6806, 6807, 6808, 6809],
+    [6810, 6811, 6812, 6813, 6814, 6815, 6816, 6817, 6818, 6819, 6820, 6821, 6822, 6823, 6824, 6825],
+    [6826, 6827, 6828, 6829, 6830, 6831, 6832, 6833, 6834, 6819, 6820, 6821, 6835, 6836, 6837, 6838],
+    [6839, 6840, 6841, 6842, 6843, 6844, 6845, 6846, 6847, 6848, 6849, 6850, 6851, 6852, 6853, 6854],
+    [6855, 6856, 6857, 6858, 6859, 6860, 6861, 6862, 6863, 6864, 6865, 6866, 6867, 6868, 6869, 6870],
+    [6871, 6872, 6873, 6874, 6875, 6876, 6877, 6878, 6879, 6880, 6881, 6882, 6883, 6884, 6885, 6886],
+    [6887, 6888, 6889, 6890, 6891, 6892, 6893, 6894, 6895, 6896, 6897, 6898, 6899, 6900, 6901, 6902],
+    [6903, 6904, 6905, 6906, 6907, 6905, 6908, 6909, 6910, 6911, 6912, 6913, 6914, 6915, 6916, 6917],
+    [6918, 6919, 6920, 6921, 6922, 6923, 6924, 6925, 6926, 6927, 6928, 6929, 6930, 6931, 6932, 6933],
+    [6934, 6935, 6936, 6937, 6938, 6939, 6940, 6941, 6942, 6943, 6944, 6945, 6946, 6947, 6948, 6949],
+    [6950, 6951, 6951, 6952, 6951, 6951, 6951, 6953, 6954, 6955, 6956, 6957, 6958, 6954, 6951, 6951],
+    [6959, 6959, 6959, 6960, 6959, 6959, 6959, 6961, 6962, 6963, 6964, 6965, 6959, 6962, 6966, 6959],
+    [6967, 6968, 6969, 6970, 6971, 6972, 6973, 6974, 6975, 6976, 6977, 6978, 6979, 6980, 6981, 6982],
+    [6983, 6984, 6985, 6986, 6985, 6985, 6987, 6988, 6989, 6990, 6991, 6992, 6993, 6994, 6995, 6983],
+    [6996, 6996, 6996, 6996, 6996, 6996, 6996, 6996, 6997, 6998, 6999, 7000, 6996, 6997, 6996, 6996],
+    [7001, 7002, 7003, 7004, 7005, 7003, 7006, 7007, 7008, 7009, 7010, 7011, 7012, 7013, 7014, 7015],
+    [7016, 7017, 7018, 7019, 7020, 7021, 7022, 7023, 7024, 7025, 7026, 7027, 7028, 7029, 7030, 7031],
+    [7032, 7033, 7034, 7035, 7036, 7037, 7038, 7039, 7040, 7041, 7042, 7043, 7044, 7045, 7046, 7047],
+    [7048, 7049, 7050, 7051, 7052, 7053, 7054, 7055, 7056, 7057, 2146, 7058, 1479, 7059, 7060, 7061],
+    [7062, 7063, 7064, 7065, 7066, 7064, 7067, 7068, 7069, 7070, 7071, 7072, 7073, 7074, 7065, 7075],
+    [7076, 7077, 7078, 7079, 7080, 7078, 7081, 7082, 7083, 7084, 7085, 7086, 7087, 7088, 7089, 7090],
+    [7091, 7091, 7091, 7091, 7091, 7091, 7091, 7091, 7092, 7093, 7094, 7095, 7091, 7092, 7091, 7091],
+    [7096, 7097, 7098, 7099, 7100, 7101, 7102, 7103, 7104, 7105, 7106, 7107, 7108, 7109, 7110, 7111],
+    [7112, 7113, 7114, 7115, 7116, 7117, 7118, 7119, 7120, 7121, 7122, 7123, 7124, 7125, 7126, 7127],
+    [7128, 7129, 7130, 7131, 7132, 7130, 7128, 7133, 7134, 7135, 7136, 7137, 7129, 7138, 7129, 7139],
+    [7140, 7141, 7142, 7143, 7144, 7145, 7146, 7147, 7148, 7149, 7150, 7151, 7152, 7153, 7154, 7155],
+    [7156, 7157, 7158, 7159, 7160, 7161, 7162, 7163, 7164, 7165, 7166, 7167, 7168, 7169, 7170, 7171],
+    [7172, 7173, 7174, 7175, 7176, 7177, 7178, 7179, 7180, 7181, 7182, 7183, 7184, 7185, 7186, 7187],
+    [7188, 7189, 7190, 7191, 7191, 7191, 7192, 7193, 7194, 7195, 7196, 7197, 7198, 7199, 7200, 7201],
+    [7202, 7203, 7204, 7205, 7206, 7207, 7208, 7209, 7210, 7211, 7212, 7213, 7214, 7215, 7216, 7217],
+    [7218, 7219, 7220, 7221, 7222, 7223, 7224, 7225, 7226, 7227, 7228, 7229, 7230, 7231, 7232, 7233],
+    [7234, 7235, 7234, 7236, 7237, 7238, 7236, 7235, 7239, 7240, 7241, 7242, 7243, 7244, 7245, 7235],
+    [7246, 7247, 7248, 7249, 7250, 7251, 7252, 7253, 7254, 7255, 7256, 7257, 7258, 7259, 7260, 7261],
+    [7262, 7263, 7264, 7265, 7266, 7264, 7267, 7268, 7269, 7270, 7271, 7272, 7273, 7274, 7275, 7276],
+    [7277, 7278, 7279, 7280, 7281, 7282, 7283, 7284, 7285, 7286, 7287, 7288, 7289, 7290, 7291, 7292],
+    [7293, 7294, 7295, 7296, 7297, 7298, 7299, 7300, 7301, 7302, 7303, 7304, 7305, 7306, 7307, 7308],
+    [7309, 7310, 7311, 7312, 7313, 7314, 7315, 7316, 7317, 7318, 7319, 7320, 7321, 7322, 7323, 7324],
+    [7325, 7326, 7327, 7328, 7329, 7330, 7331, 7332, 7333, 7334, 7335, 7336, 7337, 7338, 7339, 7340],
+    [7341, 7342, 7343, 7344, 7345, 7346, 7347, 7348, 7349, 7350, 7351, 7352, 7353, 7354, 7355, 7356],
+    [7357, 7358, 7359, 7360, 7361, 7362, 7363, 7364, 7365, 7366, 7367, 7368, 7369, 7370, 7371, 7372],
+    [7373, 7374, 7375, 7376, 7377, 7378, 7379, 7380, 7381, 7382, 7383, 7384, 7385, 7386, 7387, 7388],
+    [7389, 7390, 7391, 7392, 1135, 7393, 1137, 1138, 7394, 7395, 7396, 7397, 1143, 7398, 7399, 1146],
+    [7400, 7401, 7402, 7403, 7404, 7405, 7406, 7407, 7408, 7409, 7410, 7411, 7412, 7413, 7414, 7415],
+    [7416, 7417, 7418, 7419, 7420, 7421, 7422, 7423, 7424, 7425, 7426, 7427, 7428, 7429, 7430, 7431],
+    [5630, 5630, 7432, 7433, 5630, 5630, 5630, 5630, 5634, 5635, 7434, 5637, 5638, 5634, 5630, 5630],
+    [7435, 7436, 7437, 7438, 7439, 7437, 7440, 7441, 7442, 7443, 7444, 7445, 7446, 7447, 7448, 7449],
+    [7450, 7451, 7452, 7453, 7454, 7455, 7456, 7457, 7458, 7459, 7460, 7461, 7462, 7463, 7464, 7465],
 ];
 

@@ -1,4 +1,4 @@
-// Tab 0: Overview (Warning, Depth-Aware Summary + Radar, 5 Pillar Cards + Observations)
+// Vocal Core v3 — Tab 0: Overview (Depth-Aware Summary + Hover-Synced Radar + 5 Radial Pillar Cards)
 
 import { Theme } from "../theme.slint";
 import { PillarItem } from "../types.slint";
@@ -17,10 +17,10 @@ export component OverviewTab inherits VerticalLayout {
     private property <bool> show-summary-prose: PrefsState.expl-mode != "expert";
     private property <bool> show-norms: PrefsState.expl-mode != "beginner";
 
-    spacing: 14px;
+    spacing: Theme.card-gap;
 
     if quality-warning != "": Rectangle {
-        border-radius: 10px;
+        border-radius: 11px;
         background: Theme.warn-bg;
         border-width: 1px;
         border-color: Theme.warn-border;
@@ -37,14 +37,14 @@ export component OverviewTab inherits VerticalLayout {
     }
 
     if !compact: HorizontalLayout {
-        spacing: 14px;
+        spacing: Theme.card-gap;
 
         StudioCard {
             horizontal-stretch: 1;
             bg: show-summary-prose ? Theme.sum-bg : Theme.card-bg;
             bdr: show-summary-prose ? Theme.sum-border : Theme.card-border;
             VerticalLayout {
-                padding: 16px;
+                padding: Theme.card-pad;
                 spacing: 10px;
 
                 HorizontalLayout {
@@ -52,28 +52,40 @@ export component OverviewTab inherits VerticalLayout {
                     spacing: 8px;
                     Text {
                         text: show-summary-prose ? I18n.s.summary-title : I18n.s.set-expl;
+                        font-family: Theme.font-display;
                         color: Theme.text;
-                        font-size: 14.5px * Theme.scale;
+                        font-size: 15px * min(Theme.scale, 1.25);
                         font-weight: 700;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         overflow: elide;
                     }
-                    HorizontalLayout {
-                        spacing: 4px;
-                        for item in [
-                            { id: "beginner", lbl: I18n.s.expl-beg },
-                            { id: "combined", lbl: I18n.s.expl-comb },
-                            { id: "expert",   lbl: I18n.s.expl-exp },
-                        ]: StudioButton {
-                            label: item.lbl;
-                            min-height: 26px * Theme.scale;
-                            pad-x: 9px;
-                            font-sz: 11px * Theme.scale;
-                            bg: PrefsState.expl-mode == item.id ? Theme.primary-bg : Theme.sec-bg;
-                            hov-bg: PrefsState.expl-mode == item.id ? Theme.primary-hov : Theme.sec-hov;
-                            fg: PrefsState.expl-mode == item.id ? Theme.white : Theme.muted;
-                            clicked => { AppActions.set-expl(item.id); }
+                    // Gliding Segmented Depth Track
+                    Rectangle {
+                        height: 30px;
+                        border-radius: 9px;
+                        background: Theme.segment-bg;
+                        border-width: 1px;
+                        border-color: Theme.card-border;
+                        HorizontalLayout {
+                            padding: 2px;
+                            spacing: 2px;
+                            for item in [
+                                { id: "beginner", lbl: I18n.s.expl-beg },
+                                { id: "combined", lbl: I18n.s.expl-comb },
+                                { id: "expert",   lbl: I18n.s.expl-exp },
+                            ]: StudioButton {
+                                label: item.lbl;
+                                min-height: 24px;
+                                pad-x: 9px;
+                                radius: 7px;
+                                font-sz: 10.5px;
+                                primary-cta: PrefsState.expl-mode == item.id;
+                                bg: transparent;
+                                bdr: transparent;
+                                fg: PrefsState.expl-mode == item.id ? Theme.white : Theme.text-secondary;
+                                clicked => { AppActions.set-expl(item.id); }
+                            }
                         }
                     }
                 }
@@ -81,13 +93,13 @@ export component OverviewTab inherits VerticalLayout {
                 if show-summary-prose: Text {
                     text: summary-text;
                     color: Theme.text;
-                    font-size: 12.5px * Theme.scale;
+                    font-size: 12.5px * min(Theme.scale, 1.25);
                     wrap: word-wrap;
                     vertical-stretch: 1;
                 }
                 if !show-summary-prose: Rectangle { vertical-stretch: 1; }
 
-                Rectangle { height: 1px; background: show-summary-prose ? Theme.sum-border : Theme.card-border; opacity: 0.6; }
+                Rectangle { height: 1px; background: Theme.divider; }
 
                 HorizontalLayout {
                     alignment: space-between;
@@ -95,7 +107,7 @@ export component OverviewTab inherits VerticalLayout {
                     Text {
                         text: "★  " + I18n.s.coach-callout;
                         color: Theme.text;
-                        font-size: 12px * Theme.scale;
+                        font-size: 12px * min(Theme.scale, 1.25);
                         font-weight: 600;
                         vertical-alignment: center;
                         wrap: word-wrap;
@@ -105,12 +117,10 @@ export component OverviewTab inherits VerticalLayout {
                         alignment: center;
                         StudioButton {
                             label: coaching-cta-label;
-                            bg: Theme.primary-bg;
-                            hov-bg: Theme.primary-hov;
-                            fg: Theme.white;
+                            primary-cta: true;
                             radius: 16px;
-                            min-height: 32px * Theme.scale;
-                            max-height: 32px * Theme.scale;
+                            font-sz: 12px * min(Theme.scale, 1.2);
+                            min-height: 32px * min(Theme.scale, 1.2);
                             vertical-stretch: 0;
                             clicked => { AppActions.select-tab(1); }
                         }
@@ -120,7 +130,7 @@ export component OverviewTab inherits VerticalLayout {
         }
 
         InteractiveChartBox {
-            property <float> r-scale: min(Theme.scale, 1.35);
+            property <float> r-scale: min(Theme.scale, 1.30);
             width: 316px * r-scale;
             height: 274px * r-scale;
             chart-image: radar-image;
@@ -131,7 +141,7 @@ export component OverviewTab inherits VerticalLayout {
     }
 
     if compact: VerticalLayout {
-        spacing: 14px;
+        spacing: Theme.card-gap;
 
         StudioCard {
             bg: show-summary-prose ? Theme.sum-bg : Theme.card-bg;
@@ -141,8 +151,9 @@ export component OverviewTab inherits VerticalLayout {
                 spacing: 10px;
                 Text {
                     text: show-summary-prose ? I18n.s.summary-title : I18n.s.set-expl;
+                    font-family: Theme.font-display;
                     color: Theme.text;
-                    font-size: 14px * Theme.scale;
+                    font-size: 14.5px * Theme.scale;
                     font-weight: 700;
                     wrap: word-wrap;
                 }
@@ -157,12 +168,10 @@ export component OverviewTab inherits VerticalLayout {
                         min-width: 0px;
                         preferred-width: 0px;
                         label: item.lbl;
-                        min-height: LayoutState.mobile-layout ? 40px : 30px * min(Theme.scale, 1.3);
+                        min-height: LayoutState.mobile-layout ? 40px : 30px;
                         pad-x: 6px;
-                        font-sz: 11px * min(Theme.scale, 1.3);
-                        bg: PrefsState.expl-mode == item.id ? Theme.primary-bg : Theme.sec-bg;
-                        hov-bg: PrefsState.expl-mode == item.id ? Theme.primary-hov : Theme.sec-hov;
-                        fg: PrefsState.expl-mode == item.id ? Theme.white : Theme.muted;
+                        font-sz: 11px;
+                        primary-cta: PrefsState.expl-mode == item.id;
                         clicked => { AppActions.set-expl(item.id); }
                     }
                 }
@@ -172,7 +181,7 @@ export component OverviewTab inherits VerticalLayout {
                     font-size: 12.5px * Theme.scale;
                     wrap: word-wrap;
                 }
-                Rectangle { height: 1px; background: show-summary-prose ? Theme.sum-border : Theme.card-border; opacity: 0.6; }
+                Rectangle { height: 1px; background: Theme.divider; }
                 Text {
                     text: "★  " + I18n.s.coach-callout;
                     color: Theme.text;
@@ -182,13 +191,11 @@ export component OverviewTab inherits VerticalLayout {
                 }
                 StudioButton {
                     label: coaching-cta-label;
-                    bg: Theme.primary-bg;
-                    hov-bg: Theme.primary-hov;
-                    fg: Theme.white;
+                    primary-cta: true;
                     radius: 16px;
                     min-width: 0px;
-                    min-height: 36px * min(Theme.scale, 1.25);
-                    font-sz: 12px * min(Theme.scale, 1.25);
+                    min-height: 36px;
+                    font-sz: 12px;
                     clicked => { AppActions.select-tab(1); }
                 }
             }
@@ -209,33 +216,41 @@ export component OverviewTab inherits VerticalLayout {
     }
 
     if !compact: VerticalLayout {
-        spacing: 14px;
+        spacing: Theme.card-gap;
         for row in 3: HorizontalLayout {
-            spacing: 14px;
+            spacing: Theme.card-gap;
             if (row * 2) < pillars.length: PillarCard {
                 horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
                 p: pillars[row * 2];
+                selected: ResultState.hovered-pillar-idx == pillars[row * 2].index;
                 show-norms: root.show-norms;
                 anim-t: ResultState.pillar-anim-t;
                 compact: false;
-                clicked => { AppActions.select-tab(pillars[row * 2].target-tab); }
+                clicked => {
+                    AppActions.inspect-pillar(pillars[row * 2].index);
+                    AppActions.select-tab(pillars[row * 2].target-tab);
+                }
             }
             if (row * 2 + 1) < pillars.length: PillarCard {
                 horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
                 p: pillars[row * 2 + 1];
+                selected: ResultState.hovered-pillar-idx == pillars[row * 2 + 1].index;
                 show-norms: root.show-norms;
                 anim-t: ResultState.pillar-anim-t;
                 compact: false;
-                clicked => { AppActions.select-tab(pillars[row * 2 + 1].target-tab); }
+                clicked => {
+                    AppActions.inspect-pillar(pillars[row * 2 + 1].index);
+                    AppActions.select-tab(pillars[row * 2 + 1].target-tab);
+                }
             }
             if row == 2: StudioCard {
                 horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
                 accent-top: Theme.mint;
                 VerticalLayout {
-                    padding: 16px;
+                    padding: Theme.card-pad;
                     spacing: 8px;
-                    Text { text: I18n.s.obs-title; color: Theme.text; font-size: 13.5px * Theme.scale; font-weight: 700; wrap: word-wrap; }
-                    Text { text: observations-text; color: Theme.muted; font-size: 12px * Theme.scale; wrap: word-wrap; }
+                    Text { text: I18n.s.obs-title; font-family: Theme.font-display; color: Theme.text; font-size: 14px * min(Theme.scale, 1.25); font-weight: 700; wrap: word-wrap; }
+                    Text { text: observations-text; color: Theme.text-secondary; font-size: 12px * min(Theme.scale, 1.25); wrap: word-wrap; }
                 }
             }
         }
@@ -253,10 +268,10 @@ export component OverviewTab inherits VerticalLayout {
         StudioCard {
             accent-top: Theme.mint;
             VerticalLayout {
-                padding: 16px;
+                padding: 15px;
                 spacing: 8px;
-                Text { text: I18n.s.obs-title; color: Theme.text; font-size: 13.5px * min(Theme.scale, 1.4); font-weight: 700; wrap: word-wrap; }
-                Text { text: observations-text; color: Theme.muted; font-size: 12px * min(Theme.scale, 1.4); wrap: word-wrap; }
+                Text { text: I18n.s.obs-title; font-family: Theme.font-display; color: Theme.text; font-size: 14px; font-weight: 700; wrap: word-wrap; }
+                Text { text: observations-text; color: Theme.text-secondary; font-size: 12px; wrap: word-wrap; }
             }
         }
     }

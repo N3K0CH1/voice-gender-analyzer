@@ -11,6 +11,7 @@ use vga_core::{VGA_APP_VERSION, VGA_LANG_CODES};
 
 use crate::elf::{parse_elf64, EM_X86_64};
 use crate::synth::make_synth_wav;
+use crate::check_no_builder_path_leak;
 
 pub(crate) fn verify_linux(root: &Path, tmp_dir: &Path) -> Result<String, String> {
     let t0 = Instant::now();
@@ -59,8 +60,9 @@ pub(crate) fn verify_linux(root: &Path, tmp_dir: &Path) -> Result<String, String
             "Linux binary requires GLIBC_{gmaj}.{gmin}.{gpat} > GLIBC_2.28.0!"
         ));
     }
+    check_no_builder_path_leak(&elf_bytes, root, "Linux ELF64")?;
 
-    // Version, Help & negative flag checks in parallel
+    // Version, License, Help & negative flag checks
     let ver_out = Command::new(&bin)
         .arg("--version")
         .output()
@@ -68,6 +70,17 @@ pub(crate) fn verify_linux(root: &Path, tmp_dir: &Path) -> Result<String, String
     let ver_s = String::from_utf8_lossy(&ver_out.stdout);
     if !ver_out.status.success() || !ver_s.contains(VGA_APP_VERSION) || !ver_s.contains("N3K0CH1") {
         return Err(format!("Bad --version output: {ver_s}"));
+    }
+    let lic_out = Command::new(&bin)
+        .arg("--license")
+        .output()
+        .map_err(|e| e.to_string())?;
+    let lic_s = String::from_utf8_lossy(&lic_out.stdout);
+    if !lic_out.status.success()
+        || !lic_s.contains("N3K0CH1")
+        || !lic_s.contains("SIL OPEN FONT LICENSE")
+    {
+        return Err("Bad --license output (missing GPL/OFL notices)".into());
     }
     let help_out = Command::new(&bin)
         .arg("--help")
@@ -296,20 +309,31 @@ pub(crate) fn verify_linux(root: &Path, tmp_dir: &Path) -> Result<String, String
                 "chart_vtl_ladder.png",
                 "chart_live_monitor.png",
                 "gui_overview_dark.png",
+                "gui_overview_inspector_dark.png",
                 "gui_coaching_dark.png",
                 "gui_pitch_dark.png",
                 "gui_resonance_dark.png",
                 "gui_details_dark.png",
+                "gui_journey_dark.png",
                 "gui_live_dark.png",
+                "gui_settings_full_dark.png",
                 "gui_welcome_dark.png",
+                "gui_focus_dark.png",
+                "gui_focus_light.png",
                 "gui_overview_light.png",
+                "gui_overview_velvet_dark.png",
+                "gui_overview_hc_dark.png",
+                "gui_overview_hc_light.png",
+                "gui_cmd_palette_dark.png",
                 "gui_settings_dark.png",
                 "gui_help_dark.png",
                 "gui_onboarding_dark.png",
                 "gui_overview_compact.png",
                 "gui_mobile_overview_dark.png",
+                "gui_mobile_360_overview_dark.png",
                 "gui_mobile_pitch_dark.png",
                 "gui_mobile_live_dark.png",
+                "gui_mobile_focus_dark.png",
             ];
             for req in EXPECTED_GUI_SHOTS {
                 let _ = fs::remove_file(shot_ref.join(req));

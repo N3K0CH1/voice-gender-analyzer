@@ -160,6 +160,7 @@ fn test_granular_chart_cache_invalidation() {
     let k1 = CommonChartKey {
         res_gen: 1,
         dark: true,
+        high_contrast: false,
         li: 0,
         scale_bits: 100,
     };
@@ -189,8 +190,13 @@ fn test_granular_chart_cache_invalidation() {
     let _ = cache.timeline(k1, true, &res, "en", 1.0, 2.0);
     let _ = cache.hist(k1, true, &res, "en", 1.0);
     let _ = cache.vowel(k1, &res, "en", 1.0);
-    let _ = cache.vtl(k1, &res, "en", 1.0);
-    assert_eq!(cache.builds_count, 10);
+    // Toggling high_contrast (false -> true) MUST rebuild charts cleanly using HC palettes
+    let k_hc = CommonChartKey {
+        high_contrast: true,
+        ..k1
+    };
+    let _ = cache.radar(k_hc, 2, &res, "male", "en", 1.0);
+    assert_eq!(cache.builds_count, 11);
 }
 
 #[test]
@@ -303,9 +309,10 @@ fn test_studio_controller_end_to_end_with_mock_host_and_software_render() {
         c.anim_result_t = 1.0;
         c.toast_until = None;
         c.sync_all_to_ui(&ui);
+        c.motion.snap_settled();
     }
 
-    // Idle on static Result tab -> 20ms timer not needed!
+    // Idle on static Result tab -> 20ms timer not needed (0 Hz idle freeze)!
     assert!(!ctrl.borrow().needs_20ms_timer(&ui));
     assert!(ui.global::<ResultState>().get_show_takes_strip());
 
@@ -313,9 +320,11 @@ fn test_studio_controller_end_to_end_with_mock_host_and_software_render() {
     win.set_size(PhysicalSize::new(500, 844));
     assert!(ctrl.borrow().needs_20ms_timer(&ui));
     ctrl.borrow_mut().tick_20ms(&ui);
+    ctrl.borrow_mut().motion.snap_settled();
     assert!(!ctrl.borrow().needs_20ms_timer(&ui));
     win.set_size(PhysicalSize::new(1220, 880));
     ctrl.borrow_mut().tick_20ms(&ui);
+    ctrl.borrow_mut().motion.snap_settled();
     assert!(!ctrl.borrow().needs_20ms_timer(&ui));
 
     // Start playback -> 20ms timer IS needed; stop -> back to idle
@@ -502,4 +511,251 @@ fn test_studio_controller_end_to_end_with_mock_host_and_software_render() {
             assert_eq!(c.result.as_ref().unwrap().filename, "good.wav");
         }
     }
+
+    // Vocal Core v3 Optical Kinetic features: Focus Mirror (F), Command Palette (Ctrl+K),
+    // Voice Journey (✦) tab, Inspector drawer, Atmosphere & WCAG AAA toggles!
+    ui.global::<LayoutState>().set_is_android(false);
+    ui.global::<LayoutState>().set_has_desktop_hw(true);
+    win.set_size(PhysicalSize::new(1280, 860));
+    ctrl.borrow_mut().sync_all_to_ui(&ui);
+
+    // Focus Practice Mirror toggle
+    ui.global::<AppActions>().invoke_toggle_focus_mode();
+    assert!(ctrl.borrow().focus_mode);
+    assert!(ui.global::<PrefsState>().get_focus_mode());
+    ui.global::<AppActions>().invoke_toggle_focus_mode();
+    assert!(!ctrl.borrow().focus_mode);
+
+    // Command Palette open, query filter, and command dispatch
+    ui.global::<AppActions>().invoke_open_cmd_palette();
+    assert!(ui.global::<ModalState>().get_show_cmd_palette());
+    ui.global::<AppActions>().invoke_cmd_query_changed("velvet".into());
+    ui.global::<AppActions>().invoke_run_command("atmo:velvet".into());
+    assert_eq!(ctrl.borrow().prefs.accent_variant, "velvet");
+    ui.global::<ModalState>().invoke_close_all();
+
+    // Voice Journey Observatory tab + sky toggle + custom A/B baseline
+    ui.global::<AppActions>().invoke_select_tab(5);
+    assert_eq!(ctrl.borrow().active_tab, 5);
+    assert!(!ctrl.borrow().motion.scene.stars.is_empty());
+    ui.global::<AppActions>().invoke_toggle_journey_sky();
+    assert!(!ctrl.borrow().show_journey_sky);
+    ui.global::<AppActions>().invoke_toggle_journey_sky();
+    assert!(ctrl.borrow().show_journey_sky);
+    ui.global::<AppActions>().invoke_select_baseline_take(0);
+    assert_eq!(ctrl.borrow().baseline_take_idx, Some(0));
+
+    // WCAG AAA High Contrast & Inspector toggle
+    ui.global::<AppActions>().invoke_set_high_contrast(true);
+    assert!(ctrl.borrow().prefs.high_contrast);
+    ui.global::<AppActions>().invoke_toggle_inspector();
+    assert!(ctrl.borrow().prefs.inspector_open);
+
+    // Regression: set_baseline_take must reject selecting the currently active take itself
+    let cur_take = ctrl.borrow().take_ring.current.unwrap();
+    ui.global::<AppActions>().invoke_select_baseline_take(cur_take as i32);
+    assert_ne!(ctrl.borrow().baseline_take_idx, Some(cur_take));
+
+    // Regression: set_gate from full-stage Desktop Settings (mode == 3) sets reanalyze_pending
+    ui.global::<AppActions>().invoke_open_settings_view();
+    assert_eq!(ctrl.borrow().mode, 3);
+    let prev_gate = ctrl.borrow().prefs.gate_idx as i32;
+    let next_gate = if prev_gate == 2 { 0 } else { 2 };
+    ui.global::<AppActions>().invoke_set_gate(next_gate);
+    assert!(
+        ctrl.borrow().reanalyze_pending,
+        "Changing gate in Desktop Settings (mode == 3) must schedule re-analysis"
+    );
+    ctrl.borrow_mut().reanalyze_pending = false;
+
+    // Regression: exiting Focus Mode during active Live Recording must land in mode == 2 (not strand mic!)
+    ui.global::<AppActions>().invoke_select_tab(0);
+    assert_eq!(ctrl.borrow().mode, 1);
+    ui.global::<AppActions>().invoke_toggle_focus_mode();
+    assert!(ctrl.borrow().focus_mode);
+    ui.global::<AppActions>().invoke_start_live();
+    assert!(ctrl.borrow().is_capturing_effective());
+    // open_settings_view must block while capturing!
+    ui.global::<AppActions>().invoke_open_settings_view();
+    assert_ne!(ctrl.borrow().mode, 3);
+    // Exiting Focus Mode while capturing transitions cleanly to Live Studio (mode == 2)
+    ui.global::<AppActions>().invoke_toggle_focus_mode();
+    assert!(!ctrl.borrow().focus_mode);
+    assert_eq!(ctrl.borrow().mode, 2);
+    assert!(ctrl.borrow().is_capturing_effective());
+    ui.global::<AppActions>().invoke_cancel_live();
+    assert!(!ctrl.borrow().is_capturing_effective());
+}
+
+#[test]
+fn test_motion_engine_physics_fx_and_idle_freeze() {
+    use crate::motion::{is_female_pct_in_goal, pitch_goal_band_for_mode, MotionEngine};
+
+    let mut m = MotionEngine::new(true, "prism", false, "vivid");
+    // Starts settled at 0 Hz idle freeze
+    assert!(!m.is_active());
+    assert!((m.scene.dark_blend - 1.0).abs() < 1e-4);
+
+    // Theme flip wakes engine and smoothly blends Obsidian -> Porcelain
+    m.sync_theme(false, "velvet", false, "vivid");
+    assert!(m.is_active());
+    for _ in 0..90 {
+        m.step(1.0 / 60.0);
+    }
+    assert!(m.scene.dark_blend < 0.05);
+    assert_eq!(m.scene.accent_index, 2);
+
+    // Clipping alert rises rapidly and exhales smoothly when released
+    m.trigger_clip_alert(true);
+    for _ in 0..24 {
+        m.step(1.0 / 60.0);
+    }
+    assert!(m.scene.alert_blend > 0.7);
+    assert!(m.scene.alert_agitation > 0.4);
+    m.trigger_clip_alert(false);
+    for _ in 0..90 {
+        m.step(1.0 / 60.0);
+    }
+    assert!(m.scene.alert_blend < 0.05);
+
+    // Breakthrough shockwave + Supernova comet complete cleanly within <= 1.2s
+    m.trigger_breakthrough([0.12, 0.20], [0.03, 0.40], true);
+    assert!(m.scene.overlay.shockwave_active);
+    assert!(m.scene.overlay.supernova_active);
+    for _ in 0..80 {
+        m.step(1.0 / 60.0);
+    }
+    assert!(!m.scene.overlay.shockwave_active);
+    assert!(!m.scene.overlay.supernova_active);
+
+    // Regression: off-goal trigger_breakthrough(..., false) MUST NOT turn Core solid gold
+    m.reset_transient_state();
+    m.trigger_breakthrough([0.12, 0.20], [0.03, 0.40], false);
+    for _ in 0..30 {
+        m.step(1.0 / 60.0);
+    }
+    assert!(
+        m.scene.record_flare < 0.01,
+        "Non-gold breakthrough must not trigger gold record_flare (got {})",
+        m.scene.record_flare
+    );
+
+    // Regression: trigger_error_wash() sets crimson wash WITHOUT setting clip_alert!
+    m.reset_transient_state();
+    m.trigger_error_wash();
+    for _ in 0..20 {
+        m.step(1.0 / 60.0);
+    }
+    assert!(m.scene.alert_blend > 0.5);
+    assert!(!m.scene.clip_alert, "General error toast must not trigger mic clipping banner");
+
+    // Regression: NaN/Inf inputs must never corrupt springs or break 0 Hz idle freeze
+    m.set_cursor_norm(f32::NAN, f32::INFINITY);
+    m.step(f32::NAN);
+    assert!(m.scene.cursor_parallax[0].is_finite() && m.scene.cursor_parallax[1].is_finite());
+
+    // After 3+ calm idle seconds with no active audio, engine freezes cleanly at 0 Hz!
+    m.reset_transient_state();
+    for _ in 0..220 {
+        m.step(1.0 / 60.0);
+    }
+    assert!(!m.is_active(), "MotionEngine must return to 0 Hz idle freeze after 3s calm");
+
+    // Semantic goal helpers
+    assert!(is_female_pct_in_goal(85.0, 1));
+    assert!(!is_female_pct_in_goal(40.0, 1));
+    assert!(is_female_pct_in_goal(20.0, 2));
+    assert!(is_female_pct_in_goal(50.0, 3));
+    let [lo, hi] = pitch_goal_band_for_mode(1);
+    assert!(lo > 0.3 && hi > lo && hi < 0.9);
+}
+
+#[test]
+fn test_software_canvas_renders_non_empty_images() {
+    use crate::motion::{CoreSatellite, ObservatoryStar, VisualSceneState};
+    use crate::software_canvas::{render_observatory_sky, render_pitch_ribbon, render_vocal_core};
+
+    let mut scene = VisualSceneState {
+        has_result: true,
+        female_pct: 88.0,
+        voice_mood: 0.12,
+        voice_energy: 0.65,
+        satellites: vec![CoreSatellite {
+            index: 0,
+            rgb: [0.95, 0.45, 0.71],
+            weight: 0.38,
+            alignment: 0.92,
+            measured: true,
+            highlighted: true,
+            phase_offset: 0.4,
+        }],
+        pitch_ribbon_samples: (0..64)
+            .map(|i| if (18..22).contains(&i) { -1.0 } else { 0.4 + 0.3 * (i as f32 / 64.0) })
+            .collect(),
+        stars: vec![
+            ObservatoryStar {
+                index: 0,
+                x: 0.25,
+                y: 0.65,
+                size: 0.6,
+                rgb: [0.65, 0.55, 0.98],
+                in_goal: false,
+                is_active: false,
+                is_baseline: true,
+                hovered: false,
+            },
+            ObservatoryStar {
+                index: 1,
+                x: 0.75,
+                y: 0.30,
+                size: 0.9,
+                rgb: [0.96, 0.72, 0.26],
+                in_goal: true,
+                is_active: true,
+                is_baseline: false,
+                hovered: true,
+            },
+        ],
+        ..Default::default()
+    };
+
+    for dark in [true, false] {
+        scene.dark_mode = dark;
+        scene.dark_blend = if dark { 1.0 } else { 0.0 };
+        let core = render_vocal_core(&scene, 128);
+        assert_eq!(core.size().width, 128);
+        assert_eq!(core.size().height, 128);
+        let rib = render_pitch_ribbon(&scene, 320, 64);
+        assert_eq!(rib.size().width, 320);
+        let sky = render_observatory_sky(&scene, 480, 180);
+        assert_eq!(sky.size().width, 480);
+    }
+}
+
+#[test]
+fn test_command_palette_search_and_filtering() {
+    use crate::ui_model::build_command_items;
+    use slint::Model;
+
+    let all = build_command_items("", "en", true, true, false, true, false);
+    assert!(all.row_count() >= 10);
+
+    let filtered = build_command_items("velvet", "en", true, true, false, true, false);
+    assert!(filtered.row_count() >= 1);
+    assert!(filtered.row_data(0).unwrap().id.as_str() == "atmo:velvet");
+
+    // Non-ASCII case-insensitive search (German "Übersicht")
+    let de_match = build_command_items("übersicht", "de", true, true, false, true, false);
+    assert!(de_match.row_count() >= 1);
+
+    // While capturing, export:png and inspector/hero are omitted
+    let cap_items = build_command_items("", "en", true, true, false, false, true);
+    let ids: Vec<String> = (0..cap_items.row_count())
+        .map(|i| cap_items.row_data(i).unwrap().id.to_string())
+        .collect();
+    assert!(!ids.contains(&"export:png".to_string()));
+    assert!(!ids.contains(&"inspector".to_string()));
+
+    let empty_match = build_command_items("zzzz_nonexistent_xyz", "en", true, true, false, true, false);
+    assert_eq!(empty_match.row_count(), 0);
 }

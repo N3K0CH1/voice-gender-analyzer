@@ -92,15 +92,15 @@ export component OnboardingModal inherits ModalShell {
     }
 
     for item in [
-        { id: "female",    title: I18n.s.onb-female, desc: I18n.s.onb-female-desc, col: Theme.female },
-        { id: "male",      title: I18n.s.onb-male,   desc: I18n.s.onb-male-desc,   col: Theme.male },
-        { id: "nonbinary", title: I18n.s.onb-nb,     desc: I18n.s.onb-nb-desc,     col: Theme.nb-btn },
+        { id: "female",    title: I18n.s.onb-female, desc: I18n.s.onb-female-desc, col: Theme.female,     dot-fill: Theme.female-btn },
+        { id: "male",      title: I18n.s.onb-male,   desc: I18n.s.onb-male-desc,   col: Theme.male,       dot-fill: Theme.male-btn },
+        { id: "nonbinary", title: I18n.s.onb-nb,     desc: I18n.s.onb-nb-desc,     col: Theme.purple-txt, dot-fill: Theme.nb-btn },
     ]: Rectangle {
         property <bool> is-sel: PrefsState.identity-confirmed && PrefsState.identity == item.id;
         border-radius: 12px;
         border-width: is-sel ? 2px : 1px;
         border-color: (is-sel || card-ta.has-hover) ? item.col : Theme.card-border;
-        background: is-sel ? Theme.sum-bg : (card-ta.has-hover ? Theme.sec-hov : Theme.card-bg);
+        background: is-sel ? (Theme.high-contrast ? Theme.card-selected : Theme.sum-bg) : (card-ta.has-hover ? Theme.sec-hov : Theme.card-bg);
         min-height: is-mobile ? 74px : 68px * Theme.scale;
         accessible-role: button;
         accessible-label: item.title + ". " + item.desc;
@@ -121,7 +121,9 @@ export component OnboardingModal inherits ModalShell {
                     width: 18px * Theme.scale;
                     height: 18px * Theme.scale;
                     border-radius: self.height / 2;
-                    background: item.col;
+                    background: item.dot-fill;
+                    border-width: Theme.high-contrast ? 1.5px : 0px;
+                    border-color: item.col;
                     if is-sel: Rectangle {
                         width: 7px * Theme.scale;
                         height: 7px * Theme.scale;

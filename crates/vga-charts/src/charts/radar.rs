@@ -53,7 +53,7 @@ fn draw_radar_static(
     let li = lang_idx(lang);
     let mode = effective_profile_mode(res, identity);
 
-    if draw_glows {
+    if draw_glows && !pal.high_contrast {
         c.draw_radial_glow(x + w * 0.25, y + h * 0.25, w * 0.5, pal.female_glow, 18);
         c.draw_radial_glow(x + w * 0.78, y + h * 0.78, w * 0.5, pal.male_glow, 18);
     }
@@ -200,14 +200,14 @@ fn draw_radar_dynamic(
             1 | 2 => {
                 let lx = geom.cx + (geom.rad + 11.0) * ang.cos();
                 let ly = geom.cy + (geom.rad + 11.0) * ang.sin() - 12.0;
-                let max_lw = (x + w - lx - 4.0).max(40.0);
+                let max_lw = (x + w - lx - 4.0).max(16.0);
                 draw_text_c(c, ax_name, lx, ly, max_lw, 10.5, is_hv, lbl_col, TextAlign::Left);
                 draw_text_c(c, &pct_s, lx, ly + 13.0, max_lw, 10.5, true, pct_col, TextAlign::Left);
             }
             _ => {
                 let rx = geom.cx + (geom.rad + 11.0) * ang.cos();
                 let ly = geom.cy + (geom.rad + 11.0) * ang.sin() - 12.0;
-                let max_lw = (rx - x - 4.0).max(40.0);
+                let max_lw = (rx - x - 4.0).max(16.0);
                 draw_text_c(c, ax_name, x + 4.0, ly, max_lw, 10.5, is_hv, lbl_col, TextAlign::Right);
                 draw_text_c(c, &pct_s, x + 4.0, ly + 13.0, max_lw, 10.5, true, pct_col, TextAlign::Right);
             }

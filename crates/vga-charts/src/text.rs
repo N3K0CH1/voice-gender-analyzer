@@ -4,11 +4,11 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
-use parley::fontique::{Collection, CollectionOptions, SourceCache, SourceCacheOptions};
+use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache, SourceCacheOptions};
 use parley::layout::PositionedLayoutItem;
-use parley::style::{FontFamily, FontWeight, GenericFamily, LineHeight, OverflowWrap, StyleProperty};
+use parley::style::{FontFamily, FontWeight, LineHeight, OverflowWrap, StyleProperty};
 use parley::{FontContext, Layout, LayoutContext};
 use swash::scale::image::Content;
 use swash::scale::{Render, ScaleContext, Source, StrikeWith};
@@ -52,10 +52,78 @@ static SHARED_FONTS: OnceLock<Mutex<FontContext>> = OnceLock::new();
 
 fn clone_shared_font_context() -> FontContext {
     let lock = SHARED_FONTS.get_or_init(|| {
-        let collection = Collection::new(CollectionOptions {
+        let mut collection = Collection::new(CollectionOptions {
             shared: true,
             system_fonts: true,
         });
+        // Register our bundled SIL OFL 1.1 typography triad so charts & PNG report cards
+        // match Slint pixel-for-pixel across Linux, Windows, macOS & Android (with OS fallback for CJK).
+        collection.register_fonts(Blob::new(Arc::new(vga_tokens::FONT_INTER_BYTES)), None);
+        collection.register_fonts(Blob::new(Arc::new(vga_tokens::FONT_SPACE_GROTESK_BYTES)), None);
+        collection.register_fonts(Blob::new(Arc::new(vga_tokens::FONT_JETBRAINS_MONO_BYTES)), None);
+        #[cfg(target_os = "android")]
+        {
+            use parley::fontique::{FamilyId, GenericFamily, Script};
+
+            fn ensure_families(
+                collection: &mut Collection,
+                names: &[&str],
+                path: &str,
+            ) -> Vec<FamilyId> {
+                let existing: Vec<FamilyId> =
+                    names.iter().filter_map(|n| collection.family_id(n)).collect();
+                if !existing.is_empty() {
+                    return existing;
+                }
+                if let Ok(bytes) = std::fs::read(path) {
+                    let registered = collection.register_fonts(Blob::new(Arc::new(bytes)), None);
+                    let mut ids = Vec::with_capacity(registered.len());
+                    for (fid, _) in registered {
+                        if !ids.contains(&fid) {
+                            ids.push(fid);
+                        }
+                    }
+                    return ids;
+                }
+                Vec::new()
+            }
+
+            let cjk = ensure_families(
+                &mut collection,
+                &[
+                    "Noto Sans CJK JP",
+                    "Noto Sans CJK SC",
+                    "Noto Sans CJK KR",
+                    "Noto Sans CJK TC",
+                ],
+                "/system/fonts/NotoSansCJK-Regular.ttc",
+            );
+            if !cjk.is_empty() {
+                for tag in [*b"Hani", *b"Hira", *b"Kana", *b"Hang"] {
+                    collection.append_fallbacks(Script::from_bytes(tag), cjk.iter().copied());
+                }
+                collection.append_generic_families(GenericFamily::SansSerif, cjk.iter().copied());
+            }
+
+            let arab = ensure_families(
+                &mut collection,
+                &["Noto Naskh Arabic"],
+                "/system/fonts/NotoNaskhArabic-Regular.ttf",
+            );
+            if !arab.is_empty() {
+                collection.append_fallbacks(Script::from_bytes(*b"Arab"), arab.iter().copied());
+                collection.append_generic_families(GenericFamily::SansSerif, arab.iter().copied());
+            }
+
+            let syms = ensure_families(
+                &mut collection,
+                &["Noto Sans Symbols 2", "Noto Sans Symbols"],
+                "/system/fonts/NotoSansSymbols2-Regular.ttf",
+            );
+            if !syms.is_empty() {
+                collection.append_generic_families(GenericFamily::SansSerif, syms.iter().copied());
+            }
+        }
         Mutex::new(FontContext {
             collection,
             source_cache: SourceCache::new(SourceCacheOptions { shared: true }),
@@ -90,12 +158,31 @@ pub enum TextAlign {
     Right,
 }
 
-fn shape_into(
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontRole {
+    Ui,
+    Display,
+    Mono,
+}
+
+impl FontRole {
+    fn family_css(self) -> &'static str {
+        match self {
+            Self::Ui => "'Inter', sans-serif",
+            Self::Display => "'Space Grotesk', 'Inter', sans-serif",
+            Self::Mono => "'JetBrains Mono', monospace, sans-serif",
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shape_into_role(
     eng: &mut ThreadTextEngine,
     text: &str,
     font_size: f32,
     line_height_mult: f32,
     bold: bool,
+    role: FontRole,
     max_advance: Option<f32>,
     wrap: bool,
 ) {
@@ -103,7 +190,7 @@ fn shape_into(
         .layout_cx
         .ranged_builder(&mut eng.font_cx, text, 1.0, true);
     builder.push_default(StyleProperty::FontFamily(FontFamily::from(
-        GenericFamily::SansSerif,
+        role.family_css(),
     )));
     builder.push_default(StyleProperty::FontSize(font_size));
     builder.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
@@ -119,6 +206,27 @@ fn shape_into(
     }
     builder.build_into(&mut eng.layout, text);
     eng.layout.break_all_lines(if wrap { max_advance } else { None });
+}
+
+fn shape_into(
+    eng: &mut ThreadTextEngine,
+    text: &str,
+    font_size: f32,
+    line_height_mult: f32,
+    bold: bool,
+    max_advance: Option<f32>,
+    wrap: bool,
+) {
+    shape_into_role(
+        eng,
+        text,
+        font_size,
+        line_height_mult,
+        bold,
+        FontRole::Ui,
+        max_advance,
+        wrap,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -327,6 +435,56 @@ pub fn draw_text_c(
     align: TextAlign,
 ) {
     draw_text_scaled(c.pm, c.scale, text, x, y, max_w, font_size, bold, color, 255, align, false);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn draw_text_role_c(
+    c: &mut Canvas<'_>,
+    text: &str,
+    x: f32,
+    y: f32,
+    max_w: f32,
+    font_size: f32,
+    bold: bool,
+    role: FontRole,
+    color: Rgb,
+    alpha: u8,
+    align: TextAlign,
+) {
+    if text.is_empty()
+        || alpha == 0
+        || !c.scale.is_finite()
+        || c.scale <= 0.0
+        || !x.is_finite()
+        || !y.is_finite()
+        || !max_w.is_finite()
+        || max_w <= 1.0
+        || !font_size.is_finite()
+        || font_size <= 0.0
+    {
+        return;
+    }
+    let s = c.scale.clamp(0.5, 4.0);
+    let pm_w = c.pm.width() as i32;
+    let pm_h = c.pm.height() as i32;
+    let data = c.pm.data_mut();
+    with_engine(|eng| {
+        shape_into_role(eng, text, font_size * s, 1.28, bold, role, None, false);
+        let _ = draw_shaped_layout(
+            eng,
+            data,
+            pm_w,
+            pm_h,
+            x * s,
+            y * s,
+            max_w * s,
+            None,
+            color,
+            alpha,
+            align,
+            Some(((x + max_w) * s + 1.0).round() as i32),
+        );
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -554,6 +712,37 @@ fn blit_glyph_mask(
 }
 
 #[allow(clippy::too_many_arguments)]
+pub fn draw_pill_badge_clamped_c(
+    c: &mut Canvas<'_>,
+    x: f32,
+    y: f32,
+    text: &str,
+    font_size: f32,
+    bg: Color,
+    border: Option<Color>,
+    fg: Rgb,
+    pad_x: f32,
+    h: f32,
+    max_w: Option<f32>,
+) -> f32 {
+    let tw = measure_text_width(text, font_size, true);
+    let raw_w = tw + pad_x * 2.0;
+    let w = match max_w {
+        Some(limit) if limit.is_finite() => raw_w.min(limit.max(pad_x * 2.0 + 4.0)),
+        _ => raw_w,
+    };
+    let r = h * 0.5;
+    c.fill_round_rect(x, y, w, h, r, bg);
+    if let Some(bc) = border {
+        c.stroke_round_rect(x, y, w, h, r, bc, 1.0);
+    }
+    let ty = y + (h - font_size * 1.25) * 0.5;
+    let text_w = (w - pad_x * 2.0).max(4.0);
+    draw_text_c(c, text, x + pad_x, ty, text_w, font_size, true, fg, TextAlign::Left);
+    w
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn draw_pill_badge_c(
     c: &mut Canvas<'_>,
     x: f32,
@@ -566,16 +755,7 @@ pub fn draw_pill_badge_c(
     pad_x: f32,
     h: f32,
 ) -> f32 {
-    let tw = measure_text_width(text, font_size, true);
-    let w = tw + pad_x * 2.0;
-    let r = h * 0.5;
-    c.fill_round_rect(x, y, w, h, r, bg);
-    if let Some(bc) = border {
-        c.stroke_round_rect(x, y, w, h, r, bc, 1.0);
-    }
-    let ty = y + (h - font_size * 1.25) * 0.5;
-    draw_text_c(c, text, x + pad_x, ty, tw + 6.0, font_size, true, fg, TextAlign::Left);
-    w
+    draw_pill_badge_clamped_c(c, x, y, text, font_size, bg, border, fg, pad_x, h, None)
 }
 
 fn measure_wrapped_height(text: &str, max_w: f32, font_size: f32, bold: bool) -> f32 {

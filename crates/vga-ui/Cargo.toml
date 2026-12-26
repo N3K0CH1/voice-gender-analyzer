@@ -6,10 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 publish.workspace = true
-description = "Shared Slint UI, modular views/modals, PlatformHost contract, and StudioController for Desktop & Android"
+description = "Shared Optical Kinetic Glass Slint UI, modular views/modals, motion engine, software canvas, and StudioController for Desktop & Android"
 
 [dependencies]
 slint = { workspace = true, features = ["compat-1-2", "std"] }
+tiny-skia = { workspace = true }
+vga-tokens = { workspace = true }
 vga-core = { workspace = true, features = ["png-export"] }
 vga-charts = { workspace = true, features = ["png-export"] }
 vga-app = { workspace = true }
@@ -17,6 +19,7 @@ vga-icon = { workspace = true }
 
 [build-dependencies]
 slint-build.workspace = true
+vga-tokens = { path = "../vga-tokens", default-features = false }
 
 [dev-dependencies]
 slint = { workspace = true, features = ["compat-1-2", "std", "renderer-software"] }

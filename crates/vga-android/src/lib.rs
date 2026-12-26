@@ -69,6 +69,7 @@ mod android_app {
         devices: AudioDeviceList,
         lang_code: String,
         last_live_seq: u64,
+        last_rejected_live_seq: u64,
         last_play_seq: u64,
         buffers_uploaded: bool,
         surface_visible: Rc<Cell<bool>>,
@@ -82,6 +83,7 @@ mod android_app {
                 devices: AudioDeviceList::default_only(ui_str(li, U_SYS_DEF)),
                 lang_code: lang.to_string(),
                 last_live_seq: 0,
+                last_rejected_live_seq: 0,
                 last_play_seq: 0,
                 buffers_uploaded: false,
                 surface_visible,
@@ -125,7 +127,7 @@ mod android_app {
             let li = lang_idx(&self.lang_code);
             let ok_msg = ui_str(li, payload.ok_toast_key);
             let err_msg = ui_str(li, payload.err_toast_key);
-            if payload.share_mode {
+            let ok = if payload.share_mode {
                 let share_title = ext_str(li, X_AND_SHARE);
                 self.jni.share_export(
                     &payload.bytes,
@@ -133,7 +135,7 @@ mod android_app {
                     payload.mime,
                     share_title,
                     err_msg,
-                );
+                )
             } else {
                 self.jni.save_export(
                     &payload.bytes,
@@ -141,9 +143,13 @@ mod android_app {
                     payload.mime,
                     ok_msg,
                     err_msg,
-                );
+                )
+            };
+            if ok {
+                None
+            } else {
+                Some(Err(payload.err_toast_key))
             }
-            None
         }
 
         fn copy_to_clipboard(&mut self, text: &str) -> bool {
@@ -162,12 +168,17 @@ mod android_app {
             match self.jni.start_live_mic(android_mic_mode as i32) {
                 LiveMicStart::Started(seq) => {
                     self.last_live_seq = seq;
+                    self.last_rejected_live_seq = 0;
                     Ok(Some(seq))
                 }
                 // Java rejected cleanly (paused/finishing or already pushed `nativeOnLiveErrorCode`).
-                // Return empty error so controller resets state without showing a duplicate toast.
-                LiveMicStart::Rejected => Err(String::new()),
+                // Record `seq` so `poll_host_events` surfaces the queued `LiveErrorCode` as a Toast!
+                LiveMicStart::Rejected(seq) => {
+                    self.last_rejected_live_seq = seq;
+                    Err(String::new())
+                }
                 LiveMicStart::JniError => {
+                    self.last_rejected_live_seq = 0;
                     Err(ext_str(lang_idx(&self.lang_code), X_AND_ERR_MIC_START).to_string())
                 }
             }
@@ -330,10 +341,22 @@ mod android_app {
                         code,
                         err_num,
                         detail,
-                    } => out.push(HostEvent::LiveMicEnded {
-                        seq,
-                        error_msg: Some(localize_live_error(&self.lang_code, &code, err_num, &detail)),
-                    }),
+                    } => {
+                        let msg = localize_live_error(&self.lang_code, &code, err_num, &detail);
+                        if seq > 0 && seq == self.last_rejected_live_seq {
+                            self.last_rejected_live_seq = 0;
+                            out.push(HostEvent::Toast {
+                                msg,
+                                is_error: true,
+                                dur_ms: 4500,
+                            });
+                        } else {
+                            out.push(HostEvent::LiveMicEnded {
+                                seq,
+                                error_msg: Some(msg),
+                            });
+                        }
+                    }
                     AndroidEvent::ExportResult { ok, msg } => {
                         let resolved = if !ok && msg.is_empty() {
                             ui_str(lang_idx(&self.lang_code), U_TOAST_SAVE_ERR).to_string()
@@ -362,6 +385,10 @@ mod android_app {
 
     #[unsafe(no_mangle)]
     pub fn android_main(app: AndroidApp) {
+        std::panic::set_hook(Box::new(|info| {
+            log_android(6, &format!("panic: {info}"));
+        }));
+
         let Some(jni) = AndroidJniBridge::new(&app).map(Arc::new) else {
             log_android(6, "android_main: failed to bind AndroidJniBridge");
             return;

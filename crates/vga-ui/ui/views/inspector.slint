@@ -1,0 +1,273 @@
+// Vocal Core v3 — Toggleable Right-Hand Frosted Acoustic Inspector Drawer (backdrop-blur)
+// Mirrors AetherDL's Transfer Inspector: Radial Ring, 5 Weighted Pillar Pull Lanes, DSP Pipeline & Quick Actions.
+
+import { Theme } from "../theme.slint";
+import { PillarItem } from "../types.slint";
+import { I18n, PrefsState, ResultState, AppActions } from "../globals.slint";
+import { GlassSurface, StudioCard, StudioButton, PillBadge, RadialGauge, StudioIcon } from "../components.slint";
+
+export component AcousticInspectorDrawer inherits GlassSurface {
+    in property <[PillarItem]> pillars: [];
+
+    private property <color> verdict-col: ResultState.verdict-kind == 1
+        ? Theme.female
+        : (ResultState.verdict-kind == 2 ? Theme.male : Theme.purple-txt);
+
+    width: 288px;
+    surface-bg: Theme.glass-bg;
+    surface-border: Theme.border-chrome;
+    corner-radius: Theme.radius-lg;
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 12px;
+
+        // Drawer Header
+        HorizontalLayout {
+            alignment: space-between;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 7px;
+                alignment: start;
+                Rectangle {
+                    width: 2.5px; height: 14px; y: 3px; border-radius: 1.5px;
+                    background: Theme.aurora-grad;
+                }
+                Text {
+                    text: I18n.s.inspector-title;
+                    font-family: Theme.font-mono;
+                    font-size: 11px;
+                    font-weight: 700;
+                    letter-spacing: 0.7px;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle {
+                width: 24px; height: 24px; border-radius: 12px;
+                background: cls-ta.has-hover ? Theme.pill-hover : transparent;
+                accessible-role: button;
+                accessible-label: I18n.s.close-lbl;
+                accessible-action-default => { AppActions.toggle-inspector(); }
+                StudioIcon { x: 6px; y: 6px; size: 12px; kind: "close"; tint: Theme.text-secondary; }
+                cls-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { AppActions.toggle-inspector(); }
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: Theme.divider; }
+
+        Flickable {
+            vertical-stretch: 1;
+            content-height: insp-col.preferred-height;
+
+            insp-col := VerticalLayout {
+                width: parent.width;
+                spacing: 12px;
+
+                // Top Radial Alignment Ring + Clip Identity
+                StudioCard {
+                    bg: Theme.inset-bg;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 8px;
+                        alignment: center;
+
+                        HorizontalLayout {
+                            alignment: center;
+                            RadialGauge {
+                                ring-size: 84px;
+                                progress: clamp(ResultState.female-pct-val / 100.0, 0.0, 1.0);
+                                ring-color: root.verdict-col;
+                                center-text: ResultState.female-pct-str;
+                            }
+                        }
+
+                        Text {
+                            text: ResultState.clip-filename != "" ? ResultState.clip-filename : I18n.s.live-record;
+                            font-family: Theme.font-display;
+                            font-size: 13.5px;
+                            font-weight: 700;
+                            color: Theme.text;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 6px;
+                            PillBadge {
+                                label: ResultState.f0-hero-str;
+                                mono: true;
+                                font-sz: 10px;
+                                height: 20px;
+                                pad-x: 8px;
+                                bg: Theme.high-contrast ? Theme.pill-bg : Theme.accent-a.with-alpha(Theme.dark ? 0.16 : 0.10);
+                                fg: Theme.high-contrast ? Theme.text : Theme.accent-a;
+                                bdr: Theme.high-contrast ? Theme.border-strong : Theme.accent-a.with-alpha(0.38);
+                            }
+                            PillBadge {
+                                label: ResultState.vtl-hero-str;
+                                mono: true;
+                                font-sz: 10px;
+                                height: 20px;
+                                pad-x: 8px;
+                                bg: Theme.purple-bg;
+                                fg: Theme.purple-txt;
+                                bdr: Theme.purple-txt.with-alpha(0.38);
+                            }
+                        }
+                    }
+                }
+
+                // 5-Pillar Weighted Pull Lanes (mirrors AetherDL's Parallel Chunk Connections!)
+                StudioCard {
+                    bg: Theme.inset-bg;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        Text {
+                            text: I18n.s.inspector-pull;
+                            font-family: Theme.font-mono;
+                            font-size: 10px;
+                            font-weight: 700;
+                            letter-spacing: 0.6px;
+                            color: Theme.muted;
+                        }
+                        for p in root.pillars: VerticalLayout {
+                            spacing: 3px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: space-between;
+                                Text {
+                                    text: Theme.acoustic-shape(p.status-kind) + " " + p.title;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    color: Theme.text-secondary;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: p.has-prob ? (round(p.pct-value * 100) + "%") : "--";
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    font-weight: 700;
+                                    color: p.accent-kind == 1 ? Theme.female : (p.accent-kind == 2 ? Theme.male : (p.accent-kind == 3 ? Theme.purple-txt : Theme.muted));
+                                }
+                            }
+                            Rectangle {
+                                height: 5px;
+                                border-radius: 2.5px;
+                                background: Theme.track-bg;
+                                clip: true;
+                                if p.has-prob: Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    height: parent.height;
+                                    width: parent.width * clamp(p.pct-value, 0.03, 1.0);
+                                    border-radius: 2.5px;
+                                    background: p.accent-kind == 1
+                                        ? @linear-gradient(90deg, Theme.female 0%, Theme.purple-txt 100%)
+                                        : (p.accent-kind == 2
+                                            ? @linear-gradient(90deg, Theme.purple-txt 0%, Theme.male 100%)
+                                            : @linear-gradient(90deg, Theme.accent-a 0%, Theme.purple-txt 100%));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // DSP Signal Pipeline Strip (mirrors AetherDL's Assigned Route!)
+                StudioCard {
+                    bg: Theme.inset-bg;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 7px;
+                        Text {
+                            text: I18n.s.inspector-pipeline;
+                            font-family: Theme.font-mono;
+                            font-size: 10px;
+                            font-weight: 700;
+                            letter-spacing: 0.6px;
+                            color: Theme.muted;
+                        }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            alignment: start;
+                            PillBadge { label: "PCM"; mono: true; font-sz: 9.5px; height: 20px; pad-x: 6px; bg: Theme.pill-bg; fg: Theme.text-secondary; }
+                            Text { text: "→"; color: Theme.muted; font-size: 10px; vertical-alignment: center; }
+                            PillBadge { label: "YIN+LPC"; mono: true; font-sz: 9.5px; height: 20px; pad-x: 6px; bg: Theme.green-bg; fg: Theme.green; bdr: Theme.green.with-alpha(0.35); }
+                            Text { text: "→"; color: Theme.muted; font-size: 10px; vertical-alignment: center; }
+                            PillBadge { label: "F0·F1–F4"; mono: true; font-sz: 9.5px; height: 20px; pad-x: 6px; bg: Theme.purple-bg; fg: Theme.purple-txt; bdr: Theme.purple-txt.with-alpha(0.35); }
+                        }
+                        Text {
+                            text: "SNR " + ResultState.snr-hero-str + " · " + ResultState.conf-text;
+                            font-family: Theme.font-mono;
+                            font-size: 10px;
+                            color: Theme.muted;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                // Quick Actions Grid
+                VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: I18n.s.inspector-controls;
+                        font-family: Theme.font-mono;
+                        font-size: 10px;
+                        font-weight: 700;
+                        letter-spacing: 0.6px;
+                        color: Theme.muted;
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        StudioButton {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            icon-kind: ResultState.is-playing ? "pause" : "play";
+                            label: ResultState.is-playing ? I18n.s.pause-btn : I18n.s.play-btn;
+                            enabled: ResultState.has-audio;
+                            primary-cta: !ResultState.is-playing;
+                            bg: ResultState.is-playing ? Theme.coral-btn : Theme.sec-bg;
+                            hov-bg: ResultState.is-playing ? Theme.coral-btn.darker(0.10) : Theme.sec-hov;
+                            fg: Theme.white;
+                            font-sz: 11px;
+                            clicked => { AppActions.play-toggle(); }
+                        }
+                        StudioButton {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            icon-kind: "focus";
+                            label: I18n.s.focus-title;
+                            font-sz: 11px;
+                            clicked => { AppActions.toggle-focus-mode(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        StudioButton {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            label: I18n.s.copy-report;
+                            font-sz: 11px;
+                            clicked => { AppActions.copy-report(); }
+                        }
+                        StudioButton {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            icon-kind: "export";
+                            label: "PNG";
+                            enabled: ResultState.can-export-report;
+                            font-sz: 11px;
+                            clicked => { AppActions.export-png(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

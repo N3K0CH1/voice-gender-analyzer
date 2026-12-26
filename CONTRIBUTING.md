@@ -6,6 +6,7 @@ Thank you for your interest in contributing! This guide covers setting up the un
 
 The repository is a single Cargo workspace (`Cargo.toml`) serving **Linux**, **Windows**, and **Android** from `main`:
 
+- [`crates/vga-tokens/`](crates/vga-tokens/) — Zero-`unsafe` build-time design-token compiler (`tokens.toml` → Rust & Slint constants for 5 Studio Atmospheres, Porcelain Light, WCAG AAA High Contrast, typography, and SIL OFL 1.1 font notices).
 - [`crates/vga-core/`](crates/vga-core/) — Zero-`unsafe` 5-pillar psychoacoustic DSP engine (`realfft`), hardened pure-Rust container sanitizers & decoders, coaching engine, packed 16-language i18n, and WAV/PNG encoders.
 - [`crates/vga-icon/`](crates/vga-icon/) — Zero-`unsafe`, zero-dependency procedural studio icon rasterizer (RGBA, multi-size Windows ICO, Android adaptive PNGs).
 - [`crates/vga-charts/`](crates/vga-charts/) — Zero-`unsafe` `tiny-skia` + `parley` + `swash` HiDPI chart & `1400×1540` PNG report card renderer.
@@ -47,7 +48,7 @@ python3 scripts/gen_i18n.py --check
 
 Please preserve these core guarantees in every PR:
 
-1. **Zero `unsafe` in Core Crates:** `vga-core`, `vga-icon`, and `vga-charts` must remain 100% safe Rust (`#![forbid(unsafe_code)]` / zero `unsafe` blocks).
+1. **Zero `unsafe` in Core Crates:** `vga-tokens`, `vga-core`, `vga-icon`, and `vga-charts` must remain 100% safe Rust (`#![forbid(unsafe_code)]` / zero `unsafe` blocks).
 2. **100% Offline & Private:** No network calls, telemetry, or Android `INTERNET` permissions.
 3. **Zero Warnings:** `cargo clippy --workspace --all-targets -- -D warnings` (plus Windows/Android targets) and `javac -Xlint:all,-serial,-options -Werror` must pass cleanly.
 4. **Portability:** Linux release binaries must maintain `GLIBC <= 2.28` with zero `libasound.so.2` `DT_NEEDED` or `RPATH`; Windows binaries must have zero MinGW DLL dependencies; Android APKs must keep `16 KB` alignment and zero-Gradle builds.

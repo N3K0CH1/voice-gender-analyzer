@@ -8,8 +8,17 @@ mkdir -p "$(dirname "${OUT}")"
 export PATH="$HOME/.cargo/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
 
 # Preserve MinGW static-link flags even when caller pre-sets RUSTFLAGS, while remapping builder paths
+ROOT_REAL="$(cd "${ROOT_DIR}" && pwd -P)"
+HOME_REAL="$(cd "${HOME}" && pwd -P)"
 STATIC_FLAGS="-C link-arg=-static-libgcc -C link-arg=-static-libstdc++ -C link-arg=-Wl,-Bstatic -C link-arg=-lwinpthread -C link-arg=-Wl,-Bdynamic"
-REMAP_FLAGS="--remap-path-prefix=${ROOT_DIR}=/vga --remap-path-prefix=${HOME}=/home/builder"
+# Note: rustc applies --remap-path-prefix in reverse (last-match-wins) order, so broad prefixes
+# ($HOME, $CARGO_HOME) MUST precede the specific workspace prefix ($ROOT_DIR -> /vga).
+REMAP_FLAGS="--remap-path-prefix=${HOME}=/home/builder --remap-path-prefix=${HOME_REAL}=/home/builder"
+if [ -n "${CARGO_HOME:-}" ]; then
+    CARGO_HOME_REAL="$(cd "${CARGO_HOME}" 2>/dev/null && pwd -P || printf '%s' "${CARGO_HOME}")"
+    REMAP_FLAGS="${REMAP_FLAGS} --remap-path-prefix=${CARGO_HOME}=/home/builder/.cargo --remap-path-prefix=${CARGO_HOME_REAL}=/home/builder/.cargo"
+fi
+REMAP_FLAGS="${REMAP_FLAGS} --remap-path-prefix=${ROOT_DIR}=/vga --remap-path-prefix=${ROOT_REAL}=/vga"
 USER_FLAGS="${CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS:-}"
 if [[ "${USER_FLAGS}" != *"-lwinpthread"* ]]; then
     USER_FLAGS="${STATIC_FLAGS}${USER_FLAGS:+ ${USER_FLAGS}}"

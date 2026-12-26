@@ -33,6 +33,7 @@ echo "==================================================================="
 python3 scripts/gen_i18n.py --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo test -p vga-tokens --no-default-features
 cargo test -p vga-core --no-default-features
 cargo test -p vga-core --no-default-features --features png-export
 cargo test -p vga-charts --no-default-features
@@ -53,10 +54,10 @@ artifact_stale() {
     local artifact="$1"
     [ ! -f "$artifact" ] && return 0
     local newer
-    newer="$(find "$ROOT_DIR/crates" "$ROOT_DIR/android/java" "$ROOT_DIR/android/res" \
+    newer="$(find "$ROOT_DIR/crates" "$ROOT_DIR/assets" "$ROOT_DIR/android/java" "$ROOT_DIR/android/res" \
         "$ROOT_DIR/android/AndroidManifest.xml" "$ROOT_DIR/scripts" "$ROOT_DIR/Makefile" \
         "$ROOT_DIR/.cargo/config.toml" "$ROOT_DIR/rust-toolchain.toml" \
-        "$ROOT_DIR/Cargo.toml" "$ROOT_DIR/Cargo.lock" \
+        "$ROOT_DIR/Cargo.toml" "$ROOT_DIR/Cargo.lock" "$ROOT_DIR/LICENSE" "$ROOT_DIR/NOTICE" \
         -path "$ROOT_DIR/crates/vga-qa" -prune -o \
         -type f -newer "$artifact" -print -quit)"
     [ -n "$newer" ]
