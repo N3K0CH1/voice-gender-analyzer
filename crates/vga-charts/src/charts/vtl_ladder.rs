@@ -1,13 +1,15 @@
 //! Formant (F1-F4) & Vocal Tract Length (VTL) Ladder renderer.
 
-use tiny_skia::Pixmap;
+use tiny_skia::{Color, Pixmap};
 use vga_core::{
     desk_str, fmt_c_template, lang_idx, ui_str, FmtArg, VgaResult, DS_NORM_FM_FMT,
     U_CHART_RES, U_NOT_MEASURED, U_VTL_SUB, U_YOU_WORD,
 };
 use crate::palette::{Canvas, ThemePalette};
-use crate::text::{draw_text_c, draw_tooltip_c, measure_text_width, TextAlign};
-use super::{fin_hover, new_scaled_pixmap, RenderedImage};
+use crate::text::{
+    draw_text_role_c, draw_tooltip_c, measure_text_width_role, FontRole, TextAlign,
+};
+use super::{fin_hover, new_scaled_pixmap_rgba, RenderedImage};
 
 /// Cached VTL Ladder base.
 #[derive(Clone)]
@@ -52,7 +54,7 @@ fn draw_vtl_ladder_core(
     pal: ThemePalette,
 ) -> (f32, f32, f32) {
     let li = lang_idx(lang);
-    draw_text_c(c, ui_str(li, U_CHART_RES), x + 14.0, y + 9.0, (w - 28.0).max(40.0), 12.5, true, pal.text, TextAlign::Left);
+    draw_text_role_c(c, ui_str(li, U_CHART_RES), x + 14.0, y + 9.0, (w - 28.0).max(40.0), 12.5, true, FontRole::Display, pal.text, 255, TextAlign::Left);
 
     let ml = 48.0f32;
     let mr = 24.0f32;
@@ -72,7 +74,7 @@ fn draw_vtl_ladder_core(
         let val = vals[i];
         let ry = track_top + i as f32 * row_h;
         let cy = ry + row_h * 0.48;
-        draw_text_c(c, lbl, x + 14.0, cy - 7.0, 30.0, 11.5, true, pal.text, TextAlign::Left);
+        draw_text_role_c(c, lbl, x + 14.0, cy - 7.0, 30.0, 11.5, true, FontRole::Mono, pal.text, 255, TextAlign::Left);
 
         c.fill_round_rect(tx0, cy - 2.0, tw, 4.0, 2.0, pal.grid.opaque());
         let xm = tx0 + ((m_norm / max_hz) as f32).clamp(0.0, 1.0) * tw;
@@ -82,8 +84,8 @@ fn draw_vtl_ladder_core(
         c.fill_circle(xm, cy, 4.5, pal.male.opaque());
         c.fill_circle(xf, cy, 4.5, pal.female.opaque());
 
-        draw_text_c(c, &format!("M:{m_norm:.0}"), xm - 64.0, cy - norm_dy, 62.0, norm_fs, true, pal.male, TextAlign::Right);
-        draw_text_c(c, &format!("F:{f_norm:.0}"), xf + 4.0, cy - norm_dy, 62.0, norm_fs, true, pal.female, TextAlign::Left);
+        draw_text_role_c(c, &format!("M:{m_norm:.0}"), xm - 66.0, cy - norm_dy, 64.0, norm_fs, true, FontRole::Mono, pal.male, 255, TextAlign::Right);
+        draw_text_role_c(c, &format!("F:{f_norm:.0}"), xf + 4.0, cy - norm_dy, 64.0, norm_fs, true, FontRole::Mono, pal.female, 255, TextAlign::Left);
 
         if val.is_finite() && val > 0.0 {
             let xu = tx0 + ((val / max_hz) as f32).clamp(0.0, 1.0) * tw;
@@ -91,18 +93,37 @@ fn draw_vtl_ladder_core(
             c.fill_circle(xu, cy, 5.0, pal.needle.opaque());
             c.stroke_circle(xu, cy, 5.0, pal.mint.opaque(), 1.6);
             let you_s = format!("{}: {val:.0} Hz", ui_str(li, U_YOU_WORD));
-            let yw = measure_text_width(&you_s, you_fs, true);
+            let yw = measure_text_width_role(&you_s, you_fs, true, FontRole::Mono);
             let ux = (xu - yw * 0.5).clamp(tx0, (tx0 + tw - yw).max(tx0));
-            draw_text_c(c, &you_s, ux, cy + you_dy, yw + 4.0, you_fs, true, pal.mint, TextAlign::Left);
+            draw_text_role_c(c, &you_s, ux, cy + you_dy, yw + 4.0, you_fs, true, FontRole::Mono, pal.mint, 255, TextAlign::Left);
         }
     }
 
     let vy = y + h - vtl_h + 6.0;
-    draw_text_c(c, ui_str(li, U_VTL_SUB), x + 14.0, vy, (w - 28.0).max(40.0), 11.0, true, pal.text, TextAlign::Center);
     let bar_y = vy + 21.0;
     let bar_h = 14.0f32;
     let vx0 = tx0;
     let vw = tw;
+    let has_vtl = res.vtl_cm.is_finite() && res.vtl_cm > 0.0;
+    let below_y = bar_y + bar_h + 20.0;
+    let dock_pill_above = has_vtl && below_y + 18.0 > y + h - 2.0;
+    let vtl_lbl = if has_vtl {
+        format!("{:.2} cm", res.vtl_cm)
+    } else {
+        String::new()
+    };
+    let max_bw = (vw - 4.0).max(36.0);
+    let pill_bw = if has_vtl {
+        (measure_text_width_role(&vtl_lbl, 10.0, true, FontRole::Mono) + 12.0).min(max_bw)
+    } else {
+        0.0
+    };
+    if dock_pill_above {
+        let sub_max_w = (w - 28.0 - pill_bw - 10.0).max(40.0);
+        draw_text_role_c(c, ui_str(li, U_VTL_SUB), x + 14.0, vy, sub_max_w, 10.5, true, FontRole::Display, pal.text, 255, TextAlign::Left);
+    } else {
+        draw_text_role_c(c, ui_str(li, U_VTL_SUB), x + 14.0, vy, (w - 28.0).max(40.0), 11.0, true, FontRole::Display, pal.text, 255, TextAlign::Center);
+    }
     c.fill_round_rect(vx0, bar_y, vw, bar_h, 7.0, pal.chart_bg.opaque());
     let x_vtl = |cm: f64| -> f32 { vx0 + (((cm - 13.0) / 6.0).clamp(0.0, 1.0) as f32) * vw };
 
@@ -115,39 +136,31 @@ fn draw_vtl_ladder_core(
     c.fill_rect(nx1, bar_y + 1.0, (mx1 - nx1).max(1.0), bar_h - 2.0, pal.male.color(92));
     c.stroke_round_rect(vx0, bar_y, vw, bar_h, 7.0, pal.grid.opaque(), 1.0);
 
-    for cm_i in [135, 145, 155, 165, 175, 185] {
-        let cm = cm_i as f64 / 10.0;
+    let narrow_ticks = vw < 240.0;
+    for (ti, cm_i) in [135, 145, 155, 165, 175, 185].iter().enumerate() {
+        let cm = *cm_i as f64 / 10.0;
         let gx = x_vtl(cm);
-        draw_text_c(c, &format!("{cm:.1} cm"), gx - 24.0, bar_y + bar_h + 4.0, 48.0, 9.5, false, pal.muted, TextAlign::Center);
+        let t_lbl = if narrow_ticks && ti != 0 && ti != 5 {
+            format!("{cm:.1}")
+        } else {
+            format!("{cm:.1} cm")
+        };
+        draw_text_role_c(c, &t_lbl, gx - 26.0, bar_y + bar_h + 4.0, 52.0, 9.0, false, FontRole::Mono, pal.muted, 255, TextAlign::Center);
     }
 
-    if res.vtl_cm.is_finite() && res.vtl_cm > 0.0 {
+    if has_vtl {
         let xu = x_vtl(res.vtl_cm);
         c.fill_round_rect(xu - 3.0, bar_y - 3.0, 6.0, bar_h + 6.0, 3.0, pal.needle.opaque());
         c.stroke_round_rect(xu - 3.0, bar_y - 3.0, 6.0, bar_h + 6.0, 3.0, pal.mint.opaque(), 1.2);
-        let lbl = format!("{:.2} cm", res.vtl_cm);
-        let max_bw = (vw - 4.0).max(36.0);
-        let bw = (measure_text_width(&lbl, 10.0, true) + 12.0).min(max_bw);
-        let below_y = bar_y + bar_h + 20.0;
-        let (bx, pill_y) = if below_y + 18.0 <= y + h - 2.0 {
-            ((xu - bw * 0.5).clamp(vx0, (vx0 + vw - bw).max(vx0)), below_y)
+        let (bx, pill_y) = if !dock_pill_above {
+            ((xu - pill_bw * 0.5).clamp(vx0, (vx0 + vw - pill_bw).max(vx0)), below_y)
         } else {
-            // Compact height: dock readout cleanly on the right above the bar so tick labels stay clear
-            ((vx0 + vw - bw).max(vx0), (bar_y - 22.0).max(y + 4.0))
+            // Compact height: dock readout cleanly on the right above the bar with left-aligned title
+            ((vx0 + vw - pill_bw).max(vx0), (bar_y - 22.0).max(y + 4.0))
         };
-        crate::text::draw_pill_badge_clamped_c(
-            c,
-            bx,
-            pill_y,
-            &lbl,
-            10.0,
-            pal.card_bg.opaque(),
-            Some(pal.mint.opaque()),
-            pal.mint,
-            6.0,
-            18.0,
-            Some(max_bw),
-        );
+        c.fill_round_rect(bx, pill_y, pill_bw, 18.0, 9.0, pal.card_bg.opaque());
+        c.stroke_round_rect(bx, pill_y, pill_bw, 18.0, 9.0, pal.mint.opaque(), 1.0);
+        draw_text_role_c(c, &vtl_lbl, bx + 4.0, pill_y + 3.0, (pill_bw - 8.0).max(8.0), 10.0, true, FontRole::Mono, pal.mint, 255, TextAlign::Center);
     }
 
     (track_top, track_area, row_h)
@@ -164,7 +177,8 @@ pub fn render_vtl_ladder_base(
     draw_card_frame: bool,
 ) -> VtlLadderBase {
     let pal = ThemePalette::for_mode(dark);
-    let (mut pm, wf, hf, s) = new_scaled_pixmap(w, h, scale, pal.card_bg);
+    let bg = if draw_card_frame { pal.card_bg.opaque() } else { Color::TRANSPARENT };
+    let (mut pm, wf, hf, s) = new_scaled_pixmap_rgba(w, h, scale, bg);
     let mut c = Canvas::new(&mut pm, s);
     if draw_card_frame {
         c.draw_studio_card(pal, 0.0, 0.0, wf, hf, 6.0, pal.card_bg, pal.card_border);

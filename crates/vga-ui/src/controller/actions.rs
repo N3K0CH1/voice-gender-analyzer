@@ -1,6 +1,8 @@
 //! User preferences mutations, Vocal Core v3 Optical Glass actions, Command Palette,
 //! exports, clipboard copy, navigation, keyboard shortcuts, and host event draining.
 
+use std::path::PathBuf;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, SharedString};
@@ -10,7 +12,7 @@ use vga_charts::render_report_card_png;
 use vga_core::{
     desk_str, fmt_c_template, format_json, format_markdown_ex, lang_idx, ui_str, FmtArg,
     DS_GOAL_TOAST_FMT, DS_MODE_TOAST, DS_ONB_FEMALE, DS_ONB_MALE, DS_ONB_NB, DS_RESET_TOAST,
-    U_EXP_AUDIO_T, U_EXP_IMG_T, U_EXP_JSON_T, U_EXP_TXT_T, U_LISTENING, U_SYS_DEF,
+    U_COPIED, U_EXP_AUDIO_T, U_EXP_IMG_T, U_EXP_JSON_T, U_EXP_TXT_T, U_LISTENING, U_SYS_DEF,
     U_TOAST_NEED_AUDIO, U_TOAST_SAVED_AUD, U_TOAST_SAVED_IMG, U_TOAST_SAVED_JSON,
     U_TOAST_SAVED_TXT, U_TOAST_SAVE_ERR, VGA_LANG_CODES,
 };
@@ -19,7 +21,7 @@ use super::{DirtyFlags, ResultTab, StudioController, StudioMode};
 use crate::host::{ExportKind, ExportPayload, HostEvent, PlatformHost};
 use crate::shortcuts::{route_shortcut, ShortcutAction, ShortcutContext};
 use crate::ui_model::build_command_items;
-use crate::{AppWindow, I18n, ModalState, PrefsState, ResultState};
+use crate::{AppWindow, I18n, LayoutState, ModalState, PrefsState, ResultState};
 
 impl<H: PlatformHost> StudioController<H> {
     pub fn set_identity(&mut self, id: &str, close_onboarding: bool, ui: &AppWindow) {
@@ -31,7 +33,7 @@ impl<H: PlatformHost> StudioController<H> {
             self.goal_streak_s = 0.0;
         }
         self.prefs.identity = id.to_string();
-        if !id.is_empty() {
+        if !id.is_empty() || close_onboarding {
             self.prefs.identity_confirmed = true;
         }
         self.refresh_active_drill();
@@ -147,12 +149,13 @@ impl<H: PlatformHost> StudioController<H> {
         self.clear_hovers();
         if entering {
             self.stop_playback_now();
-            if self.mode == StudioMode::Result {
-                self.sync_playback_visuals(ui, true);
-            }
+            self.sync_playback_visuals(ui, true);
         } else if self.is_capturing_effective() {
             self.mode = StudioMode::Live;
             ui.invoke_scroll_content_top();
+        } else if self.mode != StudioMode::Result {
+            self.stop_playback_now();
+            self.sync_playback_visuals(ui, true);
         }
         self.focus_mode = entering;
         self.motion.set_focus_mode(self.focus_mode);
@@ -190,14 +193,20 @@ impl<H: PlatformHost> StudioController<H> {
         if next {
             modals.set_cmd_query(SharedString::default());
             modals.set_cmd_selected_idx(0);
+            let can_toggle_hero = self.mode == StudioMode::Result && !self.focus_mode;
+            let can_toggle_inspector =
+                can_toggle_hero && ui.global::<LayoutState>().get_inner_width() >= 1120.0;
+            let busy_or_capturing =
+                self.analyzing || self.is_capturing_effective() || self.export_rx.is_some();
             modals.set_cmd_items(build_command_items(
                 "",
                 &self.prefs.lang,
                 self.result.is_some(),
                 self.prefs.dark,
                 self.prefs.inspector_open,
-                self.mode == StudioMode::Result && !self.focus_mode,
-                self.analyzing || self.is_capturing_effective(),
+                can_toggle_hero,
+                can_toggle_inspector,
+                busy_or_capturing,
             ));
             modals.set_show_cmd_palette(true);
         }
@@ -206,14 +215,20 @@ impl<H: PlatformHost> StudioController<H> {
     pub fn update_cmd_query(&mut self, query: &str, ui: &AppWindow) {
         let modals = ui.global::<ModalState>();
         modals.set_cmd_selected_idx(0);
+        let can_toggle_hero = self.mode == StudioMode::Result && !self.focus_mode;
+        let can_toggle_inspector =
+            can_toggle_hero && ui.global::<LayoutState>().get_inner_width() >= 1120.0;
+        let busy_or_capturing =
+            self.analyzing || self.is_capturing_effective() || self.export_rx.is_some();
         modals.set_cmd_items(build_command_items(
             query,
             &self.prefs.lang,
             self.result.is_some(),
             self.prefs.dark,
             self.prefs.inspector_open,
-            self.mode == StudioMode::Result && !self.focus_mode,
-            self.analyzing || self.is_capturing_effective(),
+            can_toggle_hero,
+            can_toggle_inspector,
+            busy_or_capturing,
         ));
     }
 
@@ -226,14 +241,52 @@ impl<H: PlatformHost> StudioController<H> {
             "settings" => self.open_settings_view(ui),
             "help" => ui.global::<ModalState>().set_show_help(true),
             "hc" => self.set_high_contrast(!self.prefs.high_contrast, ui),
+            "density" => self.set_compact_density(!self.prefs.compact_density, ui),
+            "boost" => self.toggle_boost(ui),
+            "expl:cycle" => {
+                let next = match self.prefs.expl.as_str() {
+                    "beginner" => "combined",
+                    "combined" => "expert",
+                    _ => "beginner",
+                };
+                self.set_expl(next, ui);
+            }
             "goal:cycle" => self.cycle_voice_goal(ui),
-            "inspector" if self.mode == StudioMode::Result && !self.focus_mode && self.result.is_some() => {
+            "play" if self.result.is_some() && !self.is_capturing_effective() => {
+                if self.mode != StudioMode::Result {
+                    self.transition_mode(StudioMode::Result, ui);
+                }
+                self.toggle_playback(ui);
+            }
+            "take:prev" if self.result.is_some() && !self.is_capturing_effective() => {
+                if let Some(cur) = self.take_ring.current {
+                    if cur > 0 {
+                        self.select_take(cur - 1, ui);
+                    }
+                }
+            }
+            "take:next" if self.result.is_some() && !self.is_capturing_effective() => {
+                if let Some(cur) = self.take_ring.current {
+                    if cur + 1 < self.take_ring.len() {
+                        self.select_take(cur + 1, ui);
+                    }
+                }
+            }
+            "inspector"
+                if self.mode == StudioMode::Result
+                    && !self.focus_mode
+                    && self.result.is_some()
+                    && ui.global::<LayoutState>().get_inner_width() >= 1120.0 =>
+            {
                 self.toggle_inspector(ui)
             }
             "hero" if self.mode == StudioMode::Result && !self.focus_mode && self.result.is_some() => {
                 self.toggle_compact_hero(ui)
             }
             "export:png" => self.export(ExportKind::Png, ui),
+            "export:wav" => self.export(ExportKind::Wav, ui),
+            "export:md" => self.export(ExportKind::Markdown, ui),
+            "export:json" => self.export(ExportKind::Json, ui),
             "copy" => self.copy_report_to_clipboard(ui),
             "tab:0" => self.select_tab(0, ui),
             "tab:1" => self.select_tab(1, ui),
@@ -268,8 +321,67 @@ impl<H: PlatformHost> StudioController<H> {
             for st in &mut self.motion.scene.stars {
                 st.hovered = idx == Some(st.index);
             }
+            ui.global::<ResultState>()
+                .set_hovered_journey_idx(idx.map(|i| i as i32).unwrap_or(-1));
             self.motion.wake();
             self.render_kinetic_canvases_to_ui(ui, false);
+        }
+    }
+
+    /// Aspect-aware hit-test against Observatory Sky constellation stars (`nx, ny` in `0.0..=1.0`).
+    pub fn journey_sky_hit_test(&self, nx: f32, ny: f32) -> Option<usize> {
+        if !(0.0..=1.0).contains(&nx) || !(0.0..=1.0).contains(&ny) {
+            return None;
+        }
+        let asp = self.motion.scene.starmap_aspect.clamp(1.0, 6.0);
+        let mut best: Option<(usize, f32)> = None;
+        for st in &self.motion.scene.stars {
+            let dx = (nx - st.x) * asp;
+            let dy = ny - st.y;
+            let d = (dx * dx + dy * dy).sqrt();
+            if d <= 0.14 && best.is_none_or(|(_, bd)| d < bd) {
+                best = Some((st.index, d));
+            }
+        }
+        best.map(|(idx, _)| idx)
+    }
+
+    pub fn journey_sky_hover(&mut self, nx: f32, ny: f32, inside: bool, ui: &AppWindow) {
+        let hit = if inside {
+            self.journey_sky_hit_test(nx, ny)
+        } else {
+            None
+        };
+        self.set_journey_hover(hit, ui);
+    }
+
+    pub fn journey_sky_click(&mut self, nx: f32, ny: f32, ui: &AppWindow) {
+        if let Some(idx) = self.journey_sky_hit_test(nx, ny) {
+            self.select_take(idx, ui);
+        }
+    }
+
+    /// Enqueues 1..=5 dropped audio files; starts the first immediately if idle, and feeds
+    /// subsequent takes automatically as each analysis finishes to populate the Voice Journey!
+    pub fn enqueue_drop_paths(&mut self, paths: Vec<PathBuf>, ui: &AppWindow) {
+        let max_queued = if self.analyzing {
+            vga_core::VGA_MAX_SESSION_TAKES.saturating_sub(1)
+        } else {
+            vga_core::VGA_MAX_SESSION_TAKES
+        };
+        for p in paths {
+            if self.drop_queue.len() >= max_queued {
+                break;
+            }
+            if p.is_file() {
+                self.drop_queue.push_back(p);
+            }
+        }
+        if !self.analyzing && self.worker_rx.is_none() && !self.is_capturing_effective() {
+            if let Some(next) = self.drop_queue.pop_front() {
+                ui.global::<ModalState>().invoke_close_all();
+                self.spawn_analyze_file(next, ui);
+            }
         }
     }
 
@@ -391,8 +503,45 @@ impl<H: PlatformHost> StudioController<H> {
         self.sync_to_ui(ui);
     }
 
-    pub fn export(&mut self, kind: ExportKind, ui: &AppWindow) {
+    pub fn poll_export_worker(&mut self, ui: &AppWindow) -> bool {
+        let Some(ref rx) = self.export_rx else {
+            return false;
+        };
+        let done = match rx.try_recv() {
+            Ok(v) => v,
+            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(mpsc::TryRecvError::Disconnected) => Err(U_TOAST_SAVE_ERR),
+        };
+        self.export_rx = None;
+        self.dirty.insert(DirtyFlags::PREFS);
         if self.analyzing || self.is_capturing_effective() {
+            self.sync_to_ui(ui);
+            return true;
+        }
+        let li = lang_idx(&self.prefs.lang);
+        match done {
+            Ok(payload) => {
+                if let Some(res) = self.host.dispatch_export(payload) {
+                    match res {
+                        Ok(ok_key) => self.set_toast(ui_str(li, ok_key), false, 3200),
+                        Err(err_key) => self.set_toast(ui_str(li, err_key), true, 4000),
+                    }
+                }
+            }
+            Err(err_key) => {
+                self.set_toast(ui_str(li, err_key), true, 4000);
+            }
+        }
+        self.sync_to_ui(ui);
+        true
+    }
+
+    pub fn export(&mut self, kind: ExportKind, ui: &AppWindow) {
+        if self.analyzing
+            || self.export_rx.is_some()
+            || self.is_capturing_effective()
+            || self.host.has_active_dialog()
+        {
             if self.is_capturing_effective() {
                 let li = lang_idx(&self.prefs.lang);
                 self.set_toast(ui_str(li, U_LISTENING), true, 2600);
@@ -407,6 +556,102 @@ impl<H: PlatformHost> StudioController<H> {
             self.analysis_stamp.clone()
         };
         let share_mode = ui.global::<ModalState>().get_export_share_mode();
+        let async_bg = self.host.async_background_workers();
+
+        if async_bg && matches!(kind, ExportKind::Wav | ExportKind::Png) {
+            let ui_weak = ui.as_weak();
+            let (tx, rx) = mpsc::channel();
+            match kind {
+                ExportKind::Wav => {
+                    let cap = self.host.capture_shared();
+                    let prefer_live = self.mode == StudioMode::Live && cap.len() >= 4410;
+                    let live_pcm = if prefer_live || self.pcm_raw.is_none() {
+                        cap.clone_all_pcm()
+                    } else {
+                        Vec::new()
+                    };
+                    let pcm_raw = self.pcm_raw.clone();
+                    let pcm_boost = self.pcm_boost.clone();
+                    let pcm_sr = self.pcm_sr;
+                    let auto_boost = self.prefs.auto_boost;
+                    let title = ui_str(li, U_EXP_AUDIO_T).to_string();
+                    let default_name = format!("voice_recording_{stamp}.wav");
+                    self.export_rx = Some(rx);
+                    self.dirty.insert(DirtyFlags::PREFS);
+                    self.sync_to_ui(ui);
+                    std::thread::spawn(move || {
+                        let out = match build_export_wav_bytes(
+                            prefer_live,
+                            &live_pcm,
+                            pcm_raw.as_deref().map(|v| v.as_slice()),
+                            pcm_boost.as_deref().map(|v| v.as_slice()),
+                            pcm_sr,
+                            auto_boost,
+                        ) {
+                            Some(wav) => Ok(ExportPayload {
+                                kind: ExportKind::Wav,
+                                title,
+                                default_name,
+                                filter_name: "WAV Audio",
+                                ext: "wav",
+                                mime: "audio/wav",
+                                bytes: wav,
+                                ok_toast_key: U_TOAST_SAVED_AUD,
+                                err_toast_key: U_TOAST_SAVE_ERR,
+                                share_mode,
+                            }),
+                            None => Err(U_TOAST_NEED_AUDIO),
+                        };
+                        let _ = tx.send(out);
+                        let _ = ui_weak.upgrade_in_event_loop(|ui| ui.invoke_wake_worker());
+                    });
+                    return;
+                }
+                ExportKind::Png => {
+                    let Some(res) = self.result.clone() else {
+                        return;
+                    };
+                    let identity = self.prefs.identity.clone();
+                    let lang = self.prefs.lang.clone();
+                    let expl = self.prefs.expl.clone();
+                    let date = self.analysis_date.clone();
+                    let dark = self.prefs.dark;
+                    let hc = self.prefs.high_contrast;
+                    let atmo = self.studio_atmosphere();
+                    let title = ui_str(li, U_EXP_IMG_T).to_string();
+                    let default_name = format!("voice_report_{stamp}.png");
+                    self.export_rx = Some(rx);
+                    self.dirty.insert(DirtyFlags::PREFS);
+                    self.sync_to_ui(ui);
+                    std::thread::spawn(move || {
+                        let out = match vga_charts::palette::with_atmosphere(atmo, || {
+                            vga_charts::palette::with_high_contrast(hc, || {
+                                render_report_card_png(&res, &identity, &lang, &expl, &date, dark)
+                            })
+                        }) {
+                            Some(png) => Ok(ExportPayload {
+                                kind: ExportKind::Png,
+                                title,
+                                default_name,
+                                filter_name: "PNG Image",
+                                ext: "png",
+                                mime: "image/png",
+                                bytes: png,
+                                ok_toast_key: U_TOAST_SAVED_IMG,
+                                err_toast_key: U_TOAST_SAVE_ERR,
+                                share_mode,
+                            }),
+                            None => Err(U_TOAST_SAVE_ERR),
+                        };
+                        let _ = tx.send(out);
+                        let _ = ui_weak.upgrade_in_event_loop(|ui| ui.invoke_wake_worker());
+                    });
+                    return;
+                }
+                _ => unreachable!(),
+            }
+        }
+
         let payload = match kind {
             ExportKind::Wav => {
                 let cap = self.host.capture_shared();
@@ -443,7 +688,8 @@ impl<H: PlatformHost> StudioController<H> {
             }
             ExportKind::Png => {
                 let Some(ref res) = self.result else { return };
-                let Some(png) =
+                let atmo = self.studio_atmosphere();
+                let Some(png) = vga_charts::palette::with_atmosphere(atmo, || {
                     vga_charts::palette::with_high_contrast(self.prefs.high_contrast, || {
                         render_report_card_png(
                             res,
@@ -454,7 +700,7 @@ impl<H: PlatformHost> StudioController<H> {
                             self.prefs.dark,
                         )
                     })
-                else {
+                }) else {
                     self.set_toast(ui_str(li, U_TOAST_SAVE_ERR), true, 4000);
                     self.sync_to_ui(ui);
                     return;
@@ -544,6 +790,9 @@ impl<H: PlatformHost> StudioController<H> {
         if self.host.copy_to_clipboard(&md) {
             self.copied_until = Some(Instant::now() + Duration::from_secs(2));
             ui.set_copied_flash(true);
+            let li = lang_idx(&self.prefs.lang);
+            self.set_toast(ui_str(li, U_COPIED), false, 2000);
+            self.sync_to_ui(ui);
         }
     }
 
@@ -554,6 +803,7 @@ impl<H: PlatformHost> StudioController<H> {
         let mut drop_dismissed = false;
         if key.eq_ignore_ascii_case("escape") && (ui.get_drop_hover() || self.motion.has_magnetic_drag()) {
             ui.set_drop_hover(false);
+            modals.set_drop_filename(SharedString::default());
             self.motion.set_drop_hover(false);
             drop_dismissed = true;
         }
@@ -609,7 +859,11 @@ impl<H: PlatformHost> StudioController<H> {
             }
             ShortcutAction::ToggleCmdPalette => self.open_cmd_palette(ui),
             ShortcutAction::ToggleFocusMode => self.toggle_focus_mode(ui),
-            ShortcutAction::ToggleInspector => self.toggle_inspector(ui),
+            ShortcutAction::ToggleInspector => {
+                if ui.global::<LayoutState>().get_inner_width() >= 1120.0 {
+                    self.toggle_inspector(ui);
+                }
+            }
             ShortcutAction::ToggleCompactHero => self.toggle_compact_hero(ui),
             ShortcutAction::OpenSettings => self.open_settings_view(ui),
             ShortcutAction::OpenAudio => self.request_open_audio(ui),
@@ -749,6 +1003,7 @@ impl<H: PlatformHost> StudioController<H> {
                     {
                         ui.global::<ModalState>().invoke_close_all();
                         self.reanalyze_pending = false;
+                        self.export_rx = None;
                         self.stop_playback_now();
                         self.pending_uri = Some(uri.clone());
                         self.analyzing = true;
@@ -794,6 +1049,7 @@ impl<H: PlatformHost> StudioController<H> {
                     self.sync_to_ui(ui);
                 }
                 HostEvent::LifecyclePause => {
+                    self.drop_queue.clear();
                     if self.is_playing_flag || self.is_playing_effective() {
                         if let Some(p) = self.host.playback_pos_sec() {
                             if p.is_finite() && p >= 0.0 {

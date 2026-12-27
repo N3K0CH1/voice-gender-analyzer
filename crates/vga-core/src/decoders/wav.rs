@@ -1,6 +1,7 @@
 //! Pure-Rust RIFF/WAVE decoder (PCM 8/16/24/32, IEEE float 32/64, G.711 A-law/u-law, EXTENSIBLE).
 
 use crate::conditioning::VGA_MAX_ANALYSIS_SECONDS;
+use super::is_polarity_inverted_stereo;
 
 
 #[inline]
@@ -157,6 +158,63 @@ pub fn try_decode_wav(buf: &[u8]) -> Option<(Vec<f32>, u32, u32, u32, f64, Strin
         return None;
     }
 
+    let decode_sample = |sp: &[u8]| -> f64 {
+        let mut v = match audio_fmt {
+            1 => match bps {
+                1 => ((sp[0] as f64) - 128.0) / 128.0,
+                2 => (rd_u16le(sp) as i16 as f64) / 32768.0,
+                3 => (rd_i24le(sp) as f64) / 8_388_608.0,
+                4 => (rd_u32le(sp) as i32 as f64) / 2_147_483_648.0,
+                _ => 0.0,
+            },
+            3 => match bps {
+                4 => f32::from_bits(rd_u32le(sp)) as f64,
+                8 => f64::from_bits(rd_u64le(sp)),
+                _ => 0.0,
+            },
+            6 => decode_alaw_byte(sp[0]),
+            7 => decode_ulaw_byte(sp[0]),
+            _ => 0.0,
+        };
+        if !v.is_finite() || v.abs() < 1e-30 {
+            v = 0.0;
+        }
+        v.clamp(-1.0, 1.0)
+    };
+
+    // Detect polarity-inverted stereo (R ≈ -L) over the first ~2 s of active signal (skipping
+    // leading silence/room-tone) so mono downmixing preserves speech even after >= 2 s silent intros.
+    let flip_right = if ch == 2 {
+        let probe_lim = n_frames.min((sr as usize).saturating_mul(2));
+        let (mut scanned, mut seen, mut sum_l2, mut sum_r2, mut sum_lr, mut sum_sum2) =
+            (0usize, 0usize, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        'probe: for span in &data_spans {
+            let span_frames = span.len() / frame_bytes;
+            for sf in 0..span_frames {
+                if seen >= probe_lim || scanned >= n_frames {
+                    break 'probe;
+                }
+                scanned += 1;
+                let fp = &span[sf * frame_bytes..sf * frame_bytes + frame_bytes];
+                let l = decode_sample(&fp[0..bps]);
+                let r = decode_sample(&fp[bps..2 * bps]);
+                let e = l * l + r * r;
+                if seen == 0 && e <= 1e-6 {
+                    continue;
+                }
+                sum_l2 += l * l;
+                sum_r2 += r * r;
+                sum_lr += l * r;
+                let s = l + r;
+                sum_sum2 += s * s;
+                seen += 1;
+            }
+        }
+        is_polarity_inverted_stereo(sum_l2, sum_r2, sum_lr, sum_sum2)
+    } else {
+        false
+    };
+
     let mut mono = Vec::with_capacity(n_frames);
     'outer: for span in &data_spans {
         let span_frames = span.len() / frame_bytes;
@@ -165,33 +223,18 @@ pub fn try_decode_wav(buf: &[u8]) -> Option<(Vec<f32>, u32, u32, u32, f64, Strin
                 break 'outer;
             }
             let fp = &span[sf * frame_bytes..sf * frame_bytes + frame_bytes];
-            let mut acc = 0.0f64;
-            for c in 0..(ch as usize) {
-                let sp = &fp[c * bps..c * bps + bps];
-                let mut v = match audio_fmt {
-                    1 => match bps {
-                        1 => ((sp[0] as f64) - 128.0) / 128.0,
-                        2 => (rd_u16le(sp) as i16 as f64) / 32768.0,
-                        3 => (rd_i24le(sp) as f64) / 8_388_608.0,
-                        4 => (rd_u32le(sp) as i32 as f64) / 2_147_483_648.0,
-                        _ => 0.0,
-                    },
-                    3 => match bps {
-                        4 => f32::from_bits(rd_u32le(sp)) as f64,
-                        8 => f64::from_bits(rd_u64le(sp)),
-                        _ => 0.0,
-                    },
-                    6 => decode_alaw_byte(sp[0]),
-                    7 => decode_ulaw_byte(sp[0]),
-                    _ => 0.0,
-                };
-                if !v.is_finite() || v.abs() < 1e-30 {
-                    v = 0.0;
+            if ch == 2 {
+                let l = decode_sample(&fp[0..bps]);
+                let r = decode_sample(&fp[bps..2 * bps]);
+                let mixed = if flip_right { 0.5 * (l - r) } else { 0.5 * (l + r) };
+                mono.push(mixed as f32);
+            } else {
+                let mut acc = 0.0f64;
+                for c in 0..(ch as usize) {
+                    acc += decode_sample(&fp[c * bps..c * bps + bps]);
                 }
-                v = v.clamp(-1.0, 1.0);
-                acc += v;
+                mono.push((acc / (ch as f64)) as f32);
             }
-            mono.push((acc / (ch as f64)) as f32);
         }
     }
 

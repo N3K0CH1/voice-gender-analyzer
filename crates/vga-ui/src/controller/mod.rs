@@ -14,8 +14,9 @@ mod sync;
 mod workers;
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
@@ -39,7 +40,7 @@ pub use bindings::bind_ui_callbacks;
 pub use state::{DirtyFlags, HoverState, ResultTab, StudioMode};
 
 #[cfg(test)]
-pub(crate) use workers::is_supported_native_header;
+pub(crate) use workers::{is_supported_native_header, probe_native_header, NativeHeaderProbe};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct SatelliteSig {
@@ -139,8 +140,14 @@ pub struct StudioController<H: PlatformHost> {
     pub dirty: DirtyFlags,
     pub strings_sync_count: u64,
 
-    // Background DSP worker
+    // Background DSP, Live-DSP & Export workers + Multi-file Drag-and-Drop queue
     pub worker_rx: Option<mpsc::Receiver<AnalysisOutcome>>,
+    pub export_rx: Option<mpsc::Receiver<Result<crate::host::ExportPayload, usize>>>,
+    pub live_dsp_busy: Arc<AtomicBool>,
+    pub live_dsp_rx: Option<mpsc::Receiver<(LiveSnapshot, f64, u64)>>,
+    pub live_capture_gen: u64,
+    pub drop_queue: VecDeque<PathBuf>,
+    welcome_wave_accum_s: f32,
 }
 
 impl<H: PlatformHost> StudioController<H> {
@@ -216,6 +223,12 @@ impl<H: PlatformHost> StudioController<H> {
             dirty: DirtyFlags::ALL,
             strings_sync_count: 0,
             worker_rx: None,
+            export_rx: None,
+            live_dsp_busy: Arc::new(AtomicBool::new(false)),
+            live_dsp_rx: None,
+            live_capture_gen: 0,
+            drop_queue: VecDeque::with_capacity(5),
+            welcome_wave_accum_s: 0.0,
         }
     }
 
@@ -286,6 +299,10 @@ impl<H: PlatformHost> StudioController<H> {
             "nonbinary" => 3,
             _ => 0,
         }
+    }
+
+    pub(super) fn studio_atmosphere(&self) -> vga_tokens::StudioAtmosphere {
+        vga_tokens::StudioAtmosphere::from_key(&self.prefs.accent_variant)
     }
 
     pub fn is_capturing_effective(&self) -> bool {
@@ -380,6 +397,7 @@ impl<H: PlatformHost> StudioController<H> {
             res_gen: self.result_gen,
             dark: self.prefs.dark,
             high_contrast: self.prefs.high_contrast,
+            accent_idx: vga_tokens::StudioAtmosphere::from_key(&self.prefs.accent_variant).index(),
             li: lang_idx(&self.prefs.lang),
             scale_bits: (scale * 100.0).round() as u32,
         };
@@ -420,6 +438,8 @@ impl<H: PlatformHost> StudioController<H> {
         let cap = self.host.capture_shared();
         cap.active.store(false, Ordering::Release);
         cap.reset();
+        self.live_capture_gen = self.live_capture_gen.wrapping_add(1);
+        self.live_dsp_rx = None;
         self.live_active_flag = false;
         self.live_os_denoised = false;
         self.live_hist.clear();
@@ -592,21 +612,32 @@ impl<H: PlatformHost> StudioController<H> {
 
     /// Render the software-canvas Vocal Core, Mini Core, Pitch Ribbon & Observatory Sky into `ResultState`.
     /// Skipped automatically when Desktop's Layer 2 OpenGL FBO renderer owns those textures (`gpu_managed_canvases = true`).
+    /// On 60fps animation ticks (`force_all = false`), hidden canvases are gated off to save CPU/battery.
     pub fn render_kinetic_canvases_to_ui(&mut self, ui: &AppWindow, force_all: bool) {
         if self.gpu_managed_canvases {
             return;
         }
         let scale = self.chart_scale(ui).clamp(1.0, 2.0);
-        let core_px = if self.focus_mode {
-            (220.0 * scale).round() as u32
-        } else if self.mode == StudioMode::Welcome {
-            (164.0 * scale).round() as u32
-        } else {
-            (116.0 * scale).round() as u32
-        };
         let res_g = ui.global::<ResultState>();
-        res_g.set_core_image(render_vocal_core(&self.motion.scene, core_px));
+        let core_visible = force_all
+            || self.focus_mode
+            || self.mode == StudioMode::Welcome
+            || self.mode == StudioMode::Live
+            || (self.mode == StudioMode::Result
+                && self.active_tab != ResultTab::Journey
+                && !self.prefs.compact_hero);
+        if core_visible {
+            let core_px = if self.focus_mode {
+                (220.0 * scale).round() as u32
+            } else if self.mode == StudioMode::Welcome {
+                (164.0 * scale).round() as u32
+            } else {
+                (116.0 * scale).round() as u32
+            };
+            res_g.set_core_image(render_vocal_core(&self.motion.scene, core_px));
+        }
         if force_all
+            || self.analyzing
             || self.mode == StudioMode::Settings
             || ui.global::<LayoutState>().get_show_desktop_rail()
         {
@@ -629,6 +660,18 @@ impl<H: PlatformHost> StudioController<H> {
     }
 
     pub fn needs_20ms_timer(&self, ui: &AppWindow) -> bool {
+        // Background worker channels and queued drops must always wake even while occluded!
+        let ready_drop = !self.drop_queue.is_empty()
+            && !self.analyzing
+            && self.worker_rx.is_none()
+            && !self.is_capturing_effective();
+        if self.worker_rx.is_some()
+            || self.export_rx.is_some()
+            || self.live_dsp_rx.is_some()
+            || ready_drop
+        {
+            return true;
+        }
         if !self.surface_visible || self.host.is_window_occluded() {
             return false;
         }
@@ -640,10 +683,9 @@ impl<H: PlatformHost> StudioController<H> {
             && !modals.get_show_help()
             && !modals.get_show_onboarding()
             && !modals.get_show_cmd_palette();
-        let result_anim = self.mode == StudioMode::Result
-            && (self.anim_result_t < 1.0
-                || self.is_playing_effective()
-                || ui.global::<ResultState>().get_is_playing());
+        let result_anim = (self.mode == StudioMode::Result && self.anim_result_t < 1.0)
+            || self.is_playing_effective()
+            || ui.global::<ResultState>().get_is_playing();
         let live_anim = (self.mode == StudioMode::Live || self.focus_mode)
             && (self.is_capturing_effective()
                 || ui.get_live_active()
@@ -696,6 +738,17 @@ impl<H: PlatformHost> StudioController<H> {
         }
 
         self.poll_worker(ui);
+        if !self.analyzing
+            && self.worker_rx.is_none()
+            && !self.is_capturing_effective()
+            && !self.drop_queue.is_empty()
+        {
+            if let Some(next_path) = self.drop_queue.pop_front() {
+                self.spawn_analyze_file(next_path, ui);
+            }
+        }
+        self.poll_export_worker(ui);
+        self.poll_live_dsp_worker(ui);
 
         if self.reanalyze_pending
             && !self.analyzing
@@ -723,18 +776,25 @@ impl<H: PlatformHost> StudioController<H> {
             && !modals.get_show_onboarding()
             && !modals.get_show_cmd_palette()
         {
-            self.anim_phase += 0.045;
-            let scale = self.chart_scale(ui);
-            let wave = vga_charts::palette::with_high_contrast(self.prefs.high_contrast, || {
-                render_welcome_wave_scaled(
-                    WELCOME_DIMS.0,
-                    WELCOME_DIMS.1,
-                    scale,
-                    self.prefs.dark,
-                    self.anim_phase,
-                )
-            });
-            ui.set_welcome_wave_image(rendered_to_slint_image(wave));
+            self.anim_phase += (dt as f64) * 2.25;
+            self.welcome_wave_accum_s += dt;
+            if self.welcome_wave_accum_s >= 0.04 {
+                self.welcome_wave_accum_s = 0.0;
+                let scale = self.chart_scale(ui);
+                let atmo = self.studio_atmosphere();
+                let wave = vga_charts::palette::with_atmosphere(atmo, || {
+                    vga_charts::palette::with_high_contrast(self.prefs.high_contrast, || {
+                        render_welcome_wave_scaled(
+                            WELCOME_DIMS.0,
+                            WELCOME_DIMS.1,
+                            scale,
+                            self.prefs.dark,
+                            self.anim_phase,
+                        )
+                    })
+                });
+                ui.set_welcome_wave_image(rendered_to_slint_image(wave));
+            }
         }
 
         if self.mode == StudioMode::Result && self.anim_result_t < 1.0 {
@@ -761,7 +821,8 @@ impl<H: PlatformHost> StudioController<H> {
                 match self.mode {
                     StudioMode::Welcome => {
                         let scale = self.chart_scale(ui);
-                        let wave =
+                        let atmo = self.studio_atmosphere();
+                        let wave = vga_charts::palette::with_atmosphere(atmo, || {
                             vga_charts::palette::with_high_contrast(self.prefs.high_contrast, || {
                                 render_welcome_wave_scaled(
                                     WELCOME_DIMS.0,
@@ -770,7 +831,8 @@ impl<H: PlatformHost> StudioController<H> {
                                     self.prefs.dark,
                                     self.anim_phase,
                                 )
-                            });
+                            })
+                        });
                         ui.set_welcome_wave_image(rendered_to_slint_image(wave));
                     }
                     StudioMode::Result if self.result.is_some() => {
@@ -794,13 +856,13 @@ impl<H: PlatformHost> StudioController<H> {
             }
         }
 
-        // Playback progress + playhead updates
-        if self.mode == StudioMode::Result && self.is_playing_effective() {
+        // Playback progress + playhead updates (tracks active playback & unconditionally resets stale UI state)
+        if self.is_playing_effective() {
             if let Some(pos) = self.host.playback_pos_sec() {
                 self.play_pos_s = pos;
             }
             self.sync_playback_visuals(ui, false);
-        } else if self.mode == StudioMode::Result && ui.global::<ResultState>().get_is_playing() {
+        } else if ui.global::<ResultState>().get_is_playing() {
             self.stop_playback_now();
             self.play_pos_s = 0.0;
             self.sync_playback_visuals(ui, true);

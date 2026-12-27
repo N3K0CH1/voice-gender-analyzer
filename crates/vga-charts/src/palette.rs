@@ -8,6 +8,7 @@ use tiny_skia::{
 
 thread_local! {
     static HC_OVERRIDE: Cell<bool> = const { Cell::new(false) };
+    static ATMO_OVERRIDE: Cell<u32> = const { Cell::new(0) };
 }
 
 /// Runs `f` with `ThemePalette::for_mode` resolving to `HC_DARK` / `HC_LIGHT` when `hc` is `true`.
@@ -20,6 +21,21 @@ pub fn with_high_contrast<R>(hc: bool, f: impl FnOnce() -> R) -> R {
         }
     }
     let prev = HC_OVERRIDE.with(|c| c.replace(hc));
+    let _guard = Reset(prev);
+    f()
+}
+
+/// Runs `f` with `ThemePalette::for_mode` tinting atmosphere chrome/accent colors (`primary_bg`,
+/// `primary_hov`, `sum_border`) to the active `StudioAtmosphere` when not in High Contrast.
+/// Restores the previous thread-local value even if `f` unwinds.
+pub fn with_atmosphere<R>(atmo: vga_tokens::StudioAtmosphere, f: impl FnOnce() -> R) -> R {
+    struct Reset(u32);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            ATMO_OVERRIDE.with(|c| c.set(self.0));
+        }
+    }
+    let prev = ATMO_OVERRIDE.with(|c| c.replace(atmo.index()));
     let _guard = Reset(prev);
     f()
 }
@@ -260,7 +276,21 @@ impl ThemePalette {
 
     pub fn for_mode(dark: bool) -> Self {
         let hc = HC_OVERRIDE.with(|c| c.get());
-        Self::for_mode_hc(dark, hc)
+        let mut pal = Self::for_mode_hc(dark, hc);
+        if !hc {
+            let atmo = vga_tokens::StudioAtmosphere::from_index(ATMO_OVERRIDE.with(|c| c.get()));
+            let (aa, ab, _) = atmo.rgb_u8(dark);
+            let ab_rgb = Rgb::from_arr(ab);
+            let aa_rgb = Rgb::from_arr(aa);
+            pal.primary_bg = ab_rgb;
+            pal.primary_hov = ab_rgb.blend(aa_rgb, 0.35);
+            pal.sum_border = if dark {
+                pal.card_bg.blend(ab_rgb, 0.42)
+            } else {
+                pal.card_bg.blend(ab_rgb, 0.32)
+            };
+        }
+        pal
     }
 
     pub const fn for_mode_hc(dark: bool, high_contrast: bool) -> Self {
@@ -660,5 +690,36 @@ mod tests {
         });
         assert!(panicked.is_err());
         assert!(!ThemePalette::for_mode(true).high_contrast);
+    }
+
+    #[test]
+    fn with_atmosphere_tints_primary_and_restores_after_panic() {
+        let base_prism = ThemePalette::for_mode(true).primary_bg;
+        with_atmosphere(vga_tokens::StudioAtmosphere::Velvet, || {
+            let velvet = ThemePalette::for_mode(true);
+            assert_eq!(
+                [velvet.primary_bg.r, velvet.primary_bg.g, velvet.primary_bg.b],
+                vga_tokens::VELVET_B_DARK_U8
+            );
+            // High Contrast must override atmosphere accents to preserve AAA invariants
+            with_high_contrast(true, || {
+                let hc = ThemePalette::for_mode(true);
+                assert_eq!(
+                    [hc.primary_bg.r, hc.primary_bg.g, hc.primary_bg.b],
+                    vga_tokens::HC_DARK_ACCENT_B_U8
+                );
+            });
+        });
+        let restored = ThemePalette::for_mode(true).primary_bg;
+        assert_eq!((restored.r, restored.g, restored.b), (base_prism.r, base_prism.g, base_prism.b));
+
+        let panicked = std::panic::catch_unwind(|| {
+            with_atmosphere(vga_tokens::StudioAtmosphere::Mint, || {
+                panic!("simulated chart panic");
+            });
+        });
+        assert!(panicked.is_err());
+        let after = ThemePalette::for_mode(true).primary_bg;
+        assert_eq!((after.r, after.g, after.b), (base_prism.r, base_prism.g, base_prism.b));
     }
 }

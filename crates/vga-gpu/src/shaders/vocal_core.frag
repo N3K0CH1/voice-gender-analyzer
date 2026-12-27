@@ -11,6 +11,7 @@ uniform float u_record;
 uniform float u_in_goal;
 uniform float u_goal_arc; // 0.15..0.95 bezel sweep span
 uniform float u_live;
+uniform float u_analyzing;
 uniform float u_alert;
 uniform float u_alert_ag;
 uniform vec3 u_atmo_a;
@@ -18,7 +19,7 @@ uniform vec3 u_atmo_b;
 uniform vec3 u_atmo_c;
 uniform int u_sat_count;
 uniform vec4 u_sat_pos[5]; // xyz = 3D orbit pos, w = radius
-uniform vec4 u_sat_col[5]; // rgb = semantic pillar color, w = highlighted (>0.5)
+uniform vec4 u_sat_col[5]; // rgb = semantic pillar color, w = 0.0 unmeasured / 0.5 measured / 1.0 highlighted
 uniform float u_any_hover;
 
 const float PI = 3.14159265359;
@@ -101,8 +102,10 @@ void drawSatellites(vec2 p, vec2 coreCenter, bool frontPass, inout vec4 acc) {
         bool isFront = sp.z >= 0.0;
         if (isFront != frontPass) continue;
 
-        bool isHi = sc.w > 0.5;
-        float dimFactor = (u_any_hover > 0.5 && !isHi) ? 0.42 : 1.0;
+        bool isHi = sc.w > 0.75;
+        bool isMeasured = sc.w > 0.25;
+        float measDim = (u_hc > 0.5 || isMeasured) ? 1.0 : 0.48;
+        float dimFactor = ((u_any_hover > 0.5 && !isHi) ? 0.42 : 1.0) * measDim;
         float depthScale = 1.0 + sp.z * 0.22;
         vec2 spos = sp.xy;
         float sr = sp.w * depthScale * (isHi ? 1.32 : 1.0);
@@ -242,26 +245,34 @@ void main() {
     float tickAlpha = tickMask * (isHc ? (isMajor ? 0.96 : 0.62) : (isMajor ? 0.48 : 0.24));
     acc = overPma(acc, tickCol, tickAlpha);
 
-    // Goal Alignment / Acoustic Confidence Arc (12 o'clock clockwise, shifting Emerald -> Gold!)
-    float arcSpan = clamp(u_goal_arc, 0.18, 0.96);
+    // Goal Alignment / Acoustic Confidence Arc (12 o'clock clockwise, or spinning 0.35 arc while analyzing)
+    float arcSpan = u_analyzing > 0.5 ? 0.35 : clamp(u_goal_arc, 0.18, 0.96);
+    float arcAng = u_analyzing > 0.5 ? fract(cwAng - u_time * 0.4456) : cwAng;
     float arcMask = invStep(isHc ? 0.020 : 0.014, 0.003, ringBand)
-                  * smoothstep(0.0, 0.018, cwAng)
-                  * invStep(arcSpan + 0.018, arcSpan - 0.010, cwAng);
+                  * smoothstep(0.0, 0.018, arcAng)
+                  * invStep(arcSpan + 0.018, arcSpan - 0.010, arcAng);
+    vec3 hcGoldCol = mix(vec3(0.443, 0.247, 0.071), vec3(1.0, 0.839, 0.400), dMix);
+    vec3 hcErrCol = mix(vec3(0.533, 0.075, 0.216), vec3(1.0, 0.549, 0.620), dMix);
+    vec3 hcEmCol = mix(vec3(0.024, 0.306, 0.231), vec3(0.400, 0.941, 0.714), dMix);
     vec3 arcCol = isHc
-        ? (u_alert > 0.5
-            ? mix(vec3(0.533, 0.075, 0.216), vec3(1.0, 0.549, 0.620), dMix)
-            : mix(vec3(0.047, 0.290, 0.431), vec3(0.404, 0.910, 0.976), dMix))
+        ? (u_record > 0.15
+            ? hcGoldCol
+            : (u_alert > 0.15
+                ? hcErrCol
+                : (u_in_goal > 0.5 && u_mood_mix > 0.5
+                    ? hcEmCol
+                    : u_atmo_a)))
         : (u_record > 0.05
             ? mix(emerald, gold, u_record)
             : (u_in_goal > 0.5
-                ? mix(cA, emerald, clamp(cwAng / max(arcSpan, 0.01), 0.0, 1.0) * 0.78)
-                : mix(cA, cC, clamp(cwAng / max(arcSpan, 0.01), 0.0, 1.0))));
+                ? mix(cA, emerald, clamp(arcAng / max(arcSpan, 0.01), 0.0, 1.0) * 0.78)
+                : mix(cA, cC, clamp(arcAng / max(arcSpan, 0.01), 0.0, 1.0))));
     if (u_alert > 0.05 && !isHc) {
         arcCol = mix(arcCol, errA, u_alert * 0.85);
     }
     acc = overPma(acc, arcCol, arcMask * (isHc ? 1.0 : 0.94));
     if (!isHc) {
-        float headDist = abs(cwAng - arcSpan);
+        float headDist = abs(arcAng - arcSpan);
         float arcHead = exp(-sq(headDist * 38.0)) * invStep(0.032, 0.004, ringBand);
         acc = glowBlend(acc, mix(arcCol, vec3(1.0), 0.52), arcHead, u_dark);
     }
@@ -294,9 +305,18 @@ void main() {
         float edgeAA = invStep(coreR + 0.012, coreR - 0.006, rCore);
         if (isHc) {
             vec3 hcBg = mix(vec3(0.96, 0.98, 1.0), vec3(0.03, 0.04, 0.07), dMix);
-            vec3 hcCore = u_alert > 0.5
-                ? mix(vec3(0.533, 0.075, 0.216), vec3(1.0, 0.549, 0.620), dMix)
-                : mix(vec3(0.047, 0.290, 0.431), vec3(0.404, 0.910, 0.976), dMix);
+            vec3 hcSemCol = u_mood <= 0.38
+                ? mix(vec3(0.514, 0.094, 0.263), vec3(1.0, 0.580, 0.808), dMix)
+                : (u_mood >= 0.62
+                    ? mix(vec3(0.114, 0.251, 0.686), vec3(0.502, 0.800, 1.0), dMix)
+                    : mix(vec3(0.357, 0.129, 0.714), vec3(0.769, 0.710, 0.992), dMix));
+            vec3 hcCore = u_record > 0.25
+                ? hcGoldCol
+                : (u_alert > 0.15
+                    ? hcErrCol
+                    : (u_mood_mix > 0.5
+                        ? hcSemCol
+                        : mix(vec3(0.047, 0.290, 0.431), vec3(0.404, 0.910, 0.976), dMix)));
             float innerRing = invStep(0.030, 0.004, abs(rCore - coreR * 0.62));
             float outerRim = invStep(0.046, 0.008, abs(rCore - (coreR - 0.014)));
             vec3 hcRim = mix(vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 1.0), dMix);

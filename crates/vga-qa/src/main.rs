@@ -115,6 +115,46 @@ pub(crate) fn check_no_builder_path_leak(bytes: &[u8], root: &Path, label: &str)
     Ok(())
 }
 
+/// Verifies bundled TTF fonts are NOT duplicated inside release binaries/shared libraries
+/// (locks in the `vga-ui/build.rs` Slint font deduplication saving ~1.2 MB/ABI, ~2.4 MB universal APK).
+pub(crate) fn check_no_duplicate_embedded_fonts(
+    bytes: &[u8],
+    root: &Path,
+    label: &str,
+) -> Result<(), String> {
+    let fonts = [
+        "assets/fonts/Inter.ttf",
+        "assets/fonts/JetBrainsMono.ttf",
+        "assets/fonts/SpaceGrotesk.ttf",
+    ];
+    for rel in fonts {
+        let font_path = root.join(rel);
+        let font_bytes = fs::read(&font_path)
+            .map_err(|e| format!("read {} for font-dedup check: {e}", font_path.display()))?;
+        if font_bytes.len() < 128 {
+            continue;
+        }
+        // Sample a unique 64-byte signature from inside the font payload (offset 64..128)
+        let sig = &font_bytes[64..128];
+        let mut count = 0usize;
+        let mut start = 0usize;
+        while start + sig.len() <= bytes.len() {
+            if let Some(pos) = find_subslice(&bytes[start..], sig) {
+                count += 1;
+                start += pos + sig.len();
+                if count > 1 {
+                    return Err(format!(
+                        "{label} embeds {rel} more than once (duplicate font bloat — check vga-ui/build.rs!)"
+                    ));
+                }
+            } else {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn pkg_version_parts() -> (u16, u16, u16) {
     let raw = env!("CARGO_PKG_VERSION");
     let base = raw.split(['-', '+']).next().unwrap_or(raw);

@@ -4,6 +4,35 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux**, **
 
 ---
 
+## [v3.2.0](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v3.2.0) — 2026-12-27
+
+### Zero-Flat 3D Optical Glass Craft, Unified Visual Parity & UX Polish (`vga-ui`, `vga-gpu`, `vga-charts`, `vga-tokens`)
+- **Zero-Flat 3D Machined Surfaces, Directional Rims & Tactile Micro-Feedback**:
+  - Upgraded every studio surface, button tone, segmented track, LED bar, popover, toggle switch, and keycap with directional bevel gradients (`card-grad`, `inset-grad`, `chrome-grad`, `btn-*-grad`), machined glass rims (`rim-glass`, `rim-recessed`, `rim-cta`), subtle hover/press spring feedback, and derived semantic hover colors (preventing light-mode washout and transparent-ghost drop-shadow artifacts).
+  - Upgraded `vga-charts` with transparent glass chart floors, atmosphere-aware palette tinting (`with_atmosphere`), and unified **Space Grotesk** headings + **JetBrains Mono** numeric telemetry across all 6 live charts and the `1400×1540` PNG Report Card; added dynamic Radar side margins (`10.5 → 9.0 pt` step) and compact VTL tick adaptation to eliminate edge label clipping.
+  - Deepened WCAG 2.1 AA/AAA token contrast across Porcelain Light (`gold`, `prism`, `mint`), Obsidian Dark (`velvet`), `Mono` light swatch dot visibility, and High Contrast opaque borders across all `PillBadge`, `StudioButton`, `TabBarItems`, `WaveformScrubber`, and popover components (enforced by expanded `vga-tokens` automated contrast tests).
+- **1:1 CPU ↔ OpenGL Shader & Cross-Platform Parity**:
+  - Aligned `vga-gpu` shaders (`starmap.frag`, `vocal_core.frag`, `pitch_ribbon.frag`) 1:1 with `software_canvas`: semantic Female/Male/Balanced Goal Target Pitch Horizon Band + A/B baseline L1 diamond reticle in Observatory Sky; spinning analyzing arc, HC semantic colors, and unmeasured satellite dimming in Vocal Core; resting harmonic idle wave and exact `90 / 165 / 260 Hz` gridlines in Pitch Ribbon.
+  - Fixed Neutral-mode Male voice mislabeling (`% F` → `% M`) across Verdict, Inspector, Focus Mirror, Voice Journey, and Takes Popover via canonical `format_primary_pct`; completed 16-language localization for Expert-mode telemetry headers, Command Palette subtitles, Report Card Peak/RMS labels, Journey baseline chips, and worker error toasts; refined mobile `360×800` Focus top bar, dock icons, Inspector close-animation width sync (zero horizontal overflow), Welcome Help access, and Observatory Sky star hover/click hit-testing.
+
+### Faster Downloads, Smaller Binaries & Faster DSP (`vga-core`, `vga-ui`, `scripts/`, `.github/`)
+- **Embedded Font Deduplication & Smaller Release Artifacts**:
+  - Eliminated duplicate bundled TTF font embedding in `vga-ui/build.rs` (sharing the single font pool across Slint and `vga-charts`), enabled `opt-level = "z"` for `vga-ui` + `--icf=safe` linker folding, stripped copied `libc++_shared.so` in Android builds, and enforced `<= 1` embedded copy of each bundled TTF across Linux ELF64, Windows PE32+, and Android `libvga_native.so` inside `vga-qa`.
+  - Accelerated toolchain & CI downloads (`curl --http2 --retry 5 -C -`, SHA-pinned Android SDK cache, resilient `sdkmanager` retries, preserved caller `CARGO_TARGET_*_RUSTFLAGS`).
+- **Faster Parallel Psychoacoustic DSP & Non-Blocking Studio Workflows**:
+  - Accelerated `vga-core` analysis with a cached Blackman-sinc resampler LUT, FFT-accelerated YIN pitch tracking (with DC-mean subtraction, zero-AC-variance flatline gating, and relative roundoff-dust clamping), and multi-threaded conditioning, denoising, and parallel sibilant/formant extraction (`std::thread::scope`).
+  - Offloaded heavy `PNG`/`WAV` exports and Live 100ms DSP updates onto background worker threads with automatic cancellation/re-enable guards, and added multi-file drag-and-drop queueing (`up to 5` session takes) with live drag-filename previews.
+
+### Two-Cycle Deep Bug, Security & Platform Hardening (`vga-core`, `vga-ui`, `vga-desktop`, `android/`)
+- **Acoustic Decoder & Signal Correctness**:
+  - Added strict `MalformedContainer` vs. `UnsupportedFormat` classification (unconditionally validating RIFF/WAVE headers across Desktop and Android so corrupt WAVs never fall through to `ffmpeg`/`MediaCodec`), added 3-way 64-byte `NativeHeaderProbe` rejecting non-audio files (`PNG`/`JPEG`/`PDF`/`ZIP`/`GIF`/`WebP`) and free-format MPEG (`br_idx == 0`) immediately, and fixed polarity-inverted stereo (`R ≈ -L`) detection even when clips begin with `>= 2 s` of silence.
+- **Desktop, Windows 11, Android & Controller State Machine Hardening**:
+  - Replaced Windows `FILE_ATTRIBUTE_REPARSE_POINT` export rejection (which blocked OneDrive Files On-Demand folders on Windows 11) with symlink/directory checks plus unique sibling temp-file atomic rename (`create_new(true)` + `rename`); modularized `vga-desktop` (`main`, `host`, `gpu_bridge`, `window_chrome`) and `vga-ui/software_canvas/`.
+  - Fixed Android `AudioMediaHelper` `352.8`/`384 kHz` 8× decimation (preventing octave shift), mid-stream stereo→mono zero-overwrite, SBR sample-rate buffer reallocation, and delayed-silence stereo inversion; added dynamic light/dark Android system bar styling (replayed on window attach/focus, with API 24–25 light nav scrim).
+  - Fixed live-recording `ResultState` hero overwrite when cycling goal/theme/language mid-capture, gated Inspector toggles to `>= 1120px`, decoupled playback tracking/reset from `mode == Result`, woke background workers even while occluded, preserved `0 Hz` idle freeze in High Contrast and Glow=None across Focus & Journey, and expanded automated tests across all crates.
+
+---
+
 ## [v3.1.0](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v3.1.0) — 2026-12-26
 
 ### Architectural Modernization & Binary Footprint Optimization

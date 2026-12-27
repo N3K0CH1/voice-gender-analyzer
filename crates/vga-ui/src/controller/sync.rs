@@ -20,7 +20,7 @@ use crate::host::PlatformHost;
 use crate::ui_model::{
     build_coaching_model, build_details_models, build_journey_models, build_lang_model,
     build_pillars_model, build_pitch_kpis, build_prompt_model, build_res_kpis, build_takes_model,
-    build_ui_strings, effective_baseline_idx, rendered_to_slint_image,
+    build_ui_strings, effective_baseline_idx, format_primary_pct, rendered_to_slint_image,
 };
 use crate::{AppWindow, I18n, LayoutState, PrefsState, ResultState, Theme};
 
@@ -165,12 +165,12 @@ impl<H: PlatformHost> StudioController<H> {
                 || (self.pcm_raw.is_none() && live_has);
             let can_aud = self.pcm_raw.is_some() || live_has;
             let can_rep = self.result.is_some() && !live_exp;
+            let export_ready =
+                !self.analyzing && !self.is_capturing_effective() && self.export_rx.is_none();
             let res_g = ui.global::<ResultState>();
-            res_g.set_can_export(
-                !self.analyzing && !self.is_capturing_effective() && (can_aud || can_rep),
-            );
-            res_g.set_can_export_audio(can_aud);
-            res_g.set_can_export_report(can_rep);
+            res_g.set_can_export(export_ready && (can_aud || can_rep));
+            res_g.set_can_export_audio(export_ready && can_aud);
+            res_g.set_can_export_report(export_ready && can_rep);
             let clip_lbl = if live_exp {
                 ui_str(li, U_LIVE_RECORD).to_string()
             } else if let Some(ref res) = self.result {
@@ -207,20 +207,19 @@ impl<H: PlatformHost> StudioController<H> {
 
         if self.mode == StudioMode::Welcome && flags.contains(DirtyFlags::CHARTS) {
             let scale = self.chart_scale(ui);
-            let wave = vga_charts::palette::with_high_contrast(self.prefs.high_contrast, || {
-                render_welcome_wave_scaled(
-                    WELCOME_DIMS.0,
-                    WELCOME_DIMS.1,
-                    scale,
-                    self.prefs.dark,
-                    self.anim_phase,
-                )
+            let atmo = self.studio_atmosphere();
+            let wave = vga_charts::palette::with_atmosphere(atmo, || {
+                vga_charts::palette::with_high_contrast(self.prefs.high_contrast, || {
+                    render_welcome_wave_scaled(
+                        WELCOME_DIMS.0,
+                        WELCOME_DIMS.1,
+                        scale,
+                        self.prefs.dark,
+                        self.anim_phase,
+                    )
+                })
             });
             ui.set_welcome_wave_image(rendered_to_slint_image(wave));
-        }
-
-        if (self.mode == StudioMode::Live || self.focus_mode) && flags.contains(DirtyFlags::LIVE) {
-            self.sync_live_views(ui);
         }
 
         if !self.is_capturing_effective() {
@@ -229,6 +228,9 @@ impl<H: PlatformHost> StudioController<H> {
             res_g.set_goal_streak_active(false);
             res_g.set_goal_streak_badge(SharedString::default());
             if self.result.is_none() {
+                res_g.set_primary_pct_str(SharedString::from("--"));
+                res_g.set_primary_pct_val(50.0);
+                res_g.set_primary_pct_kind(3);
                 res_g.set_verdict_kind(3);
                 res_g.set_f0_hero_str(SharedString::from("--"));
                 res_g.set_vtl_hero_str(SharedString::from("--"));
@@ -243,6 +245,11 @@ impl<H: PlatformHost> StudioController<H> {
                 res_g.set_female_pct_str(SharedString::from(format!("{:.1}%", res.female_pct)));
                 res_g.set_male_pct_str(SharedString::from(format!("{:.1}%", res.male_pct)));
                 res_g.set_female_pct_val(res.female_pct as f32);
+                let (prim_str, prim_val, prim_kind) =
+                    format_primary_pct(res.female_pct, res.male_pct, self.goal_mode_code());
+                res_g.set_primary_pct_str(SharedString::from(prim_str));
+                res_g.set_primary_pct_val(prim_val);
+                res_g.set_primary_pct_kind(prim_kind);
                 res_g.set_verdict_text(SharedString::from(tr_verdict(
                     res.scores.verdict_code,
                     &self.prefs.lang,
@@ -323,17 +330,25 @@ impl<H: PlatformHost> StudioController<H> {
                 res_g.set_delta_f0_kind(deltas.delta_f0_kind);
                 res_g.set_delta_vtl_label(SharedString::from(deltas.delta_vtl_label));
                 res_g.set_delta_vtl_kind(deltas.delta_vtl_kind);
-                res_g.set_takes(build_takes_model(&self.take_ring, &self.prefs.identity));
+                res_g.set_takes(build_takes_model(
+                    &self.take_ring,
+                    &self.prefs.identity,
+                    self.baseline_take_idx,
+                ));
 
                 // Voice Journey Observatory models & trophy cards
                 let (j_rows, j_stars, best_align, steadiest, cnt_str) = build_journey_models(
                     &self.take_ring,
                     &self.prefs.identity,
+                    &self.prefs.lang,
                     self.baseline_take_idx,
                     self.hovered_journey_take,
                     self.prefs.dark,
                 );
                 self.motion.scene.stars = j_stars;
+                res_g.set_hovered_journey_idx(
+                    self.hovered_journey_take.map(|i| i as i32).unwrap_or(-1),
+                );
                 res_g.set_journey_takes(j_rows);
                 res_g.set_journey_best_align(SharedString::from(best_align));
                 res_g.set_journey_steadiest(SharedString::from(steadiest));
@@ -452,6 +467,12 @@ impl<H: PlatformHost> StudioController<H> {
                     }
                 }
             }
+        }
+
+        // Keep Live Studio & Focus Mirror hero readouts authoritative when active capture
+        // is running alongside a previous Result (e.g. toggling theme/goal/lang mid-recording).
+        if (self.mode == StudioMode::Live || self.focus_mode) && flags.contains(DirtyFlags::LIVE) {
+            self.sync_live_views(ui);
         }
 
         // Always keep Living Vocal Core, Mini-Core, Pitch Ribbon & Observatory fresh on state sync

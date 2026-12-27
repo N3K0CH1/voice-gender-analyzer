@@ -13,17 +13,22 @@ use vga_app::session::{
 use vga_charts::{effective_profile_mode, RenderedImage};
 use vga_core::{
     build_coaching, build_pillar_text, desk_str, ext_str, get_passage_title, hz_to_note, lang_idx,
-    ui_str, LiveSnapshot, VgaResult, DS_GOAL_SHORT, U_AX_PITCH, U_AX_SIB, U_AX_SOFT, U_AX_VOWEL,
-    U_AX_VTL, U_COACH_TITLE, U_COPY_REPORT, U_DET_SEC3, U_EXP_IMG_S, U_EXP_IMG_T, U_EXP_TXT_T,
-    U_FEMALE_W, U_HELP_GUIDE, U_HELP_TITLE, U_LEANS_F, U_LEANS_M, U_LIVE_RECORD, U_LIVE_TITLE,
-    U_MALE_W, U_MEASURED, U_NA, U_NEUTRAL_OV, U_NEUTRAL_W, U_NOT_MEASURED, U_OPEN_AUDIO,
-    U_PRIO_HIGH, U_PRIO_MED, U_PRIO_STR, U_SET_THEME, U_SET_TITLE, U_SUMMARY_TITLE, U_TAB_COACHING,
-    U_TAB_DETAILS, U_TAB_FORMANTS, U_TAB_OVERVIEW, U_TAB_PITCH, U_TYP_RANGE, U_WEIGHT,
-    VGA_LANG_NAMES, VGA_NUM_LANGS, X_AND_METRIC_INTONATION, X_AND_METRIC_JITTER_FRY,
-    X_AND_METRIC_SPAN, X_COLLAPSE_HERO, X_FOCUS_OPEN, X_FOCUS_TITLE, X_INSPECTOR_OPEN,
-    X_INSPECTOR_TITLE, X_JOURNEY_SUBTITLE, X_SET_ATMOSPHERE, X_SET_ATMO_AURORA, X_SET_ATMO_MINT,
-    X_SET_ATMO_MONO, X_SET_ATMO_PRISM, X_SET_ATMO_VELVET, X_SET_HIGH_CONTRAST,
-    X_SET_HIGH_CONTRAST_DESC, X_TAB_JOURNEY, X_THEME_OBSIDIAN, X_THEME_PORCELAIN,
+    ui_str, LiveSnapshot, VgaResult, DS_GOAL_SHORT, DS_PLAY_BTN, DS_TAKES_TITLE, DS_TRUST_FORMATS,
+    U_AX_PITCH, U_AX_SIB, U_AX_SOFT, U_AX_VOWEL, U_AX_VTL, U_CHART_PITCH_T, U_CHART_VOWEL,
+    U_COACH_TITLE, U_COPY_REPORT,
+    U_DET_SEC3, U_EXP_AUDIO_S, U_EXP_AUDIO_T, U_EXP_IMG_S, U_EXP_IMG_T, U_EXP_JSON_S, U_EXP_JSON_T,
+    U_EXP_TXT_S, U_EXP_TXT_T, U_FEMALE_W, U_HELP_GUIDE, U_HELP_TITLE, U_LEANS_F, U_LEANS_M,
+    U_LIVE_RECORD, U_LIVE_TITLE, U_MALE_W, U_MEASURED, U_NA, U_NEUTRAL_OV, U_NEUTRAL_W,
+    U_NOT_MEASURED, U_OPEN_AUDIO, U_PRIO_HIGH, U_PRIO_MED, U_PRIO_STR, U_SET_BOOST, U_SET_EXPL,
+    U_SET_THEME, U_SET_TITLE, U_SUMMARY_TITLE, U_TAB_COACHING, U_TAB_DETAILS, U_TAB_FORMANTS,
+    U_TAB_OVERVIEW, U_TAB_PITCH, U_TYP_RANGE, U_WEIGHT, VGA_LANG_NAMES, VGA_NUM_LANGS,
+    X_AND_METRIC_INTONATION, X_AND_METRIC_JITTER_FRY, X_AND_METRIC_SPAN, X_COLLAPSE_HERO,
+    X_FOCUS_OPEN, X_FOCUS_TITLE, X_INSPECTOR_OPEN, X_INSPECTOR_TITLE, X_INSP_HIDE,
+    X_JOURNEY_SUBTITLE, X_KPI_TIP_DF, X_KPI_TIP_F0, X_KPI_TIP_F1F2, X_KPI_TIP_INTO,
+    X_KPI_TIP_JITTER, X_KPI_TIP_SOFT, X_KPI_TIP_SPAN, X_KPI_TIP_VTL, X_SESSION_LBL,
+    X_SET_ATMOSPHERE, X_SET_ATMO_AURORA, X_SET_ATMO_MINT, X_SET_ATMO_MONO, X_SET_ATMO_PRISM,
+    X_SET_ATMO_VELVET, X_SET_DENSITY, X_SET_HIGH_CONTRAST, X_SET_HIGH_CONTRAST_DESC, X_TAB_JOURNEY,
+    X_TAKE_NEXT, X_TAKE_PREV, X_THEME_OBSIDIAN, X_THEME_PORCELAIN,
 };
 use vga_icon::render_studio_icon_rgba;
 
@@ -77,9 +82,35 @@ pub fn build_prompt_model(lang: &str, selected_idx: usize) -> ModelRc<PromptItem
     ModelRc::new(VecModel::from(items))
 }
 
-pub fn build_takes_model(take_ring: &TakeRing, identity: &str) -> ModelRc<TakeItem> {
-    let goal_m = identity == "male";
-    let goal_nb = identity == "nonbinary";
+/// Canonical goal/dominant-aligned single likelihood readout shared across Verdict Card,
+/// Inspector, Focus Mirror, and Collapsed Horizon so Male & Balanced voices never mislabel `% F`.
+/// Returns `(formatted_label, percentage_value_0_100, semantic_kind)` where `kind`: `1=F, 2=M, 3=Balanced`.
+pub fn format_primary_pct(female_pct: f64, male_pct: f64, goal_mode: i32) -> (String, f32, i32) {
+    let f = female_pct.clamp(0.0, 100.0);
+    let m = male_pct.clamp(0.0, 100.0);
+    if m >= 60.0 || (goal_mode == 2 && m >= 50.0) {
+        (format!("{m:.1}% M"), m as f32, 2)
+    } else if f >= 60.0 || (goal_mode == 1 && f >= 50.0) {
+        (format!("{f:.1}% F"), f as f32, 1)
+    } else if goal_mode == 2 {
+        (format!("{m:.1}% M"), m as f32, 3)
+    } else {
+        (format!("{f:.1}% F"), f as f32, 3)
+    }
+}
+
+pub fn build_takes_model(
+    take_ring: &TakeRing,
+    identity: &str,
+    baseline_idx: Option<usize>,
+) -> ModelRc<TakeItem> {
+    let goal_mode = match identity {
+        "female" => 1,
+        "male" => 2,
+        "nonbinary" => 3,
+        _ => 0,
+    };
+    let eff_base = effective_baseline_idx(take_ring, baseline_idx);
     let items: Vec<TakeItem> = take_ring
         .takes
         .iter()
@@ -91,11 +122,20 @@ pub fn build_takes_model(take_ring: &TakeRing, identity: &str) -> ModelRc<TakeIt
             } else {
                 String::new()
             };
+            let (pct_s, use_male_delta) = match goal_mode {
+                1 => (format!("{:.1}% F", tr.female_pct), false),
+                2 => (format!("{:.1}% M", tr.male_pct), true),
+                3 => (format!("{:.1}% F", tr.female_pct), false),
+                _ => {
+                    let (lbl, _, kind) = format_primary_pct(tr.female_pct, tr.male_pct, 0);
+                    (lbl, kind == 2)
+                }
+            };
             let dlt_s = if i > 0 {
                 let pr = &take_ring.takes[i - 1].res;
-                if goal_nb {
+                if goal_mode == 3 {
                     format!("  (Δ {:+.1}% F)", snap_zero(tr.female_pct - pr.female_pct, 0.05))
-                } else if goal_m {
+                } else if use_male_delta {
                     format!("  (Δ {:+.1}%)", snap_zero(tr.male_pct - pr.male_pct, 0.05))
                 } else {
                     format!("  (Δ {:+.1}%)", snap_zero(tr.female_pct - pr.female_pct, 0.05))
@@ -103,22 +143,16 @@ pub fn build_takes_model(take_ring: &TakeRing, identity: &str) -> ModelRc<TakeIt
             } else {
                 String::new()
             };
-            let sub = if goal_nb {
-                format!("{:.1}% F · F0 {:.0} Hz{vtl_s}{dlt_s}", tr.female_pct, tr.f0_median)
-            } else {
-                format!(
-                    "{:.1}% {} · F0 {:.0} Hz{vtl_s}{dlt_s}",
-                    if goal_m { tr.male_pct } else { tr.female_pct },
-                    if goal_m { "M" } else { "F" },
-                    tr.f0_median
-                )
-            };
+            let sub = format!("{pct_s} · F0 {:.0} Hz{vtl_s}{dlt_s}", tr.f0_median);
+            let selected = Some(i) == take_ring.current;
             TakeItem {
                 index: i as i32,
                 num_label: SharedString::from(format!("#{}", i + 1)),
                 filename: SharedString::from(compact_filename(&tr.filename, 36)),
                 subtitle: SharedString::from(sub),
-                selected: Some(i) == take_ring.current,
+                selected,
+                is_baseline: eff_base == Some(i),
+                is_pinned_baseline: baseline_idx == Some(i) && !selected,
             }
         })
         .collect();
@@ -139,6 +173,7 @@ pub fn effective_baseline_idx(take_ring: &TakeRing, baseline_idx: Option<usize>)
 pub fn build_journey_models(
     take_ring: &TakeRing,
     identity: &str,
+    lang: &str,
     baseline_idx: Option<usize>,
     hovered_idx: Option<usize>,
     dark: bool,
@@ -149,6 +184,8 @@ pub fn build_journey_models(
     String,
     String,
 ) {
+    let li = lang_idx(lang);
+    let session_lbl = ext_str(li, X_SESSION_LBL);
     let goal_mode = match identity {
         "female" => 1,
         "male" => 2,
@@ -189,7 +226,7 @@ pub fn build_journey_models(
             best_goal_str = match goal_mode {
                 1 => format!("{:.1}% F", tr.female_pct),
                 2 => format!("{:.1}% M", tr.male_pct),
-                3 => format!("{:.1}% Bal", score),
+                3 => format!("{:.1}% {}", score, ui_str(li, U_NEUTRAL_W)),
                 _ if tr.male_pct > tr.female_pct => format!("{:.1}% M", tr.male_pct),
                 _ => format!("{:.1}% F", tr.female_pct),
             };
@@ -199,10 +236,7 @@ pub fn build_journey_models(
             best_sd_str = format!("±{:.2} st", tr.f0_std_st);
         }
 
-        let pct_label = match goal_mode {
-            2 => format!("{:.1}% M", tr.male_pct),
-            _ => format!("{:.1}% F", tr.female_pct),
-        };
+        let pct_label = format_primary_pct(tr.female_pct, tr.male_pct, goal_mode).0;
         let vtl_label = if tr.vtl_cm > 0.0 {
             format!("VTL {:.1} cm", tr.vtl_cm)
         } else {
@@ -214,7 +248,7 @@ pub fn build_journey_models(
             num_label: SharedString::from(format!("#{}", i + 1)),
             filename: SharedString::from(compact_filename(&tr.filename, 34)),
             date_label: SharedString::from(if tk.analysis_date.is_empty() {
-                "Session"
+                session_lbl
             } else {
                 tk.analysis_date.as_str()
             }),
@@ -381,22 +415,26 @@ pub fn build_satellite_pills(
     (ModelRc::new(VecModel::from(pills)), sats)
 }
 
-/// Builds fuzzy-filtered `Ctrl+K` Command Palette items across actions, views, themes & atmospheres!
+/// Builds multi-token fuzzy-filtered `Ctrl+K` Command Palette items across actions, views,
+/// exports, themes, atmospheres & studio toggles!
+#[allow(clippy::too_many_arguments)]
 pub fn build_command_items(
     query: &str,
     lang: &str,
     has_result: bool,
     dark: bool,
     inspector_open: bool,
-    can_toggle_result_chrome: bool,
+    can_toggle_hero: bool,
+    can_toggle_inspector: bool,
     busy_or_capturing: bool,
 ) -> ModelRc<CommandItem> {
     let li = lang_idx(lang);
     let u = |k: usize| ui_str(li, k);
+    let d = |k: usize| desk_str(li, k);
     let x = |k: usize| ext_str(li, k);
 
     let mut all = vec![
-        ("open", u(U_OPEN_AUDIO), "WAV, FLAC, MP3, M4A, OGG", "Ctrl+O", "open"),
+        ("open", u(U_OPEN_AUDIO), d(DS_TRUST_FORMATS), "Ctrl+O", "open"),
         ("live", u(U_LIVE_RECORD), u(U_LIVE_TITLE), "L", "mic"),
         ("focus", x(X_FOCUS_TITLE), x(X_FOCUS_OPEN), "F", "focus"),
         (
@@ -414,43 +452,67 @@ pub fn build_command_items(
         ("atmo:mint", x(X_SET_ATMO_MINT), x(X_SET_ATMOSPHERE), "", "journey"),
         ("atmo:mono", x(X_SET_ATMO_MONO), x(X_SET_ATMOSPHERE), "", "journey"),
         ("hc", x(X_SET_HIGH_CONTRAST), x(X_SET_HIGH_CONTRAST_DESC), "", "shield"),
-        ("goal:cycle", desk_str(li, DS_GOAL_SHORT), u(U_COACH_TITLE), "", "cycle"),
+        ("density", x(X_SET_DENSITY), u(U_SET_TITLE), "", "collapse"),
+        ("boost", u(U_SET_BOOST), u(U_SET_TITLE), "", "sparkle"),
+        ("expl:cycle", u(U_SET_EXPL), u(U_SUMMARY_TITLE), "", "book"),
+        ("goal:cycle", d(DS_GOAL_SHORT), u(U_COACH_TITLE), "", "cycle"),
     ];
 
     if has_result {
         let mut res_cmds = vec![
             ("tab:0", u(U_TAB_OVERVIEW), u(U_SUMMARY_TITLE), "1", "overview"),
             ("tab:1", u(U_TAB_COACHING), u(U_COACH_TITLE), "2", "coaching"),
-            ("tab:2", u(U_TAB_PITCH), "F0 Timeline & Histogram", "3", "pitch"),
-            ("tab:3", u(U_TAB_FORMANTS), "F1–F4 Vowel Space & VTL", "4", "resonance"),
+            ("tab:2", u(U_TAB_PITCH), u(U_CHART_PITCH_T), "3", "pitch"),
+            ("tab:3", u(U_TAB_FORMANTS), u(U_CHART_VOWEL), "4", "resonance"),
             ("tab:4", u(U_TAB_DETAILS), u(U_DET_SEC3), "5", "details"),
             ("tab:5", x(X_TAB_JOURNEY), x(X_JOURNEY_SUBTITLE), "6", "journey"),
         ];
-        if can_toggle_result_chrome {
+        if !busy_or_capturing {
+            res_cmds.push(("play", d(DS_PLAY_BTN), u(U_TAB_OVERVIEW), "Space", "play"));
+            res_cmds.push(("take:prev", d(DS_TAKES_TITLE), x(X_TAKE_PREV), "[", "chevron-left"));
+            res_cmds.push(("take:next", d(DS_TAKES_TITLE), x(X_TAKE_NEXT), "]", "chevron-right"));
+        }
+        if can_toggle_inspector {
             res_cmds.push((
                 "inspector",
                 x(X_INSPECTOR_OPEN),
-                if inspector_open { "Hide Inspector" } else { x(X_INSPECTOR_TITLE) },
+                if inspector_open { x(X_INSP_HIDE) } else { x(X_INSPECTOR_TITLE) },
                 "I",
                 "inspector",
             ));
-            res_cmds.push(("hero", x(X_COLLAPSE_HERO), "Vocal Core Horizon", "H", "collapse"));
+        }
+        if can_toggle_hero {
+            res_cmds.push(("hero", x(X_COLLAPSE_HERO), u(U_TAB_OVERVIEW), "H", "collapse"));
         }
         if !busy_or_capturing {
             res_cmds.push(("export:png", u(U_EXP_IMG_T), u(U_EXP_IMG_S), "", "export"));
+            res_cmds.push(("export:wav", u(U_EXP_AUDIO_T), u(U_EXP_AUDIO_S), "", "export"));
+            res_cmds.push(("export:md", u(U_EXP_TXT_T), u(U_EXP_TXT_S), "", "export"));
+            res_cmds.push(("export:json", u(U_EXP_JSON_T), u(U_EXP_JSON_S), "", "export"));
         }
         res_cmds.push(("copy", u(U_COPY_REPORT), u(U_EXP_TXT_T), "Ctrl+C", "details"));
         all.splice(3..3, res_cmds);
     }
 
-    let q = query.trim().to_lowercase();
+    let tokens: Vec<String> = query
+        .split_whitespace()
+        .map(|t| t.to_lowercase())
+        .filter(|t| !t.is_empty())
+        .collect();
     let items: Vec<CommandItem> = all
         .into_iter()
-        .filter(|(_, lbl, sub, sc, _)| {
-            q.is_empty()
-                || lbl.to_lowercase().contains(&q)
-                || sub.to_lowercase().contains(&q)
-                || sc.to_lowercase().contains(&q)
+        .filter(|(id, lbl, sub, sc, _)| {
+            if tokens.is_empty() {
+                return true;
+            }
+            let hay = format!(
+                "{} {} {} {}",
+                lbl.to_lowercase(),
+                sub.to_lowercase(),
+                sc.to_lowercase(),
+                id.to_lowercase()
+            );
+            tokens.iter().all(|tok| hay.contains(tok.as_str()))
         })
         .map(|(id, lbl, sub, sc, ico)| CommandItem {
             id: SharedString::from(id),
@@ -600,25 +662,25 @@ pub fn build_pitch_kpis(res: &VgaResult, lang: &str) -> ModelRc<KpiItem> {
         KpiItem {
             label: SharedString::from(ui_str(li, U_AX_PITCH)),
             value: SharedString::from(format!("{:.1} Hz ({note})", res.f0_median)),
-            tooltip: SharedString::from("Median vocal fold vibration rate (F0). Typical norms: 165–255 Hz F, 85–155 Hz M."),
+            tooltip: SharedString::from(ext_str(li, X_KPI_TIP_F0)),
             accent_kind: 1,
         },
         KpiItem {
             label: SharedString::from(ext_str(li, X_AND_METRIC_INTONATION)),
             value: SharedString::from(format!("±{:.1} Hz ({:.2} st)", res.f0_std_hz, res.f0_std_st)),
-            tooltip: SharedString::from("Pitch expressiveness measured in Hertz and musical semitones (SD)."),
+            tooltip: SharedString::from(ext_str(li, X_KPI_TIP_INTO)),
             accent_kind: 3,
         },
         KpiItem {
             label: SharedString::from(ext_str(li, X_AND_METRIC_SPAN)),
             value: SharedString::from(format!("{:.0}–{:.0} Hz", res.f0_p10, res.f0_p90)),
-            tooltip: SharedString::from("Core speaking pitch span from 10th to 90th percentile (ignores outliers)."),
+            tooltip: SharedString::from(ext_str(li, X_KPI_TIP_SPAN)),
             accent_kind: 2,
         },
         KpiItem {
             label: SharedString::from(ext_str(li, X_AND_METRIC_JITTER_FRY)),
             value: SharedString::from(format!("{:.2}% / {:.1}%", res.jitter_local_pct, res.vocal_fry_pct)),
-            tooltip: SharedString::from("Cycle-to-cycle pitch micro-variation (Jitter) and low-register creak (Vocal Fry)."),
+            tooltip: SharedString::from(ext_str(li, X_KPI_TIP_JITTER)),
             accent_kind: 4,
         },
     ];
@@ -649,25 +711,25 @@ pub fn build_res_kpis(res: &VgaResult, lang: &str) -> ModelRc<KpiItem> {
         KpiItem {
             label: SharedString::from(ui_str(li, U_AX_VTL)),
             value: SharedString::from(vtl_s),
-            tooltip: SharedString::from("Estimated acoustic Vocal Tract Length from formant spacing. Shorter VTL sounds brighter."),
+            tooltip: SharedString::from(ext_str(li, X_KPI_TIP_VTL)),
             accent_kind: 1,
         },
         KpiItem {
             label: SharedString::from("ΔF (F1–F4)"),
             value: SharedString::from(f_hz(res.delta_f_hz)),
-            tooltip: SharedString::from("Average spacing between vocal tract resonant peaks F1 through F4."),
+            tooltip: SharedString::from(ext_str(li, X_KPI_TIP_DF)),
             accent_kind: 3,
         },
         KpiItem {
             label: SharedString::from("F1 / F2 P75"),
             value: SharedString::from(format!("{} / {}", f_hz(res.f1_open_median), f_hz(res.f2_p75))),
-            tooltip: SharedString::from("Primary open-vowel mouth & tongue resonance peaks (F1 height, F2 forwardness)."),
+            tooltip: SharedString::from(ext_str(li, X_KPI_TIP_F1F2)),
             accent_kind: 2,
         },
         KpiItem {
             label: SharedString::from(format!("{} / /s/", ui_str(li, U_AX_SOFT))),
             value: SharedString::from(format!("{h12_s} / {}", f_hz(res.sibilant_cog_hz))),
-            tooltip: SharedString::from("Vocal fold softness (H1–H2 spectral tilt) and high-frequency /s/ centroid."),
+            tooltip: SharedString::from(ext_str(li, X_KPI_TIP_SOFT)),
             accent_kind: 4,
         },
     ];

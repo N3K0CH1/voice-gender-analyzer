@@ -13,8 +13,9 @@ use symphonia::default::formats::{AdtsReader, AiffReader, IsoMp4Reader, MkvReade
 use symphonia::default::formats::{FlacReader, MpaReader, OggReader};
 
 use crate::conditioning::VGA_MAX_ANALYSIS_SECONDS;
-use super::sanitize::{sanitize_for_symphonia, SymphContainer};
-use super::DecodedMono;
+use crate::error::VgaError;
+use super::sanitize::{sanitize_for_symphonia, SanitizeDecision, SymphContainer};
+use super::{is_polarity_inverted_stereo, DecodedMono};
 
 fn eq_nocase_ext(path: &str, ext: &str) -> bool {
     match path.rsplit('.').next() {
@@ -23,11 +24,18 @@ fn eq_nocase_ext(path: &str, ext: &str) -> bool {
     }
 }
 
-pub(crate) fn try_decode_symphonia(raw: Cow<'_, [u8]>, filename: &str) -> Option<DecodedMono> {
+pub(crate) fn try_decode_symphonia(
+    raw: Cow<'_, [u8]>,
+    filename: &str,
+) -> Result<Option<DecodedMono>, VgaError> {
     if raw.len() < 16 {
-        return None;
+        return Ok(None);
     }
-    let (sanitized, id3_skip, container) = sanitize_for_symphonia(raw)?;
+    let (sanitized, id3_skip, container) = match sanitize_for_symphonia(raw) {
+        SanitizeDecision::Accepted(s, skip, c) => (s, skip, c),
+        SanitizeDecision::Unsupported => return Ok(None),
+        SanitizeDecision::Malformed => return Err(VgaError::MalformedContainer),
+    };
     let sanitized_len = sanitized.len();
     // Account for optional trailing 128-byte ID3v1 tag in raw MPEG streams when estimating payload size
     let payload_bytes = if container == SymphContainer::Mpa
@@ -118,6 +126,7 @@ pub(crate) fn try_decode_symphonia(raw: Cow<'_, [u8]>, filename: &str) -> Option
             .min(max_frames as u64)
             .clamp(4096, 65536) as usize;
         let mut mono: Vec<f32> = Vec::with_capacity(init_cap);
+        let mut stereo_probe = StereoDownmixProbe::default();
         let mut actual_ch: u32 = ch_hint;
         let mut actual_sr: u32 = sr;
         let mut packets_ok: usize = 0;
@@ -194,6 +203,7 @@ pub(crate) fn try_decode_symphonia(raw: Cow<'_, [u8]>, filename: &str) -> Option
                 actual_sr = spec.rate;
                 actual_ch = n_ch as u32;
                 max_frames = (VGA_MAX_ANALYSIS_SECONDS * (actual_sr as f64)) as usize;
+                stereo_probe.reset(actual_ch, (actual_sr as usize).saturating_mul(2));
             } else if spec.rate != actual_sr || n_ch != actual_ch as usize {
                 continue;
             }
@@ -209,11 +219,12 @@ pub(crate) fn try_decode_symphonia(raw: Cow<'_, [u8]>, filename: &str) -> Option
                 decoded_pkt_bytes = decoded_pkt_bytes
                     .saturating_add((pkt_len.saturating_mul(take as u64)) / (pkt_frames as u64));
             }
-            append_downmixed_mono(&decoded, frames_left, &mut mono);
+            append_downmixed_mono(&decoded, frames_left, &mut mono, &mut stereo_probe);
             if mono.len() >= max_frames {
                 break;
             }
         }
+        stereo_probe.finalize(&mut mono);
 
         let is_mp3_ext = eq_nocase_ext(&filename_owned, "mp3");
         let is_raw_frame_stream = {
@@ -288,7 +299,7 @@ pub(crate) fn try_decode_symphonia(raw: Cow<'_, [u8]>, filename: &str) -> Option
         })
     }));
 
-    decoded.ok().flatten()
+    Ok(decoded.ok().flatten())
 }
 
 fn classify_format_codec(
@@ -369,25 +380,125 @@ fn classify_format_codec(
     (fmt, cod)
 }
 
-fn append_downmixed_mono(buf: &AudioBufferRef<'_>, max_take: usize, out: &mut Vec<f32>) {
+#[derive(Default)]
+struct StereoDownmixProbe {
+    active: bool,
+    decided: bool,
+    flip_right: bool,
+    probe_limit: usize,
+    sum_l2: f64,
+    sum_r2: f64,
+    sum_lr: f64,
+    sum_sum2: f64,
+    probe_started: bool,
+    probe_start_idx: usize,
+    diff_buf: Vec<f32>,
+}
+
+impl StereoDownmixProbe {
+    fn reset(&mut self, ch: u32, probe_limit: usize) {
+        self.active = ch == 2;
+        self.decided = ch != 2;
+        self.flip_right = false;
+        self.probe_limit = probe_limit;
+        self.sum_l2 = 0.0;
+        self.sum_r2 = 0.0;
+        self.sum_lr = 0.0;
+        self.sum_sum2 = 0.0;
+        self.probe_started = false;
+        self.probe_start_idx = 0;
+        self.diff_buf.clear();
+        if self.active {
+            self.diff_buf.reserve(probe_limit.min(96_000));
+        }
+    }
+
+    fn maybe_decide(&mut self, mono: &mut [f32]) {
+        if self.active && !self.decided && self.probe_started && self.diff_buf.len() >= self.probe_limit {
+            self.finalize(mono);
+        }
+    }
+
+    fn finalize(&mut self, mono: &mut [f32]) {
+        if !self.active || self.decided {
+            return;
+        }
+        self.decided = true;
+        if self.probe_started
+            && is_polarity_inverted_stereo(self.sum_l2, self.sum_r2, self.sum_lr, self.sum_sum2)
+        {
+            self.flip_right = true;
+            let start = self.probe_start_idx.min(mono.len());
+            let n = self.diff_buf.len().min(mono.len().saturating_sub(start));
+            mono[start..start + n].copy_from_slice(&self.diff_buf[..n]);
+        }
+        self.diff_buf = Vec::new();
+    }
+}
+
+fn append_downmixed_mono(
+    buf: &AudioBufferRef<'_>,
+    max_take: usize,
+    out: &mut Vec<f32>,
+    probe: &mut StereoDownmixProbe,
+) {
     macro_rules! downmix {
         ($b:expr, $conv:expr) => {{
             let ch = $b.spec().channels.count();
             let frames = $b.frames().min(max_take);
-            let inv_ch = 1.0f64 / (ch as f64);
-            for f in 0..frames {
-                let mut acc = 0.0f64;
-                for c in 0..ch {
-                    let s: f64 = $conv($b.chan(c)[f]);
-                    if s.is_finite() {
-                        acc += s;
+            if ch == 2 {
+                let c0 = $b.chan(0);
+                let c1 = $b.chan(1);
+                for f in 0..frames {
+                    let s0: f64 = $conv(c0[f]);
+                    let s1: f64 = $conv(c1[f]);
+                    let l = if s0.is_finite() { s0.clamp(-1.0, 1.0) } else { 0.0 };
+                    let r = if s1.is_finite() { s1.clamp(-1.0, 1.0) } else { 0.0 };
+                    if !probe.decided {
+                        if !probe.probe_started && (l * l + r * r) > 1e-6 {
+                            probe.probe_started = true;
+                            probe.probe_start_idx = out.len();
+                        }
+                        if probe.probe_started {
+                            probe.sum_l2 += l * l;
+                            probe.sum_r2 += r * r;
+                            probe.sum_lr += l * r;
+                            let s = l + r;
+                            probe.sum_sum2 += s * s;
+                            let mut d = 0.5 * (l - r);
+                            if !d.is_finite() || d.abs() < 1e-30 {
+                                d = 0.0;
+                            }
+                            probe.diff_buf.push(d.clamp(-1.0, 1.0) as f32);
+                        }
                     }
+                    let mut v = if probe.flip_right {
+                        0.5 * (l - r)
+                    } else {
+                        0.5 * (l + r)
+                    };
+                    if !v.is_finite() || v.abs() < 1e-30 {
+                        v = 0.0;
+                    }
+                    out.push(v.clamp(-1.0, 1.0) as f32);
                 }
-                let mut v = acc * inv_ch;
-                if !v.is_finite() || v.abs() < 1e-30 {
-                    v = 0.0;
+                probe.maybe_decide(out);
+            } else {
+                let inv_ch = 1.0f64 / (ch as f64);
+                for f in 0..frames {
+                    let mut acc = 0.0f64;
+                    for c in 0..ch {
+                        let s: f64 = $conv($b.chan(c)[f]);
+                        if s.is_finite() {
+                            acc += s;
+                        }
+                    }
+                    let mut v = acc * inv_ch;
+                    if !v.is_finite() || v.abs() < 1e-30 {
+                        v = 0.0;
+                    }
+                    out.push(v.clamp(-1.0, 1.0) as f32);
                 }
-                out.push(v.clamp(-1.0, 1.0) as f32);
             }
         }};
     }

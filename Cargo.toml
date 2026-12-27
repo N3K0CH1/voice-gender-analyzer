@@ -14,7 +14,7 @@ members = [
 ]
 
 [workspace.package]
-version = "3.1.0"
+version = "3.2.0"
 edition = "2021"
 rust-version = "1.96"
 authors = ["N3K0CH1"]
@@ -67,6 +67,9 @@ panic = "unwind"
 
 [profile.release.package.vga-core]
 opt-level = 3
+
+[profile.release.package.vga-ui]
+opt-level = "z"
 
 [profile.release-android]
 inherits = "release"

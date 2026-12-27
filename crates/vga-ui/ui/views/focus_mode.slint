@@ -15,6 +15,7 @@ export component FocusModeOverlay inherits Rectangle {
     in property <string> prompt-title: "";
     in property <string> prompt-body: "";
     in property <string> live-female-str: "--";
+    in property <string> live-male-str: "--";
     in property <string> live-elapsed-line: "";
     in property <string> live-goal-pill: "";
 
@@ -29,10 +30,8 @@ export component FocusModeOverlay inherits Rectangle {
         ? Theme.coral
         : (ResultState.goal-streak-active
             ? Theme.gold
-            : (ResultState.verdict-kind == 1 ? Theme.female : (ResultState.verdict-kind == 2 ? Theme.male : Theme.purple-txt)));
-    private property <string> hero-pct: live-active
-        ? (live-female-str != "" ? live-female-str : "--")
-        : ResultState.female-pct-str;
+            : (ResultState.primary-pct-kind == 1 ? Theme.female : (ResultState.primary-pct-kind == 2 ? Theme.male : Theme.purple-txt)));
+    private property <string> hero-pct: ResultState.primary-pct-str;
     private property <string> hero-f0: ResultState.f0-hero-str != "--" && ResultState.f0-hero-str != ""
         ? (ResultState.note-hero-str != "" ? (ResultState.f0-hero-str + " · " + ResultState.note-hero-str) : ResultState.f0-hero-str)
         : "-- Hz";
@@ -84,16 +83,16 @@ export component FocusModeOverlay inherits Rectangle {
                     alignment: center;
                     Rectangle {
                         height: 28px;
-                        width: min(fb-row.preferred-width + 18px, is-mobile ? 150px : 240px);
+                        width: is-mobile ? 28px : min(fb-row.preferred-width + 18px, 240px);
                         border-radius: 14px;
-                        background: Theme.floating-pill-bg;
+                        background: Theme.btn-glass-grad;
                         border-width: Theme.high-contrast ? 1.5px : 1px;
-                        border-color: Theme.border-chrome;
+                        border-color: Theme.rim-glass;
                         fb-row := HorizontalLayout {
-                            x: 9px;
-                            width: parent.width - 18px;
+                            x: is-mobile ? 0px : 9px;
+                            width: is-mobile ? parent.width : parent.width - 18px;
                             height: parent.height;
-                            spacing: 6px;
+                            spacing: is-mobile ? 0px : 6px;
                             alignment: center;
                             VerticalLayout {
                                 alignment: center;
@@ -104,8 +103,8 @@ export component FocusModeOverlay inherits Rectangle {
                                     drop-shadow-color: self.background;
                                 }
                             }
-                            Text {
-                                text: is-mobile ? I18n.s.focus-title : I18n.s.focus-badge;
+                            if !is-mobile: Text {
+                                text: I18n.s.focus-badge;
                                 font-family: Theme.font-mono;
                                 font-size: 10.5px;
                                 font-weight: 700;
@@ -118,19 +117,22 @@ export component FocusModeOverlay inherits Rectangle {
                     }
                 }
 
-                if !is-mobile: VerticalLayout {
+                VerticalLayout {
                     alignment: center;
                     StudioButton {
-                        label: live-goal-pill != "" ? live-goal-pill : (PrefsState.goal-pill-text != "" ? PrefsState.goal-pill-text : I18n.s.goal-short);
+                        label: is-mobile
+                            ? (PrefsState.goal-mode == 1 ? I18n.s.onb-female : (PrefsState.goal-mode == 2 ? I18n.s.onb-male : (PrefsState.goal-mode == 3 ? I18n.s.onb-nb : I18n.s.goal-short)))
+                            : (live-goal-pill != "" ? live-goal-pill : (PrefsState.goal-pill-text != "" ? PrefsState.goal-pill-text : I18n.s.goal-short));
                         trailing-icon-kind: "cycle";
+                        shrinkable: true;
                         icon-sz: 12px;
-                        font-sz: 11px;
+                        font-sz: is-mobile ? 10.5px : 11px;
                         min-height: 28px;
                         radius: 14px;
-                        pad-x: 11px;
-                        bg: PrefsState.goal-mode == 1 ? Theme.female-bg : (PrefsState.goal-mode == 2 ? Theme.male-bg : (PrefsState.goal-mode == 3 ? Theme.purple-bg : Theme.floating-pill-bg));
+                        pad-x: is-mobile ? 8px : 11px;
+                        bg: PrefsState.goal-mode == 1 ? Theme.female-bg : (PrefsState.goal-mode == 2 ? Theme.male-bg : (PrefsState.goal-mode == 3 ? Theme.purple-bg : Theme.sec-bg));
                         fg: PrefsState.goal-mode == 1 ? Theme.female : (PrefsState.goal-mode == 2 ? Theme.male : (PrefsState.goal-mode == 3 ? Theme.purple-txt : Theme.text));
-                        bdr: PrefsState.goal-mode == 1 ? Theme.female.with-alpha(0.55) : (PrefsState.goal-mode == 2 ? Theme.male.with-alpha(0.55) : (PrefsState.goal-mode == 3 ? Theme.purple-txt.with-alpha(0.55) : Theme.border-chrome));
+                        bdr: PrefsState.goal-mode == 1 ? Theme.female.with-alpha(0.55) : (PrefsState.goal-mode == 2 ? Theme.male.with-alpha(0.55) : (PrefsState.goal-mode == 3 ? Theme.purple-txt.with-alpha(0.55) : Theme.card-border));
                         clicked => { AppActions.cycle-goal(); }
                     }
                 }
@@ -145,11 +147,14 @@ export component FocusModeOverlay inherits Rectangle {
                     alignment: center;
                     Rectangle {
                         width: 30px; height: 28px; border-radius: 14px;
-                        background: fth-ta.has-hover ? Theme.pill-hover : Theme.floating-pill-bg;
-                        border-width: Theme.high-contrast ? 1.5px : 1px; border-color: Theme.border-chrome;
+                        transform-scale: (fth-ta.pressed && Theme.motion-enabled) ? 0.91 : 1.0;
+                        background: fth-ta.pressed ? Theme.btn-glass-pressed-grad : (fth-ta.has-hover ? Theme.btn-glass-hover-grad : Theme.btn-glass-grad);
+                        border-width: Theme.high-contrast ? 1.5px : 1px;
+                        border-color: fth-ta.has-hover ? Theme.rim-glass-hover : Theme.rim-glass;
                         accessible-role: button;
                         accessible-label: I18n.s.set-theme;
                         accessible-action-default => { AppActions.set-theme(!Theme.dark); }
+                        animate transform-scale { duration: Theme.motion-enabled ? 130ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
                         StudioIcon { x: 8px; y: 7px; size: 14px; kind: Theme.dark ? "sun" : "moon"; tint: Theme.dark ? Theme.gold : Theme.accent-b; }
                         fth-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.set-theme(!Theme.dark); } }
                     }
@@ -158,7 +163,10 @@ export component FocusModeOverlay inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     StudioButton {
-                        label: I18n.s.focus-exit;
+                        icon-kind: is-mobile ? "close" : "";
+                        icon-sz: 11px;
+                        label: is-mobile ? I18n.s.close-lbl : I18n.s.focus-exit;
+                        a11y-label: I18n.s.focus-exit;
                         shrinkable: true;
                         min-height: 28px;
                         radius: 14px;
@@ -172,33 +180,39 @@ export component FocusModeOverlay inherits Rectangle {
                     alignment: center;
                     Rectangle {
                         height: 28px; border-radius: 14px;
-                        background: Theme.floating-pill-bg; border-width: Theme.high-contrast ? 1.5px : 1px; border-color: Theme.border-chrome;
+                        background: Theme.btn-glass-grad; border-width: Theme.high-contrast ? 1.5px : 1px; border-color: Theme.rim-glass;
                         HorizontalLayout {
                             padding-left: 3px; padding-right: 3px; spacing: 2px;
                             Rectangle {
                                 width: 26px; height: 22px; y: 3px; border-radius: 11px;
-                                background: fmin-ta.has-hover ? Theme.pill-hover : transparent;
+                                transform-scale: (fmin-ta.pressed && Theme.motion-enabled) ? 0.90 : 1.0;
+                                background: fmin-ta.pressed ? Theme.btn-glass-pressed-grad : (fmin-ta.has-hover ? Theme.btn-glass-hover-grad : transparent);
                                 accessible-role: button;
-                                accessible-label: "Minimize";
+                                accessible-label: I18n.s.win-minimize != "" ? I18n.s.win-minimize : "Minimize";
                                 accessible-action-default => { AppActions.minimize-window(); }
-                                StudioIcon { x: 7.5px; y: 5.5px; size: 11px; kind: "minimize"; tint: Theme.text-secondary; }
+                                animate transform-scale { duration: Theme.motion-enabled ? 130ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+                                StudioIcon { x: 7.5px; y: 5.5px; size: 11px; kind: "minimize"; tint: fmin-ta.has-hover ? Theme.text : Theme.text-secondary; }
                                 fmin-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.minimize-window(); } }
                             }
                             Rectangle {
                                 width: 26px; height: 22px; y: 3px; border-radius: 11px;
-                                background: fmax-ta.has-hover ? Theme.pill-hover : transparent;
+                                transform-scale: (fmax-ta.pressed && Theme.motion-enabled) ? 0.90 : 1.0;
+                                background: fmax-ta.pressed ? Theme.btn-glass-pressed-grad : (fmax-ta.has-hover ? Theme.btn-glass-hover-grad : transparent);
                                 accessible-role: button;
-                                accessible-label: Theme.is-maximized ? "Restore" : "Maximize";
+                                accessible-label: Theme.is-maximized ? (I18n.s.win-restore != "" ? I18n.s.win-restore : "Restore") : (I18n.s.win-maximize != "" ? I18n.s.win-maximize : "Maximize");
                                 accessible-action-default => { AppActions.toggle-maximize(); }
-                                StudioIcon { x: 7.5px; y: 5.5px; size: 11px; kind: Theme.is-maximized ? "restore" : "maximize"; tint: Theme.text-secondary; }
+                                animate transform-scale { duration: Theme.motion-enabled ? 130ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+                                StudioIcon { x: 7.5px; y: 5.5px; size: 11px; kind: Theme.is-maximized ? "restore" : "maximize"; tint: fmax-ta.has-hover ? Theme.text : Theme.text-secondary; }
                                 fmax-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.toggle-maximize(); } }
                             }
                             Rectangle {
                                 width: 26px; height: 22px; y: 3px; border-radius: 11px;
-                                background: fcls-ta.has-hover ? Theme.coral-btn : transparent;
+                                transform-scale: (fcls-ta.pressed && Theme.motion-enabled) ? 0.90 : 1.0;
+                                background: fcls-ta.pressed ? Theme.btn-coral-pressed-grad : (fcls-ta.has-hover ? Theme.btn-coral-hover-grad : transparent);
                                 accessible-role: button;
                                 accessible-label: I18n.s.close-lbl;
                                 accessible-action-default => { AppActions.close-window(); }
+                                animate transform-scale { duration: Theme.motion-enabled ? 130ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
                                 StudioIcon { x: 7.5px; y: 5.5px; size: 11px; kind: "close"; tint: fcls-ta.has-hover ? Theme.white : Theme.text-secondary; }
                                 fcls-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.close-window(); } }
                             }
@@ -230,15 +244,18 @@ export component FocusModeOverlay inherits Rectangle {
             // Clipping Alert Strip (only shown on peak >= 0.98)
             if ResultState.clip-alert-active: HorizontalLayout {
                 alignment: center;
-                PillBadge {
-                    label: "⚠  " + I18n.s.clip-alert;
-                    mono: true;
-                    font-sz: 11px;
-                    height: 26px;
-                    pad-x: 14px;
-                    bg: Theme.coral-bg;
-                    fg: Theme.coral;
-                    bdr: Theme.coral;
+                Rectangle {
+                    height: 28px;
+                    width: clip-row.preferred-width + 24px;
+                    border-radius: 14px;
+                    background: Theme.high-contrast ? Theme.coral-bg : @linear-gradient(180deg, Theme.coral-bg.brighter(0.10) 0%, Theme.coral-bg.darker(0.08) 100%);
+                    border-width: 1px;
+                    border-color: Theme.coral;
+                    clip-row := HorizontalLayout {
+                        x: 12px; width: parent.width - 24px; height: parent.height; spacing: 7px; alignment: center;
+                        VerticalLayout { alignment: center; StudioIcon { kind: "warning"; size: 13px; tint: Theme.coral; } }
+                        Text { text: I18n.s.clip-alert; font-family: Theme.font-mono; font-size: 11px; font-weight: 700; color: Theme.coral; vertical-alignment: center; }
+                    }
                 }
             }
 
@@ -299,12 +316,11 @@ export component FocusModeOverlay inherits Rectangle {
                     if ResultState.goal-streak-active && ResultState.goal-streak-badge != "": PillBadge {
                         label: "✦ " + ResultState.goal-streak-badge;
                         mono: true;
+                        gold-metallic: true;
                         font-sz: 11px;
                         height: 24px;
                         pad-x: 12px;
-                        bg: Theme.gold-bg;
                         fg: Theme.gold;
-                        bdr: Theme.gold;
                     }
 
                     if ResultState.vtl-hero-str != "--" && ResultState.vtl-hero-str != "": PillBadge {
@@ -318,20 +334,42 @@ export component FocusModeOverlay inherits Rectangle {
                         bdr: Theme.border-card;
                     }
 
-                    if !is-mobile && live-elapsed-line != "": PillBadge {
+                    if !root.live-active && !is-mobile && ResultState.clip-filename != "": PillBadge {
+                        label: ResultState.clip-filename;
+                        mono: true;
+                        font-sz: 10.5px;
+                        height: 23px;
+                        pad-x: 10px;
+                        bg: Theme.floating-pill-bg;
+                        fg: Theme.text-secondary;
+                        bdr: Theme.border-card;
+                    }
+
+                    if !root.live-active && !is-mobile && ResultState.snr-hero-str != "--" && ResultState.snr-hero-str != "": PillBadge {
+                        label: "SNR " + ResultState.snr-hero-str;
+                        mono: true;
+                        font-sz: 10.5px;
+                        height: 23px;
+                        pad-x: 10px;
+                        bg: Theme.floating-pill-bg;
+                        fg: Theme.text-secondary;
+                        bdr: Theme.border-card;
+                    }
+
+                    if root.live-active && !is-mobile && live-elapsed-line != "": PillBadge {
                         label: live-elapsed-line;
                         mono: true;
                         font-sz: 10.5px;
                         height: 23px;
                         pad-x: 10px;
-                        max-w: min(380px, max(180px, root.width - 240px));
+                        max-w: min(560px, max(240px, root.width - 200px));
                         bg: Theme.floating-pill-bg;
                         fg: Theme.text-secondary;
                         bdr: Theme.border-card;
                     }
                 }
 
-                if is-mobile && live-elapsed-line != "": Text {
+                if is-mobile && root.live-active && live-elapsed-line != "": Text {
                     text: live-elapsed-line;
                     font-family: Theme.font-mono;
                     font-size: 10px;
@@ -350,9 +388,9 @@ export component FocusModeOverlay inherits Rectangle {
                     border-radius: 16px;
                     background: Theme.high-contrast
                         ? Theme.chart-bg
-                        : Theme.floating-pill-bg;
+                        : Theme.inset-grad;
                     border-width: Theme.high-contrast ? 1.5px : 1px;
-                    border-color: Theme.border-chrome;
+                    border-color: Theme.rim-recessed;
                     clip: false;
 
                     Image {
@@ -372,12 +410,15 @@ export component FocusModeOverlay inherits Rectangle {
 
                 for sp in ResultState.satellite-pills: sp-pill := Rectangle {
                     property <color> dot-col: sp.accent-kind == 1 ? Theme.female : (sp.accent-kind == 2 ? Theme.male : (sp.accent-kind == 4 ? Theme.mint : (sp.accent-kind == 3 ? Theme.purple-txt : Theme.muted)));
+                    property <bool> is-lit: ResultState.hovered-pillar-idx == sp.index || sp-ta.has-hover;
                     height: 26px;
                     width: sp-row.preferred-width + 16px;
                     border-radius: 13px;
-                    background: sp-ta.has-hover ? Theme.card-selected : Theme.floating-pill-bg;
+                    background: self.is-lit ? Theme.card-selected-grad : Theme.btn-glass-grad;
                     border-width: Theme.high-contrast ? 1.5px : 1px;
-                    border-color: sp-ta.has-hover ? self.dot-col : Theme.border-card;
+                    border-color: self.is-lit ? self.dot-col : Theme.rim-glass;
+                    accessible-role: text;
+                    accessible-label: sp.label + " " + sp.value;
 
                     sp-row := HorizontalLayout {
                         x: 8px;
@@ -391,7 +432,7 @@ export component FocusModeOverlay inherits Rectangle {
                     }
 
                     sp-ta := TouchArea {
-                        mouse-cursor: pointer;
+                        mouse-cursor: default;
                         changed has-hover => { AppActions.pillar-hover(sp.index, self.has-hover); }
                     }
                 }
@@ -403,12 +444,15 @@ export component FocusModeOverlay inherits Rectangle {
                     spacing: 6px;
                     for i in [0, 1, 2]: sp-pill-a := Rectangle {
                         property <color> dot-col: ResultState.satellite-pills[i].accent-kind == 1 ? Theme.female : (ResultState.satellite-pills[i].accent-kind == 2 ? Theme.male : (ResultState.satellite-pills[i].accent-kind == 4 ? Theme.mint : (ResultState.satellite-pills[i].accent-kind == 3 ? Theme.purple-txt : Theme.muted)));
+                        property <bool> is-lit: ResultState.hovered-pillar-idx == ResultState.satellite-pills[i].index || sp-ta-a.has-hover;
                         height: 25px;
                         width: sp-row-a.preferred-width + 14px;
                         border-radius: 12.5px;
-                        background: sp-ta-a.has-hover ? Theme.card-selected : Theme.floating-pill-bg;
+                        background: self.is-lit ? Theme.card-selected-grad : Theme.btn-glass-grad;
                         border-width: Theme.high-contrast ? 1.5px : 1px;
-                        border-color: sp-ta-a.has-hover ? self.dot-col : Theme.border-card;
+                        border-color: self.is-lit ? self.dot-col : Theme.rim-glass;
+                        accessible-role: text;
+                        accessible-label: ResultState.satellite-pills[i].label + " " + ResultState.satellite-pills[i].value;
                         sp-row-a := HorizontalLayout {
                             x: 7px; width: parent.width - 14px; height: parent.height; spacing: 5px; alignment: center;
                             Text { text: ResultState.satellite-pills[i].shape; color: sp-pill-a.dot-col; font-size: 10px; vertical-alignment: center; }
@@ -416,7 +460,7 @@ export component FocusModeOverlay inherits Rectangle {
                             Text { text: ResultState.satellite-pills[i].value; font-family: Theme.font-mono; color: Theme.text; font-size: 10px; font-weight: 700; vertical-alignment: center; }
                         }
                         sp-ta-a := TouchArea {
-                            mouse-cursor: pointer;
+                            mouse-cursor: default;
                             changed has-hover => { AppActions.pillar-hover(ResultState.satellite-pills[i].index, self.has-hover); }
                         }
                     }
@@ -426,12 +470,15 @@ export component FocusModeOverlay inherits Rectangle {
                     spacing: 6px;
                     for i in [3, 4]: sp-pill-b := Rectangle {
                         property <color> dot-col: ResultState.satellite-pills[i].accent-kind == 1 ? Theme.female : (ResultState.satellite-pills[i].accent-kind == 2 ? Theme.male : (ResultState.satellite-pills[i].accent-kind == 4 ? Theme.mint : (ResultState.satellite-pills[i].accent-kind == 3 ? Theme.purple-txt : Theme.muted)));
+                        property <bool> is-lit: ResultState.hovered-pillar-idx == ResultState.satellite-pills[i].index || sp-ta-b.has-hover;
                         height: 25px;
                         width: sp-row-b.preferred-width + 14px;
                         border-radius: 12.5px;
-                        background: sp-ta-b.has-hover ? Theme.card-selected : Theme.floating-pill-bg;
+                        background: self.is-lit ? Theme.card-selected-grad : Theme.btn-glass-grad;
                         border-width: Theme.high-contrast ? 1.5px : 1px;
-                        border-color: sp-ta-b.has-hover ? self.dot-col : Theme.border-card;
+                        border-color: self.is-lit ? self.dot-col : Theme.rim-glass;
+                        accessible-role: text;
+                        accessible-label: ResultState.satellite-pills[i].label + " " + ResultState.satellite-pills[i].value;
                         sp-row-b := HorizontalLayout {
                             x: 7px; width: parent.width - 14px; height: parent.height; spacing: 5px; alignment: center;
                             Text { text: ResultState.satellite-pills[i].shape; color: sp-pill-b.dot-col; font-size: 10px; vertical-alignment: center; }
@@ -439,7 +486,7 @@ export component FocusModeOverlay inherits Rectangle {
                             Text { text: ResultState.satellite-pills[i].value; font-family: Theme.font-mono; color: Theme.text; font-size: 10px; font-weight: 700; vertical-alignment: center; }
                         }
                         sp-ta-b := TouchArea {
-                            mouse-cursor: pointer;
+                            mouse-cursor: default;
                             changed has-hover => { AppActions.pillar-hover(ResultState.satellite-pills[i].index, self.has-hover); }
                         }
                     }
@@ -452,8 +499,8 @@ export component FocusModeOverlay inherits Rectangle {
                 GlassSurface {
                     width: min(parent.width, 660px);
                     corner-radius: 14px;
-                    surface-bg: Theme.floating-pill-bg;
-                    surface-border: has-active-drill ? Theme.mint.with-alpha(0.55) : Theme.border-chrome;
+                    surface-bg: Theme.card-grad;
+                    surface-border: has-active-drill ? Theme.mint.with-alpha(0.55) : Theme.rim-glass;
                     blur-amount: Theme.blur-chrome;
 
                     VerticalLayout {
@@ -477,11 +524,11 @@ export component FocusModeOverlay inherits Rectangle {
                             }
                             if has-active-drill: Rectangle {
                                 width: 20px; height: 20px; border-radius: 10px;
-                                background: dd-ta.has-hover ? Theme.pill-hover : transparent;
+                                background: dd-ta.pressed ? Theme.btn-coral-pressed-grad : (dd-ta.has-hover ? Theme.btn-coral-hover-grad : transparent);
                                 accessible-role: button;
                                 accessible-label: I18n.s.close-lbl;
                                 accessible-action-default => { AppActions.dismiss-drill(); }
-                                StudioIcon { x: 5px; y: 5px; size: 10px; kind: "close"; tint: Theme.muted; }
+                                StudioIcon { x: 5px; y: 5px; size: 10px; kind: "close"; tint: dd-ta.has-hover ? Theme.white : Theme.muted; }
                                 dd-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.dismiss-drill(); } }
                             }
                         }
@@ -506,14 +553,14 @@ export component FocusModeOverlay inherits Rectangle {
         x: LayoutState.eff-safe-left + (LayoutState.inner-width - self.width) / 2;
         y: parent.height - LayoutState.eff-safe-bottom - self.height - 16px;
         corner-radius: 26px;
-        surface-bg: Theme.glass-bg;
-        surface-border: Theme.border-strong;
+        surface-bg: Theme.glass-grad;
+        surface-border: Theme.rim-glass-hover;
         blur-amount: Theme.blur-overlay;
 
         dock-row := HorizontalLayout {
             padding-left: 10px;
             padding-right: 10px;
-            spacing: 8px;
+            spacing: 7px;
             alignment: center;
 
             VerticalLayout {
@@ -524,10 +571,7 @@ export component FocusModeOverlay inherits Rectangle {
                     icon-sz: 14px;
                     label: root.live-active ? I18n.s.stop-reeval : I18n.s.start-rec;
                     shrinkable: true;
-                    primary-cta: !root.live-active;
-                    bg: root.live-active ? Theme.coral-btn : Theme.sec-bg;
-                    hov-bg: root.live-active ? Theme.coral-btn.darker(0.10) : Theme.sec-hov;
-                    fg: Theme.white;
+                    tone: root.live-active ? 2 : 1;
                     min-height: 36px;
                     radius: 18px;
                     pad-x: is-mobile ? 12px : 16px;
@@ -542,16 +586,48 @@ export component FocusModeOverlay inherits Rectangle {
                 }
             }
 
-            VerticalLayout {
+            if root.live-active: VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    icon-kind: "close";
+                    icon-sz: 12px;
+                    label: is-mobile ? "" : I18n.s.cancel-btn;
+                    a11y-label: I18n.s.cancel-btn;
+                    tooltip: I18n.s.cancel-btn;
+                    min-height: 36px;
+                    radius: 18px;
+                    pad-x: is-mobile ? 10px : 12px;
+                    font-sz: 11.5px;
+                    clicked => { AppActions.cancel-live(); }
+                }
+            }
+
+            if !root.live-active && ResultState.has-audio: VerticalLayout {
+                alignment: center;
+                StudioButton {
+                    icon-kind: ResultState.is-playing ? "pause" : "play";
+                    icon-sz: 12.5px;
+                    label: is-mobile ? "" : (ResultState.is-playing ? I18n.s.pause-btn : I18n.s.play-btn);
+                    a11y-label: ResultState.is-playing ? I18n.s.pause-btn : I18n.s.play-btn;
+                    tone: ResultState.is-playing ? 2 : 0;
+                    min-height: 36px;
+                    radius: 18px;
+                    pad-x: is-mobile ? 10px : 12px;
+                    font-sz: 11.5px;
+                    clicked => { AppActions.play-toggle(); }
+                }
+            }
+
+            if !is-mobile: VerticalLayout {
                 alignment: center;
                 StudioButton {
                     icon-kind: "cycle";
                     icon-sz: 13.5px;
-                    label: is-mobile ? "" : I18n.s.goal-short;
+                    label: I18n.s.goal-short;
                     a11y-label: I18n.s.goal-short;
                     min-height: 36px;
                     radius: 18px;
-                    pad-x: is-mobile ? 10px : 12px;
+                    pad-x: 12px;
                     font-sz: 11.5px;
                     clicked => { AppActions.cycle-goal(); }
                 }
@@ -560,8 +636,11 @@ export component FocusModeOverlay inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 StudioButton {
-                    label: is-mobile ? "Aa" : I18n.s.prompt-mode;
+                    icon-kind: is-mobile ? "book" : "";
+                    icon-sz: 14px;
+                    label: is-mobile ? "" : I18n.s.prompt-mode;
                     a11y-label: I18n.s.prompt-mode;
+                    tooltip: is-mobile ? I18n.s.prompt-mode : "";
                     has-chevron: !is-mobile;
                     min-height: 36px;
                     radius: 18px;

@@ -88,8 +88,14 @@ pub fn analyze_audio(
             if spectral_denoise_unchecked_f64(&mut b16, 16000) {
                 let mut b12 = a.x12.clone();
                 let mut b10 = a.x10.clone();
-                spectral_denoise_f64(&mut b12, 12000);
-                spectral_denoise_f64(&mut b10, 10000);
+                std::thread::scope(|s| {
+                    let b12_mut = &mut b12;
+                    let b10_mut = &mut b10;
+                    s.spawn(move || {
+                        spectral_denoise_f64(b12_mut, 12000);
+                    });
+                    spectral_denoise_f64(b10_mut, 10000);
+                });
                 out.noise_reduced = true;
                 (Cow::Owned(b16), Cow::Owned(b12), Cow::Owned(b10))
             } else {
@@ -491,6 +497,352 @@ pub fn analyze_audio(
     let n_clean = clean_pos.len();
     out.clean_vowel_frames = n_clean;
 
+    let compute_sibilants = || -> (usize, f64, f64, f64) {
+        let mut sib_cog_raw = -1.0f64;
+        let mut sib_frames = 0usize;
+        let mut sib_cog_hz = 0.0f64;
+        let mut sib_peak_hz = 0.0f64;
+        if out.effective_bandwidth_hz >= 9200 && a.orig_sr >= 22050 && a.x44.len() >= 2048 {
+            const NFFT_S: usize = 512;
+            const SPAN44: usize = 768;
+            const DF_S: f64 = 44100.0 / 512.0;
+            let f_top = (out.effective_bandwidth_hz as f64).clamp(9200.0, 14000.0);
+
+            let mut hann512 = [0.0f64; NFFT_S];
+            for (j, h) in hann512.iter_mut().enumerate() {
+                *h = 0.5 * (1.0 - (2.0 * PI * (j as f64) / ((NFFT_S - 1) as f64)).cos());
+            }
+            let (r2c512, _) = cached_real_fft_plans(NFFT_S);
+            let mut time512 = [0.0f64; NFFT_S];
+            let mut spec512 = [Complex::new(0.0f64, 0.0f64); 257];
+            let mut scratch512 = r2c512.make_scratch_vec();
+            let mut pw257 = [0.0f64; 257];
+
+            let mut near_speech = vec![false; n_frames];
+            let mut last_v: Option<usize> = None;
+            for (idx, flag) in near_speech.iter_mut().enumerate() {
+                if is_voiced[idx] {
+                    last_v = Some(idx);
+                }
+                if last_v.is_some_and(|lv| idx - lv <= 55) {
+                    *flag = true;
+                }
+            }
+            last_v = None;
+            for idx in (0..n_frames).rev() {
+                if is_voiced[idx] {
+                    last_v = Some(idx);
+                }
+                if last_v.is_some_and(|lv| lv - idx <= 55) {
+                    near_speech[idx] = true;
+                }
+            }
+
+            // Background HF noise floor (P20)
+            let mut bg_hf_samples = Vec::with_capacity(120);
+            let mut bg_rms_samples = Vec::with_capacity(120);
+            let stride_bg = if n_frames > 120 { (n_frames / 100).max(1) } else { 1 };
+            let mut idx = 0usize;
+            while idx < n_frames && bg_hf_samples.len() < 120 {
+                let center44 = (((idx as f64) * 0.010 + 0.010) * 44100.0) as usize;
+                let s44 = center44.saturating_sub(SPAN44 / 2);
+                if s44 + SPAN44 <= a.x44.len() {
+                    let mut ss44 = 0.0f64;
+                    for &v in &a.x44[s44..s44 + SPAN44] {
+                        ss44 += v * v;
+                    }
+                    bg_rms_samples.push((ss44 / (SPAN44 as f64)).sqrt());
+                    pw257.fill(0.0);
+                    for w in 0..2 {
+                        let off = s44 + w * 256;
+                        for j in 0..NFFT_S {
+                            time512[j] = a.x44[off + j] * hann512[j];
+                        }
+                        let _ = r2c512.process_with_scratch(&mut time512, &mut spec512, &mut scratch512);
+                        for k in 0..=256 {
+                            pw257[k] += 0.5 * (spec512[k].re * spec512[k].re + spec512[k].im * spec512[k].im);
+                        }
+                    }
+                    let mut best_win24 = 0.0f64;
+                    let mut k0 = 50usize;
+                    while k0 <= 256 {
+                        if (k0 as f64) * DF_S > f_top - 1500.0 {
+                            break;
+                        }
+                        let mut wsum = 0.0f64;
+                        let mut wcnt = 0usize;
+                        for (k, &pk) in pw257.iter().enumerate().take((k0 + 24).min(257)).skip(k0) {
+                            if (k as f64) * DF_S > f_top {
+                                break;
+                            }
+                            wsum += pk;
+                            wcnt += 1;
+                        }
+                        if wcnt >= 12 {
+                            let m = wsum / (wcnt as f64);
+                            if m > best_win24 {
+                                best_win24 = m;
+                            }
+                        }
+                        k0 += 6;
+                    }
+                    bg_hf_samples.push(best_win24);
+                }
+                idx += stride_bg;
+            }
+
+            let (bg_sib_mean, bg_rms44) = if bg_hf_samples.len() >= 5 {
+                sort_f64_asc(&mut bg_hf_samples);
+                sort_f64_asc(&mut bg_rms_samples);
+                (
+                    percentile_sorted(&bg_hf_samples, 0.20),
+                    percentile_sorted(&bg_rms_samples, 0.15),
+                )
+            } else {
+                (0.0, 0.0)
+            };
+
+            let gate_sc = clamp_f64(noise_gate_mult, VGA_GATE_QUIET, VGA_GATE_NOISY);
+            let rms44_gate = (0.0032 * gate_sc).max(1.55 * bg_rms44 * gate_sc);
+            let hf_bg_gate = (1.5e-7f64).max(6.0 * bg_sib_mean * gate_sc);
+
+            let mut sib_flag = vec![false; n_frames];
+            let mut cand_c = vec![0.0f64; n_frames];
+            let mut cand_p = vec![0.0f64; n_frames];
+
+            for idx in 0..n_frames {
+                if !near_speech[idx] {
+                    continue;
+                }
+                let center44 = (((idx as f64) * 0.010 + 0.010) * 44100.0) as usize;
+                let s44 = center44.saturating_sub(SPAN44 / 2);
+                if s44 + SPAN44 > a.x44.len() {
+                    continue;
+                }
+                let mut ss44 = 0.0f64;
+                let mut pk44 = 0.0f64;
+                for &v in &a.x44[s44..s44 + SPAN44] {
+                    let av = v.abs();
+                    ss44 += v * v;
+                    if av > pk44 {
+                        pk44 = av;
+                    }
+                }
+                let rms44 = (ss44 / (SPAN44 as f64)).sqrt();
+                if rms44 < rms44_gate {
+                    continue;
+                }
+                let crest = pk44 / rms44.max(1e-12);
+                if crest > 5.6 {
+                    continue;
+                }
+
+                pw257.fill(0.0);
+                for w in 0..2 {
+                    let off = s44 + w * 256;
+                    for j in 0..NFFT_S {
+                        time512[j] = a.x44[off + j] * hann512[j];
+                    }
+                    let _ = r2c512.process_with_scratch(&mut time512, &mut spec512, &mut scratch512);
+                    for k in 0..=256 {
+                        pw257[k] += 0.5 * (spec512[k].re * spec512[k].re + spec512[k].im * spec512[k].im);
+                    }
+                }
+
+                let mut e_lf = 0.0f64;
+                let mut e_sh = 0.0f64;
+                let mut e_hi = 0.0f64;
+                let mut e_tot = 0.0f64;
+                let mut cog_num = 0.0f64;
+                let mut cog_den = 0.0f64;
+                let mut n_lf = 0usize;
+                let mut n_sh = 0usize;
+                let mut n_sib_bins = 0usize;
+                let mut best_ps = -1.0f64;
+                let mut peak_hz = 0.0f64;
+
+                for k in 1..=256 {
+                    let fk = (k as f64) * DF_S;
+                    if fk > f_top {
+                        break;
+                    }
+                    let pk = pw257[k];
+                    if (300.0..2500.0).contains(&fk) {
+                        e_lf += pk;
+                        n_lf += 1;
+                    }
+                    if (2500.0..4200.0).contains(&fk) {
+                        e_sh += pk;
+                        n_sh += 1;
+                    }
+                    if fk >= 4300.0 {
+                        n_sib_bins += 1;
+                    }
+                    if fk >= 1500.0 {
+                        e_tot += pk;
+                    }
+                    if fk >= 3500.0 {
+                        e_hi += pk;
+                    }
+                    if fk >= 2500.0 {
+                        cog_num += fk * pk;
+                        cog_den += pk;
+                    }
+                    if fk >= 2800.0 {
+                        let p_sm = if k > 1 && k < 256 {
+                            0.25 * pw257[k - 1] + 0.50 * pk + 0.25 * pw257[k + 1]
+                        } else {
+                            pk
+                        };
+                        if p_sm > best_ps {
+                            best_ps = p_sm;
+                            peak_hz = fk;
+                        }
+                    }
+                }
+                if n_sib_bins == 0 || cog_den <= 1e-18 || e_tot <= 1e-18 {
+                    continue;
+                }
+                let mut best_sib24 = 0.0f64;
+                let mut k0 = 50usize;
+                while k0 <= 256 {
+                    if (k0 as f64) * DF_S > f_top - 1500.0 {
+                        break;
+                    }
+                    let mut wsum = 0.0f64;
+                    let mut wcnt = 0usize;
+                    for (k, &pk) in pw257.iter().enumerate().take((k0 + 24).min(257)).skip(k0) {
+                        if (k as f64) * DF_S > f_top {
+                            break;
+                        }
+                        wsum += pk;
+                        wcnt += 1;
+                    }
+                    if wcnt >= 12 {
+                        let m = wsum / (wcnt as f64);
+                        if m > best_sib24 {
+                            best_sib24 = m;
+                        }
+                    }
+                    k0 += 6;
+                }
+                let mean_lf = if n_lf > 0 { e_lf / (n_lf as f64) } else { 0.0 };
+                let mean_sh = if n_sh > 0 { e_sh / (n_sh as f64) } else { 0.0 };
+                let hi_ratio = e_hi / e_tot;
+
+                if best_sib24 < hf_bg_gate {
+                    continue;
+                }
+                if peak_hz < 4200.0 || best_sib24 < 1.10 * mean_sh {
+                    continue;
+                }
+                let pass_unvoiced = !is_voiced[idx] && hi_ratio >= 0.56 && best_sib24 >= 1.80 * mean_lf;
+                let pass_coartic = peak_hz >= 4700.0
+                    && hi_ratio >= 0.60
+                    && best_sib24 >= 0.45 * mean_lf
+                    && best_sib24 >= 2.0 * hf_bg_gate;
+                if pass_unvoiced || pass_coartic {
+                    sib_flag[idx] = true;
+                    cand_c[idx] = cog_num / cog_den;
+                    cand_p[idx] = peak_hz;
+                }
+            }
+
+            let mut sib_c: Vec<f64> = Vec::new();
+            let mut sib_p: Vec<f64> = Vec::new();
+            let mut i = 0usize;
+            while i < n_frames {
+                if !sib_flag[i] {
+                    i += 1;
+                    continue;
+                }
+                let mut j = i;
+                while j < n_frames && sib_flag[j] {
+                    j += 1;
+                }
+                if j - i >= 2 {
+                    let mut ks = i;
+                    let mut ke = j;
+                    if j - i >= 5 {
+                        if cand_c[ks] + 700.0 < cand_c[ks + 1] {
+                            ks += 1;
+                        }
+                        if ke - ks >= 4 && cand_c[ke - 1] + 700.0 < cand_c[ke - 2] {
+                            ke -= 1;
+                        }
+                    }
+                    for k in ks..ke {
+                        sib_c.push(cand_c[k]);
+                        sib_p.push(cand_p[k]);
+                    }
+                }
+                i = j;
+            }
+
+            // Adaptive 1D 2-means /s/ vs /sh/ separation
+            if sib_c.len() >= 6 {
+                let mut cs = sib_c.clone();
+                sort_f64_asc(&mut cs);
+                let mut mu_lo = percentile_sorted(&cs, 0.25);
+                let p85_idx = (0.85 * ((cs.len() - 1) as f64)) as usize;
+                let hi_idx = p85_idx.min(cs.len().saturating_sub(4));
+                let mut mu_hi = cs[hi_idx];
+                if mu_hi - mu_lo >= 900.0 {
+                    let mut n_lo = 0usize;
+                    let mut n_hi = 0usize;
+                    for _ in 0..12 {
+                        let split = 0.5 * (mu_lo + mu_hi);
+                        let mut slo = 0.0f64;
+                        let mut shi = 0.0f64;
+                        n_lo = 0;
+                        n_hi = 0;
+                        for &c in &sib_c {
+                            if c < split {
+                                slo += c;
+                                n_lo += 1;
+                            } else {
+                                shi += c;
+                                n_hi += 1;
+                            }
+                        }
+                        if n_lo == 0 || n_hi == 0 {
+                            break;
+                        }
+                        mu_lo = slo / (n_lo as f64);
+                        mu_hi = shi / (n_hi as f64);
+                    }
+                    if n_lo >= 2
+                        && n_hi >= 4
+                        && n_hi * 7 >= sib_c.len()
+                        && mu_lo < 6400.0
+                        && (mu_hi - mu_lo) >= 1050.0
+                    {
+                        let cut = 0.5 * (mu_lo + mu_hi);
+                        let mut new_c = Vec::with_capacity(sib_c.len());
+                        let mut new_p = Vec::with_capacity(sib_p.len());
+                        for (&c, &p) in sib_c.iter().zip(sib_p.iter()) {
+                            if c >= cut {
+                                new_c.push(c);
+                                new_p.push(p);
+                            }
+                        }
+                        sib_c = new_c;
+                        sib_p = new_p;
+                    }
+                }
+            }
+
+            sib_frames = sib_c.len();
+            if sib_c.len() >= 2 {
+                sib_cog_raw = median_copy(&sib_c);
+                let sib_peak_raw = median_copy(&sib_p);
+                sib_cog_hz = sib_cog_raw.round();
+                sib_peak_hz = sib_peak_raw.round();
+            }
+        }
+        (sib_frames, sib_cog_raw, sib_cog_hz, sib_peak_hz)
+    };
+
     let mut ff_f1 = vec![-1.0f64; n_frames];
     let mut ff_f2 = vec![-1.0f64; n_frames];
     let mut ff_f3 = vec![-1.0f64; n_frames];
@@ -503,12 +855,45 @@ pub fn analyze_audio(
     let mut vtl_v: Vec<f64> = Vec::new();
     let mut df_v: Vec<f64> = Vec::new();
 
-    if n_clean > 0 {
-        let s10: Vec<usize> = clean_pos.iter().map(|&cp| v_idx40[cp] * 100).collect();
-        let s12: Vec<usize> = clean_pos.iter().map(|&cp| v_idx40[cp] * 120).collect();
-        let (c10, v10) = lpc_autocorr_batch(&x10_w, &s10, 250, 12, 0.97);
-        let (c12, v12) = lpc_autocorr_batch(&x12_w, &s12, 300, 14, 0.97);
+    let eff_bw = out.effective_bandwidth_hz;
+    let ((sib_frames, sib_cog_raw, sib_cog_hz, sib_peak_hz), (c10, v10, c12, v12)) =
+        std::thread::scope(|s| {
+            let sib_handle = if n_frames >= 50 {
+                Some(s.spawn(compute_sibilants))
+            } else {
+                None
+            };
+            let lpc_res = if n_clean > 0 {
+                let s10: Vec<usize> = clean_pos.iter().map(|&cp| v_idx40[cp] * 100).collect();
+                let s12: Vec<usize> = clean_pos.iter().map(|&cp| v_idx40[cp] * 120).collect();
+                if n_clean >= 24 {
+                    let x10_ref = x10_w.as_ref();
+                    let h10 = s.spawn(move || lpc_autocorr_batch(x10_ref, &s10, 250, 12, 0.97));
+                    let (c12, v12) = lpc_autocorr_batch(&x12_w, &s12, 300, 14, 0.97);
+                    let (c10, v10) = h10.join().expect("lpc10 worker");
+                    (c10, v10, c12, v12)
+                } else {
+                    let (c10, v10) = lpc_autocorr_batch(&x10_w, &s10, 250, 12, 0.97);
+                    let (c12, v12) = lpc_autocorr_batch(&x12_w, &s12, 300, 14, 0.97);
+                    (c10, v10, c12, v12)
+                }
+            } else {
+                (Vec::new(), Vec::new(), Vec::new(), Vec::new())
+            };
+            let sib_res = match sib_handle {
+                Some(h) => h.join().expect("sibilant worker"),
+                None => compute_sibilants(),
+            };
+            (sib_res, lpc_res)
+        });
 
+    out.sibilant_frames = sib_frames;
+    if sib_frames >= 2 {
+        out.sibilant_cog_hz = sib_cog_hz;
+        out.sibilant_peak_hz = sib_peak_hz;
+    }
+
+    if n_clean > 0 {
         let nyq_cap = 0.94 * 0.5 * (if a.orig_sr > 0 { a.orig_sr } else { 16000 } as f64);
         let max_p10 = nyq_cap.min(4650.0);
         let max_p12 = nyq_cap.min(4950.0);
@@ -542,7 +927,7 @@ pub fn analyze_audio(
             ff_f1[fidx] = f1;
             ff_f2[fidx] = f2;
             ff_f3[fidx] = f3;
-            ff_f4[fidx] = if out.effective_bandwidth_hz >= 5000 { f4 } else { -1.0 };
+            ff_f4[fidx] = if eff_bw >= 5000 { f4 } else { -1.0 };
 
             if f1 > 0.0 && f2 > 0.0 {
                 f1_v.push(f1);
@@ -555,7 +940,7 @@ pub fn analyze_audio(
             if f3 > 0.0 {
                 f3_v.push(f3);
             }
-            if out.effective_bandwidth_hz >= 5000 && f4 > 0.0 {
+            if eff_bw >= 5000 && f4 > 0.0 {
                 f4_v.push(f4);
                 if let Some((df, vtl)) = estimate_vtl_4f(f1, f2, f3, f4) {
                     df_v.push(df);
@@ -686,347 +1071,6 @@ pub fn analyze_audio(
     let mut hnr_modal: Vec<f64> = modal_idx.iter().map(|&idx| hnr_raw[idx]).collect();
     if !hnr_modal.is_empty() {
         out.hnr_median_db = (median_in_place(&mut hnr_modal) * 10.0).round() / 10.0;
-    }
-
-    // Sibilants: Welch 2x512-sample Hann FFT on 44.1 kHz x44 + adaptive 2-means /s/ vs /sh/
-    let mut sib_cog_raw = -1.0f64;
-    if out.effective_bandwidth_hz >= 9200 && a.orig_sr >= 22050 && a.x44.len() >= 2048 {
-        const NFFT_S: usize = 512;
-        const SPAN44: usize = 768;
-        const DF_S: f64 = 44100.0 / 512.0;
-        let f_top = (out.effective_bandwidth_hz as f64).clamp(9200.0, 14000.0);
-
-        let mut hann512 = [0.0f64; NFFT_S];
-        for (j, h) in hann512.iter_mut().enumerate() {
-            *h = 0.5 * (1.0 - (2.0 * PI * (j as f64) / ((NFFT_S - 1) as f64)).cos());
-        }
-        let (r2c512, _) = cached_real_fft_plans(NFFT_S);
-        let mut time512 = [0.0f64; NFFT_S];
-        let mut spec512 = [Complex::new(0.0f64, 0.0f64); 257];
-        let mut scratch512 = r2c512.make_scratch_vec();
-        let mut pw257 = [0.0f64; 257];
-
-        let mut near_speech = vec![false; n_frames];
-        let mut last_v: Option<usize> = None;
-        for (idx, flag) in near_speech.iter_mut().enumerate() {
-            if is_voiced[idx] {
-                last_v = Some(idx);
-            }
-            if last_v.is_some_and(|lv| idx - lv <= 55) {
-                *flag = true;
-            }
-        }
-        last_v = None;
-        for idx in (0..n_frames).rev() {
-            if is_voiced[idx] {
-                last_v = Some(idx);
-            }
-            if last_v.is_some_and(|lv| lv - idx <= 55) {
-                near_speech[idx] = true;
-            }
-        }
-
-        // Background HF noise floor (P20)
-        let mut bg_hf_samples = Vec::with_capacity(120);
-        let mut bg_rms_samples = Vec::with_capacity(120);
-        let stride_bg = if n_frames > 120 { (n_frames / 100).max(1) } else { 1 };
-        let mut idx = 0usize;
-        while idx < n_frames && bg_hf_samples.len() < 120 {
-            let center44 = (((idx as f64) * 0.010 + 0.010) * 44100.0) as usize;
-            let s44 = center44.saturating_sub(SPAN44 / 2);
-            if s44 + SPAN44 <= a.x44.len() {
-                let mut ss44 = 0.0f64;
-                for &v in &a.x44[s44..s44 + SPAN44] {
-                    ss44 += v * v;
-                }
-                bg_rms_samples.push((ss44 / (SPAN44 as f64)).sqrt());
-                pw257.fill(0.0);
-                for w in 0..2 {
-                    let off = s44 + w * 256;
-                    for j in 0..NFFT_S {
-                        time512[j] = a.x44[off + j] * hann512[j];
-                    }
-                    let _ = r2c512.process_with_scratch(&mut time512, &mut spec512, &mut scratch512);
-                    for k in 0..=256 {
-                        pw257[k] += 0.5 * (spec512[k].re * spec512[k].re + spec512[k].im * spec512[k].im);
-                    }
-                }
-                let mut best_win24 = 0.0f64;
-                let mut k0 = 50usize;
-                while k0 <= 256 {
-                    if (k0 as f64) * DF_S > f_top - 1500.0 {
-                        break;
-                    }
-                    let mut wsum = 0.0f64;
-                    let mut wcnt = 0usize;
-                    for (k, &pk) in pw257.iter().enumerate().take((k0 + 24).min(257)).skip(k0) {
-                        if (k as f64) * DF_S > f_top {
-                            break;
-                        }
-                        wsum += pk;
-                        wcnt += 1;
-                    }
-                    if wcnt >= 12 {
-                        let m = wsum / (wcnt as f64);
-                        if m > best_win24 {
-                            best_win24 = m;
-                        }
-                    }
-                    k0 += 6;
-                }
-                bg_hf_samples.push(best_win24);
-            }
-            idx += stride_bg;
-        }
-
-        let (bg_sib_mean, bg_rms44) = if bg_hf_samples.len() >= 5 {
-            sort_f64_asc(&mut bg_hf_samples);
-            sort_f64_asc(&mut bg_rms_samples);
-            (
-                percentile_sorted(&bg_hf_samples, 0.20),
-                percentile_sorted(&bg_rms_samples, 0.15),
-            )
-        } else {
-            (0.0, 0.0)
-        };
-
-        let gate_sc = clamp_f64(noise_gate_mult, VGA_GATE_QUIET, VGA_GATE_NOISY);
-        let rms44_gate = (0.0032 * gate_sc).max(1.55 * bg_rms44 * gate_sc);
-        let hf_bg_gate = (1.5e-7f64).max(6.0 * bg_sib_mean * gate_sc);
-
-        let mut sib_flag = vec![false; n_frames];
-        let mut cand_c = vec![0.0f64; n_frames];
-        let mut cand_p = vec![0.0f64; n_frames];
-
-        for idx in 0..n_frames {
-            if !near_speech[idx] {
-                continue;
-            }
-            let center44 = (((idx as f64) * 0.010 + 0.010) * 44100.0) as usize;
-            let s44 = center44.saturating_sub(SPAN44 / 2);
-            if s44 + SPAN44 > a.x44.len() {
-                continue;
-            }
-            let mut ss44 = 0.0f64;
-            let mut pk44 = 0.0f64;
-            for &v in &a.x44[s44..s44 + SPAN44] {
-                let av = v.abs();
-                ss44 += v * v;
-                if av > pk44 {
-                    pk44 = av;
-                }
-            }
-            let rms44 = (ss44 / (SPAN44 as f64)).sqrt();
-            if rms44 < rms44_gate {
-                continue;
-            }
-            let crest = pk44 / rms44.max(1e-12);
-            if crest > 5.6 {
-                continue;
-            }
-
-            pw257.fill(0.0);
-            for w in 0..2 {
-                let off = s44 + w * 256;
-                for j in 0..NFFT_S {
-                    time512[j] = a.x44[off + j] * hann512[j];
-                }
-                let _ = r2c512.process_with_scratch(&mut time512, &mut spec512, &mut scratch512);
-                for k in 0..=256 {
-                    pw257[k] += 0.5 * (spec512[k].re * spec512[k].re + spec512[k].im * spec512[k].im);
-                }
-            }
-
-            let mut e_lf = 0.0f64;
-            let mut e_sh = 0.0f64;
-            let mut e_hi = 0.0f64;
-            let mut e_tot = 0.0f64;
-            let mut cog_num = 0.0f64;
-            let mut cog_den = 0.0f64;
-            let mut n_lf = 0usize;
-            let mut n_sh = 0usize;
-            let mut n_sib_bins = 0usize;
-            let mut best_ps = -1.0f64;
-            let mut peak_hz = 0.0f64;
-
-            for k in 1..=256 {
-                let fk = (k as f64) * DF_S;
-                if fk > f_top {
-                    break;
-                }
-                let pk = pw257[k];
-                if (300.0..2500.0).contains(&fk) {
-                    e_lf += pk;
-                    n_lf += 1;
-                }
-                if (2500.0..4200.0).contains(&fk) {
-                    e_sh += pk;
-                    n_sh += 1;
-                }
-                if fk >= 4300.0 {
-                    n_sib_bins += 1;
-                }
-                if fk >= 1500.0 {
-                    e_tot += pk;
-                }
-                if fk >= 3500.0 {
-                    e_hi += pk;
-                }
-                if fk >= 2500.0 {
-                    cog_num += fk * pk;
-                    cog_den += pk;
-                }
-                if fk >= 2800.0 {
-                    let p_sm = if k > 1 && k < 256 {
-                        0.25 * pw257[k - 1] + 0.50 * pk + 0.25 * pw257[k + 1]
-                    } else {
-                        pk
-                    };
-                    if p_sm > best_ps {
-                        best_ps = p_sm;
-                        peak_hz = fk;
-                    }
-                }
-            }
-            if n_sib_bins == 0 || cog_den <= 1e-18 || e_tot <= 1e-18 {
-                continue;
-            }
-            let mut best_sib24 = 0.0f64;
-            let mut k0 = 50usize;
-            while k0 <= 256 {
-                if (k0 as f64) * DF_S > f_top - 1500.0 {
-                    break;
-                }
-                let mut wsum = 0.0f64;
-                let mut wcnt = 0usize;
-                for (k, &pk) in pw257.iter().enumerate().take((k0 + 24).min(257)).skip(k0) {
-                    if (k as f64) * DF_S > f_top {
-                        break;
-                    }
-                    wsum += pk;
-                    wcnt += 1;
-                }
-                if wcnt >= 12 {
-                    let m = wsum / (wcnt as f64);
-                    if m > best_sib24 {
-                        best_sib24 = m;
-                    }
-                }
-                k0 += 6;
-            }
-            let mean_lf = if n_lf > 0 { e_lf / (n_lf as f64) } else { 0.0 };
-            let mean_sh = if n_sh > 0 { e_sh / (n_sh as f64) } else { 0.0 };
-            let hi_ratio = e_hi / e_tot;
-
-            if best_sib24 < hf_bg_gate {
-                continue;
-            }
-            if peak_hz < 4200.0 || best_sib24 < 1.10 * mean_sh {
-                continue;
-            }
-            let pass_unvoiced = !is_voiced[idx] && hi_ratio >= 0.56 && best_sib24 >= 1.80 * mean_lf;
-            let pass_coartic = peak_hz >= 4700.0
-                && hi_ratio >= 0.60
-                && best_sib24 >= 0.45 * mean_lf
-                && best_sib24 >= 2.0 * hf_bg_gate;
-            if pass_unvoiced || pass_coartic {
-                sib_flag[idx] = true;
-                cand_c[idx] = cog_num / cog_den;
-                cand_p[idx] = peak_hz;
-            }
-        }
-
-        let mut sib_c: Vec<f64> = Vec::new();
-        let mut sib_p: Vec<f64> = Vec::new();
-        let mut i = 0usize;
-        while i < n_frames {
-            if !sib_flag[i] {
-                i += 1;
-                continue;
-            }
-            let mut j = i;
-            while j < n_frames && sib_flag[j] {
-                j += 1;
-            }
-            if j - i >= 2 {
-                let mut ks = i;
-                let mut ke = j;
-                if j - i >= 5 {
-                    if cand_c[ks] + 700.0 < cand_c[ks + 1] {
-                        ks += 1;
-                    }
-                    if ke - ks >= 4 && cand_c[ke - 1] + 700.0 < cand_c[ke - 2] {
-                        ke -= 1;
-                    }
-                }
-                for k in ks..ke {
-                    sib_c.push(cand_c[k]);
-                    sib_p.push(cand_p[k]);
-                }
-            }
-            i = j;
-        }
-
-        // Adaptive 1D 2-means /s/ vs /sh/ separation
-        if sib_c.len() >= 6 {
-            let mut cs = sib_c.clone();
-            sort_f64_asc(&mut cs);
-            let mut mu_lo = percentile_sorted(&cs, 0.25);
-            let p85_idx = (0.85 * ((cs.len() - 1) as f64)) as usize;
-            let hi_idx = p85_idx.min(cs.len().saturating_sub(4));
-            let mut mu_hi = cs[hi_idx];
-            if mu_hi - mu_lo >= 900.0 {
-                let mut n_lo = 0usize;
-                let mut n_hi = 0usize;
-                for _ in 0..12 {
-                    let split = 0.5 * (mu_lo + mu_hi);
-                    let mut slo = 0.0f64;
-                    let mut shi = 0.0f64;
-                    n_lo = 0;
-                    n_hi = 0;
-                    for &c in &sib_c {
-                        if c < split {
-                            slo += c;
-                            n_lo += 1;
-                        } else {
-                            shi += c;
-                            n_hi += 1;
-                        }
-                    }
-                    if n_lo == 0 || n_hi == 0 {
-                        break;
-                    }
-                    mu_lo = slo / (n_lo as f64);
-                    mu_hi = shi / (n_hi as f64);
-                }
-                if n_lo >= 2
-                    && n_hi >= 4
-                    && n_hi * 7 >= sib_c.len()
-                    && mu_lo < 6400.0
-                    && (mu_hi - mu_lo) >= 1050.0
-                {
-                    let cut = 0.5 * (mu_lo + mu_hi);
-                    let mut new_c = Vec::with_capacity(sib_c.len());
-                    let mut new_p = Vec::with_capacity(sib_p.len());
-                    for (&c, &p) in sib_c.iter().zip(sib_p.iter()) {
-                        if c >= cut {
-                            new_c.push(c);
-                            new_p.push(p);
-                        }
-                    }
-                    sib_c = new_c;
-                    sib_p = new_p;
-                }
-            }
-        }
-
-        out.sibilant_frames = sib_c.len();
-        if sib_c.len() >= 2 {
-            sib_cog_raw = median_copy(&sib_c);
-            let sib_peak_raw = median_copy(&sib_p);
-            out.sibilant_cog_hz = sib_cog_raw.round();
-            out.sibilant_peak_hz = sib_peak_raw.round();
-        }
     }
 
     // Final Calibrated 5-Pillar Scores

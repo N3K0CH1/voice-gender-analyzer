@@ -2,7 +2,7 @@
 // Centered 156px Living Vocal Resonance Core + Harmonic Wave Ribbon + Radiant CTAs + Privacy Badges.
 
 import { Theme } from "../theme.slint";
-import { I18n, LayoutState, PrefsState, ModalState, ResultState, AppActions } from "../globals.slint";
+import { I18n, LayoutState, PrefsState, ModalState, ResultState, TooltipState, AppActions } from "../globals.slint";
 import { StudioButton, PillBadge, KeyCap } from "../components.slint";
 
 export component WelcomeView inherits Rectangle {
@@ -23,17 +23,22 @@ export component WelcomeView inherits Rectangle {
         padding: is-mobile ? 10px : 24px;
         spacing: is-mobile ? 12px : 15px;
 
-        // Centered Monumental Living Vocal Core (click launches Focus Practice Mirror!)
+        // Centered Monumental Living Vocal Core (hover halo + tooltip; click launches Focus Mirror!)
         HorizontalLayout {
             alignment: center;
             core-sanctuary := Rectangle {
                 width: root.orb-sz;
                 height: root.orb-sz;
+                border-radius: self.width / 2;
                 background: transparent;
+                border-width: core-ta.has-hover ? 1.5px : 0px;
+                border-color: Theme.accent-a.with-alpha(Theme.dark ? 0.55 : 0.45);
+                transform-scale: Theme.motion-enabled ? (core-ta.pressed ? 0.96 : (core-ta.has-hover ? 1.04 : 1.0)) : 1.0;
                 clip: false;
                 accessible-role: button;
                 accessible-label: I18n.s.focus-open;
                 accessible-action-default => { AppActions.toggle-focus-mode(); }
+                animate transform-scale { duration: Theme.motion-enabled ? 180ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
 
                 Image {
                     source: ResultState.core-image;
@@ -43,9 +48,19 @@ export component WelcomeView inherits Rectangle {
                     accessible-role: none;
                 }
 
-                TouchArea {
+                core-ta := TouchArea {
                     mouse-cursor: pointer;
-                    clicked => { AppActions.toggle-focus-mode(); }
+                    changed has-hover => {
+                        if (self.has-hover) {
+                            TooltipState.show(I18n.s.focus-open, self.absolute-position.x + self.width / 2, self.absolute-position.y, self.height);
+                        } else {
+                            TooltipState.hide-if(I18n.s.focus-open);
+                        }
+                    }
+                    clicked => {
+                        TooltipState.hide();
+                        AppActions.toggle-focus-mode();
+                    }
                 }
             }
         }
@@ -171,7 +186,6 @@ export component WelcomeView inherits Rectangle {
                 label: PrefsState.goal-pill-text;
                 has-chevron: true;
                 bg: PrefsState.goal-mode == 1 ? Theme.female-bg : (PrefsState.goal-mode == 2 ? Theme.male-bg : Theme.purple-bg);
-                hov-bg: Theme.pill-hover;
                 fg: PrefsState.goal-mode == 1 ? Theme.female : (PrefsState.goal-mode == 2 ? Theme.male : Theme.purple-txt);
                 bdr: PrefsState.goal-mode == 1 ? Theme.female.with-alpha(0.55) : (PrefsState.goal-mode == 2 ? Theme.male.with-alpha(0.55) : Theme.purple-txt.with-alpha(0.55));
                 min-height: is-mobile ? 34px : 28px;
@@ -216,8 +230,8 @@ export component WelcomeView inherits Rectangle {
 
         if !is-mobile && !LayoutState.is-android: HorizontalLayout {
             alignment: center;
-            spacing: 6px;
-            Text { text: I18n.s.hint-shortcuts; color: Theme.muted; font-size: 11px; vertical-alignment: center; }
+            spacing: 8px;
+            Text { text: I18n.s.drop-hint != "" ? (I18n.s.drop-hint + "  ·  " + I18n.s.hint-shortcuts) : I18n.s.hint-shortcuts; color: Theme.muted; font-size: 11px; vertical-alignment: center; }
             KeyCap { text: "Ctrl+K"; }
             KeyCap { text: "F"; }
         }

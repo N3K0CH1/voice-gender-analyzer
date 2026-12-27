@@ -53,6 +53,8 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
             if let Ok(mut c) = c_rc.try_borrow_mut() {
                 c.drain_host_events(&u);
                 c.poll_worker(&u);
+                c.poll_export_worker(&u);
+                c.poll_live_dsp_worker(&u);
             }
         });
     }
@@ -174,6 +176,26 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
     wire1!(on_journey_hover_take, |c, u, i| {
         c.set_journey_hover(if i >= 0 { Some(i as usize) } else { None }, &u);
     });
+    {
+        let c_rc = Rc::clone(&ctrl);
+        let u_w = ui.as_weak();
+        actions.on_journey_sky_hover(move |nx, ny, inside| {
+            let Some(u) = u_w.upgrade() else { return };
+            if let Ok(mut c) = c_rc.try_borrow_mut() {
+                c.journey_sky_hover(nx, ny, inside, &u);
+            }
+        });
+    }
+    {
+        let c_rc = Rc::clone(&ctrl);
+        let u_w = ui.as_weak();
+        actions.on_journey_sky_click(move |nx, ny| {
+            let Some(u) = u_w.upgrade() else { return };
+            if let Ok(mut c) = c_rc.try_borrow_mut() {
+                c.journey_sky_click(nx, ny, &u);
+            }
+        });
+    }
     wire0!(on_toggle_journey_sky, |c, u| { c.toggle_journey_sky(&u); });
 
     wire0!(on_export_wav, |c, u| { c.export(ExportKind::Wav, &u); });

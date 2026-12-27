@@ -3257,22 +3257,22 @@
   {
     "key": "U_HINT_SHORTCUTS",
     "values": {
-      "en": "Supports WAV, MP3, FLAC, OGG  ·  Ctrl+O Open  ·  Ctrl+R Live  ·  Ctrl+E Export  ·  Space Play",
-      "de": "WAV, MP3, FLAC, OGG  ·  Strg+O Öffnen  ·  Strg+R Live  ·  Strg+E Export  ·  Leertaste Abspielen",
-      "es": "WAV, MP3, FLAC, OGG  ·  Ctrl+O Abrir  ·  Ctrl+R En vivo  ·  Ctrl+E Exportar  ·  Espacio Reproducir",
-      "fr": "WAV, MP3, FLAC, OGG  ·  Ctrl+O Ouvrir  ·  Ctrl+R Direct  ·  Ctrl+E Exporter  ·  Espace Lecture",
-      "it": "WAV, MP3, FLAC, OGG  ·  Ctrl+O Apri  ·  Ctrl+R Live  ·  Ctrl+E Esporta  ·  Spazio Riproduci",
-      "pt": "WAV, MP3, FLAC, OGG  ·  Ctrl+O Abrir  ·  Ctrl+R Ao vivo  ·  Ctrl+E Exportar  ·  Espaço Ouvir",
-      "nl": "WAV, MP3, FLAC, OGG  ·  Ctrl+O Openen  ·  Ctrl+R Live  ·  Ctrl+E Exporteren  ·  Spatie Afspelen",
-      "pl": "WAV, MP3, FLAC, OGG  ·  Ctrl+O Otwórz  ·  Ctrl+R Na żywo  ·  Ctrl+E Eksportuj  ·  Spacja Odtwórz",
-      "ru": "WAV, MP3, FLAC, OGG  ·  Ctrl+O Открыть  ·  Ctrl+R Запись  ·  Ctrl+E Экспорт  ·  Пробел Воспр.",
-      "ja": "WAV / MP3 / FLAC / OGG 対応  ·  Ctrl+O 開く  ·  Ctrl+R 録音  ·  Ctrl+E 出力  ·  Space 再生",
-      "zh": "支持 WAV, MP3, FLAC, OGG  ·  Ctrl+O 打开  ·  Ctrl+R 录音  ·  Ctrl+E 导出  ·  空格 播放",
-      "ko": "WAV, MP3, FLAC, OGG 지원  ·  Ctrl+O 열기  ·  Ctrl+R 녹음  ·  Ctrl+E 내보내기  ·  Space 재생",
-      "tr": "WAV, MP3, FLAC, OGG destekler  ·  Ctrl+O Aç  ·  Ctrl+R Canlı  ·  Ctrl+E Aktar  ·  Boşluk Oynat",
-      "uk": "Підтримка WAV, MP3, FLAC, OGG  ·  Ctrl+O Відкрити  ·  Ctrl+R Запис  ·  Ctrl+E Експорт  ·  Пробіл Пуск",
-      "sv": "Stöder WAV, MP3, FLAC, OGG  ·  Ctrl+O Öppna  ·  Ctrl+R Live  ·  Ctrl+E Exportera  ·  Blanksteg Spela",
-      "id": "Mendukung WAV, MP3, FLAC, OGG  ·  Ctrl+O Buka  ·  Ctrl+R Rekam  ·  Ctrl+E Ekspor  ·  Spasi Putar"
+      "en": "Supports WAV, MP3, FLAC, OGG, M4A, MKV  ·  Ctrl+O Open  ·  Ctrl+R Live  ·  Ctrl+E Export  ·  Space Play",
+      "de": "WAV, MP3, FLAC, OGG, M4A, MKV  ·  Strg+O Öffnen  ·  Strg+R Live  ·  Strg+E Export  ·  Leertaste Abspielen",
+      "es": "WAV, MP3, FLAC, OGG, M4A, MKV  ·  Ctrl+O Abrir  ·  Ctrl+R En vivo  ·  Ctrl+E Exportar  ·  Espacio Reproducir",
+      "fr": "WAV, MP3, FLAC, OGG, M4A, MKV  ·  Ctrl+O Ouvrir  ·  Ctrl+R Direct  ·  Ctrl+E Exporter  ·  Espace Lecture",
+      "it": "WAV, MP3, FLAC, OGG, M4A, MKV  ·  Ctrl+O Apri  ·  Ctrl+R Live  ·  Ctrl+E Esporta  ·  Spazio Riproduci",
+      "pt": "WAV, MP3, FLAC, OGG, M4A, MKV  ·  Ctrl+O Abrir  ·  Ctrl+R Ao vivo  ·  Ctrl+E Exportar  ·  Espaço Ouvir",
+      "nl": "WAV, MP3, FLAC, OGG, M4A, MKV  ·  Ctrl+O Openen  ·  Ctrl+R Live  ·  Ctrl+E Exporteren  ·  Spatie Afspelen",
+      "pl": "WAV, MP3, FLAC, OGG, M4A, MKV  ·  Ctrl+O Otwórz  ·  Ctrl+R Na żywo  ·  Ctrl+E Eksportuj  ·  Spacja Odtwórz",
+      "ru": "WAV, MP3, FLAC, OGG, M4A, MKV  ·  Ctrl+O Открыть  ·  Ctrl+R Запись  ·  Ctrl+E Экспорт  ·  Пробел Воспр.",
+      "ja": "WAV / MP3 / FLAC / OGG / M4A / MKV 対応  ·  Ctrl+O 開く  ·  Ctrl+R 録音  ·  Ctrl+E 出力  ·  Space 再生",
+      "zh": "支持 WAV, MP3, FLAC, OGG, M4A, MKV  ·  Ctrl+O 打开  ·  Ctrl+R 录音  ·  Ctrl+E 导出  ·  空格 播放",
+      "ko": "WAV, MP3, FLAC, OGG, M4A, MKV 지원  ·  Ctrl+O 열기  ·  Ctrl+R 녹음  ·  Ctrl+E 내보내기  ·  Space 재생",
+      "tr": "WAV, MP3, FLAC, OGG, M4A, MKV destekler  ·  Ctrl+O Aç  ·  Ctrl+R Canlı  ·  Ctrl+E Aktar  ·  Boşluk Oynat",
+      "uk": "Підтримка WAV, MP3, FLAC, OGG, M4A, MKV  ·  Ctrl+O Відкрити  ·  Ctrl+R Запис  ·  Ctrl+E Експорт  ·  Пробіл Пуск",
+      "sv": "Stöder WAV, MP3, FLAC, OGG, M4A, MKV  ·  Ctrl+O Öppna  ·  Ctrl+R Live  ·  Ctrl+E Exportera  ·  Blanksteg Spela",
+      "id": "Mendukung WAV, MP3, FLAC, OGG, M4A, MKV  ·  Ctrl+O Buka  ·  Ctrl+R Rekam  ·  Ctrl+E Ekspor  ·  Spasi Putar"
     }
   },
   {

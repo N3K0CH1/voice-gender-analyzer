@@ -18,10 +18,17 @@ component AtmospherePill inherits Rectangle {
     horizontal-stretch: 1;
     min-width: 0px;
     border-radius: 10px;
-    transform-scale: (ta.pressed && Theme.motion-enabled) ? 0.95 : 1.0;
-    background: root.selected ? Theme.card-selected : (ta.has-hover ? Theme.pill-hover : Theme.inset-bg);
-    border-width: root.selected ? 1.5px : 1px;
-    border-color: root.selected ? root.col-a : Theme.card-border;
+    transform-scale: Theme.motion-enabled ? (ta.pressed ? 0.95 : (ta.has-hover ? 1.02 : 1.0)) : 1.0;
+    background: ta.pressed
+        ? Theme.btn-glass-pressed-grad
+        : (root.selected ? Theme.card-selected-grad : (ta.has-hover ? Theme.btn-glass-hover-grad : Theme.btn-glass-grad));
+    border-width: root.selected ? (Theme.high-contrast ? 2px : 1.5px) : (Theme.high-contrast ? 1.5px : 1px);
+    border-color: root.selected
+        ? (Theme.high-contrast ? Theme.border-strong : Theme.accent-a)
+        : (ta.has-hover ? Theme.rim-glass-hover : Theme.rim-glass);
+    drop-shadow-blur: (root.selected && !Theme.high-contrast) ? 10px * Theme.halo-strength : (Theme.high-contrast ? 0px : 3px);
+    drop-shadow-offset-y: Theme.high-contrast ? 0px : 1.5px;
+    drop-shadow-color: root.selected ? Theme.accent-a.with-alpha(0.38) : Theme.card-shadow-color;
     animate transform-scale { duration: Theme.motion-enabled ? 140ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
     accessible-role: button;
     accessible-label: I18n.s.set-atmosphere + ": " + root.label;
@@ -42,7 +49,7 @@ component AtmospherePill inherits Rectangle {
                 border-radius: 5.5px;
                 background: @linear-gradient(135deg, root.col-a 0%, root.col-b 100%);
                 border-width: 1px;
-                border-color: rgba(255, 255, 255, 0.30);
+                border-color: Theme.high-contrast ? Theme.border-strong : (Theme.dark ? rgba(255, 255, 255, 0.34) : rgba(20, 22, 34, 0.24));
             }
         }
 
@@ -72,12 +79,17 @@ component ThemeSwatchCard inherits Rectangle {
     min-width: 0px;
     height: 82px;
     border-radius: 12px;
-    transform-scale: (ta.pressed && Theme.motion-enabled) ? 0.97 : 1.0;
+    transform-scale: Theme.motion-enabled ? (ta.pressed ? 0.97 : (ta.has-hover ? 1.015 : 1.0)) : 1.0;
     background: root.dark-swatch ? Tokens.swatch-obs-bg : Tokens.swatch-por-bg;
-    border-width: root.selected ? 2px : 1px;
-    border-color: root.selected ? Theme.accent-a : (root.dark-swatch ? rgba(255, 255, 255, 0.14) : rgba(20, 22, 34, 0.14));
-    drop-shadow-blur: root.selected ? 14px * Theme.halo-strength : 0px;
-    drop-shadow-color: Theme.glow-cyan;
+    border-width: root.selected ? 2px : (Theme.high-contrast ? 1.5px : 1px);
+    border-color: Theme.high-contrast
+        ? (root.selected ? Theme.accent-a : Theme.border-strong)
+        : (root.selected ? Theme.accent-a : (ta.has-hover ? Theme.accent-b : (root.dark-swatch ? rgba(255, 255, 255, 0.16) : rgba(20, 22, 34, 0.16))));
+    drop-shadow-blur: Theme.high-contrast
+        ? 0px
+        : (root.selected ? (14px * Theme.halo-strength + 4px) : (ta.has-hover ? 10px : 4px));
+    drop-shadow-offset-y: Theme.high-contrast ? 0px : 2px;
+    drop-shadow-color: Theme.high-contrast ? transparent : (root.selected ? Theme.glow-cyan : Theme.card-shadow-color);
     animate transform-scale { duration: Theme.motion-enabled ? 140ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
     accessible-role: button;
     accessible-label: I18n.s.set-theme + ": " + root.title;
@@ -195,7 +207,9 @@ component SettingsAppearanceCard inherits StudioCard {
                 alignment: start;
                 Rectangle {
                     width: 48px; height: 48px; border-radius: 24px;
-                    background: Theme.inset-bg; border-width: 1px; border-color: Theme.border-chrome;
+                    background: Theme.inset-grad;
+                    border-width: Theme.high-contrast ? 1.5px : 1px;
+                    border-color: Theme.rim-recessed;
                     Image {
                         source: ResultState.mini-core-image;
                         width: 44px; height: 44px; x: 2px; y: 2px; image-fit: contain;
@@ -267,7 +281,7 @@ component SettingsAppearanceCard inherits StudioCard {
                     { id: "aurora", lbl: I18n.s.atmo-aurora, ca: Tokens.aurora-swatch-a, cb: Tokens.aurora-swatch-b },
                     { id: "velvet", lbl: I18n.s.atmo-velvet, ca: Tokens.velvet-swatch-a, cb: Tokens.velvet-swatch-b },
                     { id: "mint",   lbl: I18n.s.atmo-mint,   ca: Tokens.mint-swatch-a,   cb: Tokens.mint-swatch-b },
-                    { id: "mono",   lbl: I18n.s.atmo-mono,   ca: Tokens.mono-swatch-a,   cb: Tokens.mono-swatch-b },
+                    { id: "mono",   lbl: I18n.s.atmo-mono,   ca: Theme.dark ? Tokens.mono-swatch-a : Tokens.mono-swatch-a-light, cb: Tokens.mono-swatch-b },
                 ]: AtmospherePill {
                     label: atmo.lbl; col-a: atmo.ca; col-b: atmo.cb;
                     selected: PrefsState.accent-variant == atmo.id;
@@ -293,7 +307,7 @@ component SettingsAppearanceCard inherits StudioCard {
                     spacing: 6px;
                     for atmo in [
                         { id: "mint", lbl: I18n.s.atmo-mint, ca: Tokens.mint-swatch-a, cb: Tokens.mint-swatch-b },
-                        { id: "mono", lbl: I18n.s.atmo-mono, ca: Tokens.mono-swatch-a, cb: Tokens.mono-swatch-b },
+                        { id: "mono", lbl: I18n.s.atmo-mono, ca: Theme.dark ? Tokens.mono-swatch-a : Tokens.mono-swatch-a-light, cb: Tokens.mono-swatch-b },
                     ]: AtmospherePill {
                         tall: root.is-mobile;
                         label: atmo.lbl; col-a: atmo.ca; col-b: atmo.cb;
@@ -342,11 +356,12 @@ component SettingsLanguageGoalCard inherits StudioCard {
     in property <bool> compact: false;
     in property <bool> is-mobile: false;
     in property <bool> show-desktop-hw: true;
+    private property <float> t-scale: min(Theme.scale, 1.25);
 
     VerticalLayout {
         padding: root.compact ? 14px : 15px;
         spacing: 10px;
-        Text { text: I18n.s.set-lang; font-family: Theme.font-display; font-size: 13.5px; font-weight: 700; color: Theme.text; }
+        Text { text: I18n.s.set-lang; font-family: Theme.font-display; font-size: 13.5px * t-scale; font-weight: 700; color: Theme.text; }
         if !root.compact: VerticalLayout {
             spacing: 6px;
             for r in 4: HorizontalLayout {
@@ -354,7 +369,7 @@ component SettingsLanguageGoalCard inherits StudioCard {
                 for c in 4: StudioButton {
                     property <int> idx: r * 4 + c;
                     horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
-                    min-height: 28px; radius: 7px; pad-x: 4px; font-sz: 11px;
+                    min-height: 28px * t-scale; radius: 7px; pad-x: 4px; font-sz: 11px * t-scale;
                     label: idx < I18n.langs.length ? I18n.langs[idx].name : "";
                     primary-cta: idx < I18n.langs.length && I18n.langs[idx].selected;
                     clicked => { AppActions.set-lang(idx); }
@@ -369,7 +384,7 @@ component SettingsLanguageGoalCard inherits StudioCard {
 
         Rectangle { height: 1px; background: Theme.divider; }
 
-        Text { text: I18n.s.set-expl; font-size: 12px; font-weight: 700; color: Theme.text; }
+        Text { text: I18n.s.set-expl; font-size: 12px * t-scale; font-weight: 700; color: Theme.text; }
         HorizontalLayout {
             spacing: 6px;
             for item in [
@@ -378,7 +393,7 @@ component SettingsLanguageGoalCard inherits StudioCard {
                 { id: "expert",   lbl: I18n.s.expl-exp },
             ]: StudioButton {
                 horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
-                min-height: root.is-mobile ? 38px : 30px; font-sz: 11px; label: item.lbl;
+                min-height: root.is-mobile ? 38px : 30px * t-scale; font-sz: 11px * t-scale; label: item.lbl;
                 primary-cta: PrefsState.expl-mode == item.id;
                 clicked => { AppActions.set-expl(item.id); }
             }
@@ -387,12 +402,12 @@ component SettingsLanguageGoalCard inherits StudioCard {
         if root.show-desktop-hw: Rectangle { height: 1px; background: Theme.divider; }
         if root.show-desktop-hw: VerticalLayout {
             spacing: 6px;
-            Text { text: I18n.s.set-scale; font-size: 12px; font-weight: 700; color: Theme.text; }
+            Text { text: I18n.s.set-scale; font-size: 12px * t-scale; font-weight: 700; color: Theme.text; }
             HorizontalLayout {
                 spacing: 5px;
                 for sc in [100, 115, 125, 150, 175]: StudioButton {
                     horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
-                    min-height: 28px; pad-x: 4px; font-sz: 11px;
+                    min-height: 28px * t-scale; pad-x: 4px; font-sz: 11px * t-scale;
                     label: sc + "%";
                     primary-cta: PrefsState.scale-pct == sc;
                     clicked => { AppActions.set-scale(sc); }
@@ -402,20 +417,17 @@ component SettingsLanguageGoalCard inherits StudioCard {
 
         Rectangle { height: 1px; background: Theme.divider; }
 
-        Text { text: I18n.s.set-identity; font-size: 12px; font-weight: 700; color: Theme.text; }
+        Text { text: I18n.s.set-identity; font-size: 12px * t-scale; font-weight: 700; color: Theme.text; }
         HorizontalLayout {
             spacing: 6px;
             for item in [
-                { id: "female",    lbl: I18n.s.onb-female, col: Theme.female-btn },
-                { id: "male",      lbl: I18n.s.onb-male,   col: Theme.male-btn },
-                { id: "nonbinary", lbl: I18n.s.onb-nb,     col: Theme.nb-btn },
+                { id: "female",    lbl: I18n.s.onb-female, tone: 3 },
+                { id: "male",      lbl: I18n.s.onb-male,   tone: 4 },
+                { id: "nonbinary", lbl: I18n.s.onb-nb,     tone: 5 },
             ]: StudioButton {
                 horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
-                min-height: root.is-mobile ? 38px : 30px; font-sz: 11px; label: item.lbl;
-                bg: PrefsState.identity == item.id ? item.col : Theme.sec-bg;
-                hov-bg: PrefsState.identity == item.id ? item.col.darker(0.08) : Theme.sec-hov;
-                fg: PrefsState.identity == item.id ? Theme.white : Theme.text;
-                bdr: PrefsState.identity == item.id ? item.col : Theme.card-border;
+                min-height: root.is-mobile ? 38px : 30px * t-scale; font-sz: 11px * t-scale; label: item.lbl;
+                tone: PrefsState.identity == item.id ? item.tone : 0;
                 clicked => { AppActions.set-identity(item.id); }
             }
         }
@@ -426,39 +438,40 @@ component SettingsAudioCard inherits StudioCard {
     in property <bool> compact: false;
     in property <bool> is-mobile: false;
     in property <bool> show-desktop-hw: true;
+    private property <float> t-scale: min(Theme.scale, 1.25);
 
     VerticalLayout {
         padding: root.compact ? 14px : 15px;
         spacing: 10px;
-        Text { text: I18n.s.set-grp2; font-family: Theme.font-display; font-size: 13.5px; font-weight: 700; color: Theme.text; }
+        Text { text: I18n.s.set-grp2; font-family: Theme.font-display; font-size: 13.5px * t-scale; font-weight: 700; color: Theme.text; }
 
         if root.show-desktop-hw: HorizontalLayout {
             spacing: 6px;
-            Text { text: I18n.s.set-mic; font-size: 11.5px; font-weight: 700; color: Theme.text-secondary; vertical-alignment: center; min-width: root.compact ? 74px : 82px; }
-            StudioButton { label: "<"; a11y-label: I18n.s.set-mic + " <"; min-width: 28px; min-height: 30px; font-sz: 12px; pad-x: 4px; clicked => { AppActions.mic-prev(); } }
+            Text { text: I18n.s.set-mic; font-size: 11.5px * t-scale; font-weight: 700; color: Theme.text-secondary; vertical-alignment: center; min-width: (root.compact ? 74px : 82px) * t-scale; }
+            StudioButton { icon-kind: "chevron-left"; icon-sz: 12px; a11y-label: I18n.s.set-mic + " <"; min-width: 28px; min-height: 30px * t-scale; pad-x: 4px; clicked => { AppActions.mic-prev(); } }
             Rectangle {
-                horizontal-stretch: 1; height: 30px; border-radius: 7px;
-                background: Theme.input-bg; border-width: 1px; border-color: Theme.card-border;
-                Text { text: PrefsState.mic-device-name; font-family: Theme.font-mono; color: Theme.text; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; x: 6px; width: parent.width - 12px; height: parent.height; overflow: elide; }
+                horizontal-stretch: 1; height: 30px * t-scale; border-radius: 7px;
+                background: Theme.inset-grad; border-width: Theme.high-contrast ? 1.5px : 1px; border-color: Theme.rim-recessed;
+                Text { text: PrefsState.mic-device-name; font-family: Theme.font-mono; color: Theme.text; font-size: 11px * t-scale; horizontal-alignment: center; vertical-alignment: center; x: 6px; width: parent.width - 12px; height: parent.height; overflow: elide; }
             }
-            StudioButton { label: ">"; a11y-label: I18n.s.set-mic + " >"; min-width: 28px; min-height: 30px; font-sz: 12px; pad-x: 4px; clicked => { AppActions.mic-next(); } }
+            StudioButton { icon-kind: "chevron-right"; icon-sz: 12px; a11y-label: I18n.s.set-mic + " >"; min-width: 28px; min-height: 30px * t-scale; pad-x: 4px; clicked => { AppActions.mic-next(); } }
         }
 
         if root.show-desktop-hw: HorizontalLayout {
             spacing: 6px;
-            Text { text: I18n.s.set-out; font-size: 11.5px; font-weight: 700; color: Theme.text-secondary; vertical-alignment: center; min-width: root.compact ? 74px : 82px; }
-            StudioButton { label: "<"; a11y-label: I18n.s.set-out + " <"; min-width: 28px; min-height: 30px; font-sz: 12px; pad-x: 4px; clicked => { AppActions.out-prev(); } }
+            Text { text: I18n.s.set-out; font-size: 11.5px * t-scale; font-weight: 700; color: Theme.text-secondary; vertical-alignment: center; min-width: (root.compact ? 74px : 82px) * t-scale; }
+            StudioButton { icon-kind: "chevron-left"; icon-sz: 12px; a11y-label: I18n.s.set-out + " <"; min-width: 28px; min-height: 30px * t-scale; pad-x: 4px; clicked => { AppActions.out-prev(); } }
             Rectangle {
-                horizontal-stretch: 1; height: 30px; border-radius: 7px;
-                background: Theme.input-bg; border-width: 1px; border-color: Theme.card-border;
-                Text { text: PrefsState.out-device-name; font-family: Theme.font-mono; color: Theme.text; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; x: 6px; width: parent.width - 12px; height: parent.height; overflow: elide; }
+                horizontal-stretch: 1; height: 30px * t-scale; border-radius: 7px;
+                background: Theme.inset-grad; border-width: Theme.high-contrast ? 1.5px : 1px; border-color: Theme.rim-recessed;
+                Text { text: PrefsState.out-device-name; font-family: Theme.font-mono; color: Theme.text; font-size: 11px * t-scale; horizontal-alignment: center; vertical-alignment: center; x: 6px; width: parent.width - 12px; height: parent.height; overflow: elide; }
             }
-            StudioButton { label: ">"; a11y-label: I18n.s.set-out + " >"; min-width: 28px; min-height: 30px; font-sz: 12px; pad-x: 4px; clicked => { AppActions.out-next(); } }
+            StudioButton { icon-kind: "chevron-right"; icon-sz: 12px; a11y-label: I18n.s.set-out + " >"; min-width: 28px; min-height: 30px * t-scale; pad-x: 4px; clicked => { AppActions.out-next(); } }
         }
 
         if LayoutState.is-android: VerticalLayout {
             spacing: 6px;
-            Text { text: I18n.s.set-mic; color: Theme.text; font-size: 12px; font-weight: 700; }
+            Text { text: I18n.s.set-mic; color: Theme.text; font-size: 12px * t-scale; font-weight: 700; }
             HorizontalLayout {
                 spacing: 6px;
                 for item in [
@@ -484,19 +497,19 @@ component SettingsAudioCard inherits StudioCard {
 
         HorizontalLayout {
             spacing: 8px;
-            Text { text: I18n.s.set-boost; font-size: 12px; font-weight: 700; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+            Text { text: I18n.s.set-boost; font-size: 12px * t-scale; font-weight: 700; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
             ToggleSwitch { checked: PrefsState.auto-boost; a11y-label: I18n.s.set-boost; toggled => { AppActions.toggle-boost(); } }
         }
 
         if root.show-desktop-hw: HorizontalLayout {
             spacing: 8px;
-            Text { text: I18n.s.set-refr; font-size: 12px; font-weight: 700; color: Theme.text-secondary; vertical-alignment: center; horizontal-stretch: 1; }
-            StudioButton { label: I18n.s.refr-btn; font-sz: 11px; clicked => { AppActions.refresh-devices(); } }
+            Text { text: I18n.s.set-refr; font-size: 12px * t-scale; font-weight: 700; color: Theme.text-secondary; vertical-alignment: center; horizontal-stretch: 1; }
+            StudioButton { label: I18n.s.refr-btn; font-sz: 11px * t-scale; clicked => { AppActions.refresh-devices(); } }
         }
 
         Rectangle { height: 1px; background: Theme.divider; }
 
-        Text { text: I18n.s.set-auto; font-size: 12px; font-weight: 700; color: Theme.text; }
+        Text { text: I18n.s.set-auto; font-size: 12px * t-scale; font-weight: 700; color: Theme.text; }
         HorizontalLayout {
             spacing: 5px;
             for item in [
@@ -507,7 +520,7 @@ component SettingsAudioCard inherits StudioCard {
                 { sec: 60, lbl: "60s" },
             ]: StudioButton {
                 horizontal-stretch: item.sec == 0 ? 2 : 1; min-width: 0px; preferred-width: 0px;
-                min-height: root.is-mobile ? 38px : 28px; pad-x: 4px; font-sz: 11px; label: item.lbl;
+                min-height: root.is-mobile ? 38px : 28px * t-scale; pad-x: 4px; font-sz: 11px * t-scale; label: item.lbl;
                 primary-cta: PrefsState.auto-stop-s == item.sec;
                 clicked => { AppActions.set-autostop(item.sec); }
             }
@@ -515,8 +528,8 @@ component SettingsAudioCard inherits StudioCard {
 
         Rectangle { height: 1px; background: Theme.divider; }
 
-        Text { text: I18n.s.set-gate; font-size: 12px; font-weight: 700; color: Theme.text; wrap: word-wrap; }
-        Text { text: I18n.s.set-gate-sub; font-size: 10.5px; color: Theme.muted; wrap: word-wrap; }
+        Text { text: I18n.s.set-gate; font-size: 12px * t-scale; font-weight: 700; color: Theme.text; wrap: word-wrap; }
+        Text { text: I18n.s.set-gate-sub; font-size: 10.5px * t-scale; color: Theme.muted; wrap: word-wrap; }
         for item in [
             { idx: 0, lbl: I18n.s.gate-0 },
             { idx: 1, lbl: I18n.s.gate-1 },
@@ -527,11 +540,11 @@ component SettingsAudioCard inherits StudioCard {
             accessible-label: item.lbl;
             accessible-checked: is-sel;
             accessible-action-default => { AppActions.set-gate(item.idx); }
-            min-height: root.is-mobile ? 42px : 32px;
+            min-height: root.is-mobile ? 42px : 32px * t-scale;
             border-radius: 9px;
-            border-width: 1px;
-            border-color: is-sel ? Theme.accent-a : Theme.card-border;
-            background: is-sel ? Theme.card-selected : (gv-ta.has-hover ? Theme.card-hover : Theme.inset-bg);
+            border-width: Theme.high-contrast ? 1.5px : 1px;
+            border-color: is-sel ? Theme.accent-a : (gv-ta.has-hover ? Theme.rim-glass-hover : Theme.rim-recessed);
+            background: gv-ta.pressed ? Theme.btn-glass-pressed-grad : (is-sel ? Theme.card-selected-grad : (gv-ta.has-hover ? Theme.card-hover-grad : Theme.inset-grad));
             HorizontalLayout {
                 padding-left: 11px; padding-right: 11px; spacing: 9px;
                 VerticalLayout {
@@ -547,7 +560,7 @@ component SettingsAudioCard inherits StudioCard {
                         }
                     }
                 }
-                Text { text: item.lbl; color: is-sel ? Theme.text : Theme.muted; font-size: 11.5px; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+                Text { text: item.lbl; color: is-sel ? Theme.text : Theme.muted; font-size: 11.5px * t-scale; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
             }
             gv-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.set-gate(item.idx); } }
         }
@@ -594,17 +607,12 @@ export component SettingsView inherits VerticalLayout {
         HorizontalLayout {
             spacing: 8px;
             StudioButton {
+                icon-kind: "chevron-left";
+                icon-sz: 12px;
                 label: I18n.s.back-btn;
                 min-height: root.is-mobile ? 36px : 30px;
                 font-sz: 11.5px;
                 clicked => { AppActions.open-settings-view(); }
-            }
-            if !root.is-mobile: StudioButton {
-                label: I18n.s.reset-def;
-                min-height: 30px;
-                fg: Theme.coral;
-                font-sz: 11.5px;
-                clicked => { AppActions.reset-defaults(); }
             }
         }
     }
@@ -644,13 +652,35 @@ export component SettingsView inherits VerticalLayout {
         }
     }
 
-    if root.is-mobile: StudioButton {
-        label: I18n.s.reset-def;
-        shrinkable: true;
-        fg: Theme.coral;
-        radius: 10px;
-        font-sz: 12px * min(Theme.scale, 1.2);
-        min-height: 44px;
-        clicked => { AppActions.reset-defaults(); }
+    // Safe bottom Reset Defaults footer on BOTH Desktop & Mobile (separated from Back button!)
+    StudioCard {
+        recessed: true;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            alignment: space-between;
+            spacing: 12px;
+            Text {
+                text: "Vocal Core " + I18n.s.version-str + " · " + I18n.s.offline-shield;
+                font-family: Theme.font-mono;
+                font-size: 11px;
+                color: Theme.muted;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            StudioButton {
+                label: I18n.s.reset-def;
+                shrinkable: true;
+                fg: Theme.coral;
+                bdr: Theme.coral.with-alpha(0.42);
+                radius: 9px;
+                font-sz: 11.5px;
+                min-height: root.is-mobile ? 40px : 30px;
+                clicked => { AppActions.reset-defaults(); }
+            }
+        }
     }
 }

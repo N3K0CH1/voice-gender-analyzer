@@ -398,11 +398,15 @@ fn draw_shaped_layout(
 }
 
 pub fn measure_text_width(text: &str, font_size: f32, bold: bool) -> f32 {
+    measure_text_width_role(text, font_size, bold, FontRole::Ui)
+}
+
+pub fn measure_text_width_role(text: &str, font_size: f32, bold: bool, role: FontRole) -> f32 {
     if text.is_empty() || !font_size.is_finite() || font_size <= 0.0 {
         return 0.0;
     }
     with_engine(|eng| {
-        shape_into(eng, text, font_size, 1.32, bold, None, false);
+        shape_into_role(eng, text, font_size, 1.32, bold, role, None, false);
         eng.layout.width()
     })
 }
@@ -826,16 +830,71 @@ pub fn draw_tooltip_c(
     }
     ty = ty.clamp(bound_y0 + 4.0, (bound_y1 - bh - 4.0).max(bound_y0 + 4.0));
 
-    let bg = if pal.high_contrast {
+    let bg_top = if pal.high_contrast {
         pal.card_bg.opaque()
     } else if pal.dark {
-        pal.card_bg.color(242)
+        pal.card_bg.blend(Rgb::new(255, 255, 255), 0.08).color(246)
     } else {
-        pal.card_bg.color(248)
+        Rgb::new(255, 255, 255).color(250)
     };
-    c.fill_round_rect(tx, ty, bw, bh, 6.0, bg);
-    c.stroke_round_rect(tx, ty, bw, bh, 6.0, pal.mint.opaque(), 1.2);
-    draw_text_c(c, line1, tx + 10.0, ty + 5.0, bw - 16.0, 11.0, true, pal.text, TextAlign::Left);
+    let bg_bot = if pal.high_contrast {
+        pal.card_bg.opaque()
+    } else if pal.dark {
+        pal.win_bg.color(244)
+    } else {
+        pal.card_bg.blend(Rgb::new(236, 232, 224), 0.45).color(250)
+    };
+    if !pal.high_contrast {
+        let sh_a = if pal.dark { 74 } else { 22 };
+        c.fill_round_rect(tx, ty + 3.0, bw, bh, 8.0, Color::from_rgba8(0, 0, 0, sh_a));
+        c.fill_round_rect(tx, ty + 1.5, bw, bh, 8.0, Color::from_rgba8(0, 0, 0, sh_a / 2));
+    }
+    if let Some(path) = crate::palette::rounded_rect_path(tx, ty, bw, bh, 8.0) {
+        if let Some(shader) = tiny_skia::LinearGradient::new(
+            tiny_skia::Point::from_xy(tx, ty),
+            tiny_skia::Point::from_xy(tx, ty + bh),
+            vec![
+                tiny_skia::GradientStop::new(0.0, bg_top),
+                tiny_skia::GradientStop::new(1.0, bg_bot),
+            ],
+            tiny_skia::SpreadMode::Pad,
+            tiny_skia::Transform::identity(),
+        ) {
+            let paint = tiny_skia::Paint {
+                shader,
+                anti_alias: true,
+                ..tiny_skia::Paint::default()
+            };
+            c.pm.fill_path(&path, &paint, tiny_skia::FillRule::Winding, c.xform(), None);
+        } else {
+            c.fill_round_rect(tx, ty, bw, bh, 8.0, bg_top);
+        }
+    }
+    c.stroke_round_rect(
+        tx,
+        ty,
+        bw,
+        bh,
+        8.0,
+        if pal.high_contrast {
+            pal.card_border.opaque()
+        } else {
+            pal.primary_bg.color(195)
+        },
+        1.2,
+    );
+    if !pal.high_contrast {
+        let spec_a = if pal.dark { 62 } else { 225 };
+        c.draw_line(
+            tx + 7.0,
+            ty + 1.0,
+            tx + bw - 7.0,
+            ty + 1.0,
+            Color::from_rgba8(255, 255, 255, spec_a),
+            1.0,
+        );
+    }
+    draw_text_role_c(c, line1, tx + 10.0, ty + 5.0, bw - 16.0, 11.0, true, FontRole::Ui, pal.text, 255, TextAlign::Left);
     if !line2.is_empty() {
         let l2_max_h = (bh - 25.0).max(0.0);
         if wrap_l2 || bh < 36.0 {

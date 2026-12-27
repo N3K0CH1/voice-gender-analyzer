@@ -10,18 +10,32 @@ include!(concat!(env!("OUT_DIR"), "/design_tokens.rs"));
 pub const SLINT_TOKENS_SOURCE: &str =
     include_str!(concat!(env!("OUT_DIR"), "/tokens_generated.slint"));
 
-/// Embedded SIL OFL 1.1 display font (`Space Grotesk`) for `vga-charts` / `parley`.
+/// Single `.rodata` storage for Space Grotesk (shared across `vga-charts` and `vga-ui` Slint with 0 duplication).
 #[cfg(feature = "fonts")]
-pub const FONT_SPACE_GROTESK_BYTES: &[u8] = include_bytes!("../../../assets/fonts/SpaceGrotesk.ttf");
+pub static FONT_SPACE_GROTESK_STORAGE: [u8; include_bytes!("../../../assets/fonts/SpaceGrotesk.ttf").len()] =
+    *include_bytes!("../../../assets/fonts/SpaceGrotesk.ttf");
 
-/// Embedded SIL OFL 1.1 UI font (`Inter`) for `vga-charts` / `parley`.
+/// Embedded SIL OFL 1.1 display font (`Space Grotesk`) for `vga-charts` / `parley` and `vga-ui`.
 #[cfg(feature = "fonts")]
-pub const FONT_INTER_BYTES: &[u8] = include_bytes!("../../../assets/fonts/Inter.ttf");
+pub const FONT_SPACE_GROTESK_BYTES: &[u8] = &FONT_SPACE_GROTESK_STORAGE;
 
-/// Embedded SIL OFL 1.1 tabular monospace font (`JetBrains Mono`) for `vga-charts` / `parley`.
+/// Single `.rodata` storage for Inter (shared across `vga-charts` and `vga-ui` Slint with 0 duplication).
 #[cfg(feature = "fonts")]
-pub const FONT_JETBRAINS_MONO_BYTES: &[u8] =
-    include_bytes!("../../../assets/fonts/JetBrainsMono.ttf");
+pub static FONT_INTER_STORAGE: [u8; include_bytes!("../../../assets/fonts/Inter.ttf").len()] =
+    *include_bytes!("../../../assets/fonts/Inter.ttf");
+
+/// Embedded SIL OFL 1.1 UI font (`Inter`) for `vga-charts` / `parley` and `vga-ui`.
+#[cfg(feature = "fonts")]
+pub const FONT_INTER_BYTES: &[u8] = &FONT_INTER_STORAGE;
+
+/// Single `.rodata` storage for JetBrains Mono (shared across `vga-charts` and `vga-ui` Slint with 0 duplication).
+#[cfg(feature = "fonts")]
+pub static FONT_JETBRAINS_MONO_STORAGE: [u8; include_bytes!("../../../assets/fonts/JetBrainsMono.ttf").len()] =
+    *include_bytes!("../../../assets/fonts/JetBrainsMono.ttf");
+
+/// Embedded SIL OFL 1.1 tabular monospace font (`JetBrains Mono`) for `vga-charts` / `parley` and `vga-ui`.
+#[cfg(feature = "fonts")]
+pub const FONT_JETBRAINS_MONO_BYTES: &[u8] = &FONT_JETBRAINS_MONO_STORAGE;
 
 /// Full SIL Open Font License 1.1 notices for all 3 bundled typefaces, embedded into every
 /// standalone desktop binary & Android APK to satisfy SIL OFL 1.1 Condition 2 unconditionally.
@@ -263,6 +277,7 @@ pub struct ResolvedTheme {
     pub overlap_bg: [u8; 4],
     pub green: [u8; 4],
     pub green_bg: [u8; 4],
+    pub green_btn: [u8; 4],
     pub mint: [u8; 4],
     pub coral: [u8; 4],
     pub coral_bg: [u8; 4],
@@ -340,6 +355,38 @@ pub struct ResolvedTheme {
     pub shadow_deep: [u8; 4],
     pub glow_accent: [u8; 4],
     pub glow_cyan: [u8; 4],
+
+    // Zero-Flat 3D Optical Glass: Machined Top-Lit Rims & Sculpted Surface Bevels
+    pub rim_glass_top: [u8; 4],
+    pub rim_glass_bot: [u8; 4],
+    pub rim_glass_hov_top: [u8; 4],
+    pub rim_glass_hov_bot: [u8; 4],
+    pub rim_cta_top: [u8; 4],
+    pub rim_cta_bot: [u8; 4],
+    pub rim_recessed_top: [u8; 4],
+    pub rim_recessed_bot: [u8; 4],
+    pub keycap_rim_top: [u8; 4],
+    pub keycap_rim_bot: [u8; 4],
+    pub card_grad_0: [u8; 4],
+    pub card_grad_1: [u8; 4],
+    pub card_hov_0: [u8; 4],
+    pub card_hov_1: [u8; 4],
+    pub card_sel_0: [u8; 4],
+    pub card_sel_1: [u8; 4],
+    pub inset_grad_0: [u8; 4],
+    pub inset_grad_1: [u8; 4],
+    pub glass_grad_0: [u8; 4],
+    pub glass_grad_1: [u8; 4],
+    pub chrome_grad_0: [u8; 4],
+    pub chrome_grad_1: [u8; 4],
+    pub dropdown_grad_0: [u8; 4],
+    pub dropdown_grad_1: [u8; 4],
+    pub pill_grad_0: [u8; 4],
+    pub pill_grad_1: [u8; 4],
+    pub keycap_grad_0: [u8; 4],
+    pub keycap_grad_1: [u8; 4],
+    pub thumb_grad_0: [u8; 4],
+    pub thumb_grad_1: [u8; 4],
 }
 
 impl ResolvedTheme {
@@ -809,38 +856,188 @@ impl ResolvedTheme {
         let aurora_b = err_tint(accent_b, [225, 29, 72, 255], [190, 18, 60, 255], 0.52);
         let aurora_c = err_tint(accent_c, coral, [225, 29, 72, 255], 0.45);
 
-        let card_shadow_color = if dark || high_contrast {
-            [0, 0, 0, 0]
+        let green_btn = if high_contrast {
+            opaque(HC_LIGHT_EMERALD_U8)
         } else {
-            [20, 22, 34, 17]
+            opaque(EMERALD_LIGHT_U8)
+        };
+
+        let card_shadow_color = if high_contrast {
+            [0, 0, 0, 0]
+        } else if dark {
+            [0, 0, 0, 96]
+        } else {
+            [20, 22, 34, 19]
         };
         let surface_shadow_color = if high_contrast {
             [0, 0, 0, 0]
         } else if dark {
-            [0, 0, 0, 112]
+            [0, 0, 0, 124]
         } else {
-            [20, 22, 34, 20]
+            [20, 22, 34, 22]
         };
         let shadow_deep = if high_contrast {
             [0, 0, 0, 0]
         } else if dark {
-            [0, 0, 0, 173]
+            [0, 0, 0, 178]
         } else {
-            [20, 22, 34, 33]
+            [20, 22, 34, 34]
         };
         let glow_accent = if high_contrast {
             [0, 0, 0, 0]
         } else if dark {
-            with_alpha(ab, (0.28 * glow_strength).clamp(0.0, 0.52))
+            with_alpha(ab, (0.30 * glow_strength).clamp(0.0, 0.54))
         } else {
             [20, 22, 34, 33]
         };
         let glow_cyan = if high_contrast {
             [0, 0, 0, 0]
         } else if dark {
-            with_alpha(aa, (0.24 * glow_strength).clamp(0.0, 0.48))
+            with_alpha(aa, (0.26 * glow_strength).clamp(0.0, 0.48))
         } else {
             [20, 22, 34, 31]
+        };
+
+        // Machined top-lit gradient rims (collapse cleanly to flat solid borders in High Contrast)
+        let (rim_glass_top, rim_glass_bot) = if high_contrast {
+            (card_border, card_border)
+        } else if dark {
+            (
+                err_tint([255, 255, 255, 56], [251, 113, 133, 128], [225, 29, 72, 92], 0.48),
+                err_tint([255, 255, 255, 13], [244, 63, 94, 54], [225, 29, 72, 42], 0.45),
+            )
+        } else {
+            (
+                [255, 255, 255, 238],
+                err_tint([24, 24, 32, 44], [225, 29, 72, 82], [225, 29, 72, 82], 0.48),
+            )
+        };
+        let (rim_glass_hov_top, rim_glass_hov_bot) = if high_contrast {
+            (border_strong, border_strong)
+        } else if dark {
+            (
+                err_tint([255, 255, 255, 92], [251, 113, 133, 168], [225, 29, 72, 128], 0.45),
+                err_tint([255, 255, 255, 28], [244, 63, 94, 84], [225, 29, 72, 64], 0.45),
+            )
+        } else {
+            (
+                [255, 255, 255, 255],
+                err_tint([24, 24, 32, 72], [225, 29, 72, 112], [225, 29, 72, 112], 0.48),
+            )
+        };
+        let (rim_cta_top, rim_cta_bot) = if high_contrast {
+            (border_strong, border_strong)
+        } else {
+            ([255, 255, 255, 96], [0, 0, 0, 72])
+        };
+        let (rim_recessed_top, rim_recessed_bot) = if high_contrast {
+            (card_border, card_border)
+        } else if dark {
+            ([0, 0, 0, 128], [255, 255, 255, 34])
+        } else {
+            ([24, 24, 32, 48], [255, 255, 255, 224])
+        };
+        let (keycap_rim_top, keycap_rim_bot) = if high_contrast {
+            (border_strong, border_strong)
+        } else if dark {
+            ([255, 255, 255, 72], [0, 0, 0, 132])
+        } else {
+            ([255, 255, 255, 248], [24, 24, 32, 68])
+        };
+
+        // Sculpted directional bevel surface gradients (replacing flat cards, wells, pills & keycaps)
+        let (card_grad_0, card_grad_1) = if high_contrast {
+            (card_bg, card_bg)
+        } else if dark {
+            if gpu_atmosphere_active {
+                (
+                    err_tint([255, 255, 255, 18], [136, 24, 52, 128], [255, 242, 244, 255], 0.22),
+                    err_tint([255, 255, 255, 6], [88, 14, 34, 110], [255, 242, 244, 255], 0.20),
+                )
+            } else {
+                (brighter_rgba(card_bg, 0.34), darker_rgba(card_bg, 0.08))
+            }
+        } else {
+            (
+                err_tint([255, 255, 255, 250], [255, 244, 246, 252], [255, 244, 246, 252], 0.22),
+                err_tint([246, 243, 236, 234], [252, 234, 238, 240], [252, 234, 238, 240], 0.22),
+            )
+        };
+        let (card_hov_0, card_hov_1) = if high_contrast {
+            (card_hover, card_hover)
+        } else if dark {
+            if gpu_atmosphere_active {
+                ([255, 255, 255, 28], [255, 255, 255, 12])
+            } else {
+                (brighter_rgba(card_bg, 0.56), brighter_rgba(card_bg, 0.14))
+            }
+        } else {
+            ([255, 255, 255, 255], [247, 244, 237, 250])
+        };
+        let (card_sel_0, card_sel_1) = if high_contrast {
+            (card_selected, card_selected)
+        } else {
+            (
+                err_tint(
+                    with_alpha(ab, if dark { 0.20 } else { 0.12 }),
+                    [156, 24, 56, 98],
+                    [254, 215, 226, 180],
+                    0.24,
+                ),
+                err_tint(
+                    with_alpha(ab, if dark { 0.10 } else { 0.055 }),
+                    [116, 16, 40, 72],
+                    [254, 226, 234, 150],
+                    0.22,
+                ),
+            )
+        };
+        let (inset_grad_0, inset_grad_1) = if high_contrast {
+            (inset_bg, inset_bg)
+        } else if dark {
+            ([4, 5, 9, 114], [255, 255, 255, 11])
+        } else {
+            ([231, 227, 217, 255], [244, 241, 233, 255])
+        };
+        let (glass_grad_0, glass_grad_1) = if high_contrast {
+            (glass_bg, glass_bg)
+        } else if dark {
+            (brighter_rgba(glass_bg, 0.36), darker_rgba(glass_bg, 0.08))
+        } else {
+            ([255, 255, 255, glass_bg[3]], darker_rgba(glass_bg, 0.025))
+        };
+        let (chrome_grad_0, chrome_grad_1) = if high_contrast {
+            (chrome_bg, chrome_bg)
+        } else if dark {
+            (brighter_rgba(chrome_bg, 0.38), darker_rgba(chrome_bg, 0.08))
+        } else {
+            ([255, 255, 255, chrome_bg[3]], darker_rgba(chrome_bg, 0.025))
+        };
+        let (dropdown_grad_0, dropdown_grad_1) = if high_contrast {
+            (dropdown_bg, dropdown_bg)
+        } else if dark {
+            (brighter_rgba(dropdown_bg, 0.38), darker_rgba(dropdown_bg, 0.10))
+        } else {
+            ([255, 255, 255, dropdown_bg[3]], [248, 245, 239, dropdown_bg[3]])
+        };
+        let (pill_grad_0, pill_grad_1) = if high_contrast {
+            (pill_bg, pill_bg)
+        } else if dark {
+            ([255, 255, 255, 24], [255, 255, 255, 11])
+        } else {
+            ([255, 255, 255, 196], [24, 24, 32, 16])
+        };
+        let (keycap_grad_0, keycap_grad_1) = if high_contrast {
+            (inset_bg, inset_bg)
+        } else if dark {
+            ([36, 41, 58, 255], [19, 23, 34, 255])
+        } else {
+            ([255, 255, 255, 255], [231, 227, 217, 255])
+        };
+        let (thumb_grad_0, thumb_grad_1) = if high_contrast {
+            ([255, 255, 255, 255], [255, 255, 255, 255])
+        } else {
+            ([255, 255, 255, 255], [220, 226, 238, 255])
         };
 
         Self {
@@ -862,6 +1059,7 @@ impl ResolvedTheme {
             overlap_bg,
             green,
             green_bg,
+            green_btn,
             mint,
             coral,
             coral_bg,
@@ -932,6 +1130,36 @@ impl ResolvedTheme {
             shadow_deep,
             glow_accent,
             glow_cyan,
+            rim_glass_top,
+            rim_glass_bot,
+            rim_glass_hov_top,
+            rim_glass_hov_bot,
+            rim_cta_top,
+            rim_cta_bot,
+            rim_recessed_top,
+            rim_recessed_bot,
+            keycap_rim_top,
+            keycap_rim_bot,
+            card_grad_0,
+            card_grad_1,
+            card_hov_0,
+            card_hov_1,
+            card_sel_0,
+            card_sel_1,
+            inset_grad_0,
+            inset_grad_1,
+            glass_grad_0,
+            glass_grad_1,
+            chrome_grad_0,
+            chrome_grad_1,
+            dropdown_grad_0,
+            dropdown_grad_1,
+            pill_grad_0,
+            pill_grad_1,
+            keycap_grad_0,
+            keycap_grad_1,
+            thumb_grad_0,
+            thumb_grad_1,
         }
     }
 }
@@ -995,17 +1223,41 @@ mod tests {
                 let base = [t.bg_base[0], t.bg_base[1], t.bg_base[2]];
                 let card = composite_over(t.card_bg, base);
                 let sel = composite_over(t.card_selected, card);
+                let sel_top = composite_over(t.card_sel_0, card);
+                let card_top = composite_over(t.card_grad_0, base);
                 let inset = composite_over(t.inset_bg, card);
 
                 let txt = [t.text[0], t.text[1], t.text[2]];
                 let sec = [t.text_secondary[0], t.text_secondary[1], t.text_secondary[2]];
                 let mutc = [t.muted[0], t.muted[1], t.muted[2]];
+                let acc_a = [t.accent_a[0], t.accent_a[1], t.accent_a[2]];
+                let gold_rgb = [t.gold[0], t.gold[1], t.gold[2]];
+                let btn_hov_top = composite_over(t.btn_glass_hov_0, card);
+                let gold_mid_alpha = if dark { 77u8 } else { 61u8 };
+                let gold_mid = composite_over([gold_rgb[0], gold_rgb[1], gold_rgb[2], gold_mid_alpha], card);
                 assert!(contrast_ratio(txt, card) >= 12.0, "primary contrast dark={dark} {key}");
+                assert!(contrast_ratio(txt, card_top) >= 11.0, "primary-on-card-top contrast dark={dark} {key}");
                 assert!(contrast_ratio(sec, sel) >= 5.0, "secondary contrast dark={dark} {key}");
                 assert!(contrast_ratio(mutc, sel) >= 4.5, "muted-on-sel contrast dark={dark} {key}");
+                assert!(contrast_ratio(mutc, sel_top) >= 4.5, "muted-on-sel-top contrast dark={dark} {key}");
                 assert!(contrast_ratio(mutc, inset) >= 4.5, "muted-on-inset contrast dark={dark} {key}");
+                assert!(
+                    contrast_ratio(acc_a, sel_top) >= 4.5,
+                    "accent_a on card-selected-top contrast failed dark={dark} {key}: {:.2}",
+                    contrast_ratio(acc_a, sel_top)
+                );
+                assert!(
+                    contrast_ratio(acc_a, btn_hov_top) >= 4.5,
+                    "accent_a on btn-glass-hov-0 contrast failed dark={dark} {key}: {:.2}",
+                    contrast_ratio(acc_a, btn_hov_top)
+                );
+                assert!(
+                    contrast_ratio(gold_rgb, gold_mid) >= 4.5,
+                    "gold on gold-pill-grad mid-stop contrast failed dark={dark} {key}: {:.2}",
+                    contrast_ratio(gold_rgb, gold_mid)
+                );
 
-                // All 5 atmosphere CTA gradient stops (base + hover) must keep white ink >= 4.5:1 AA
+                // All 5 atmosphere CTA + semantic button bevel & hover stops must keep white ink >= 4.5:1 AA
                 let white = [255, 255, 255];
                 for (cname, c) in [
                     ("cta_start", t.cta_start),
@@ -1014,11 +1266,16 @@ mod tests {
                     ("cta_hov_start", t.cta_hov_start),
                     ("cta_hov_mid", t.cta_hov_mid),
                     ("cta_hov_end", t.cta_hov_end),
+                    ("coral_btn_hi", brighter_rgba(t.coral_btn, 0.10)),
+                    ("female_btn_hi", brighter_rgba(t.female_btn, 0.10)),
+                    ("male_btn_hi", brighter_rgba(t.male_btn, 0.10)),
+                    ("nb_btn_hi", brighter_rgba(t.nb_btn, 0.10)),
+                    ("green_btn_hi", brighter_rgba(t.green_btn, 0.10)),
                 ] {
                     let r = contrast_ratio(white, [c[0], c[1], c[2]]);
                     assert!(
                         r >= 4.5,
-                        "CTA {cname} contrast against white failed for dark={dark} {key}: {r:.2}"
+                        "Button {cname} contrast against white failed for dark={dark} {key}: {r:.2}"
                     );
                 }
             }

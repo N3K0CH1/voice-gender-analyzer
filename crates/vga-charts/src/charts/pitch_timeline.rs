@@ -1,6 +1,6 @@
 //! Pitch Over Time timeline chart (batched 3-zone contour base + playhead/hover overlay).
 
-use tiny_skia::{LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke};
+use tiny_skia::{Color, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke};
 use vga_core::{
     desk_str, fmt_c_template, hz_to_note, lang_idx, ui_str, FmtArg, VgaResult,
     DS_CLICK_TIMELINE_HINT, DS_CURSOR_HZ_FMT, DS_PLAY_FROM_FMT, U_BAND_F, U_BAND_M, U_BAND_N,
@@ -9,8 +9,11 @@ use vga_core::{
     VGA_PITCH_BAND_NEUTRAL_LO,
 };
 use crate::palette::{Canvas, ThemePalette};
-use crate::text::{draw_text_c, draw_tooltip_c, measure_text_width, TextAlign};
-use super::{fin_hover, new_scaled_pixmap, RenderedImage};
+use crate::text::{
+    draw_text_c, draw_text_role_c, draw_tooltip_c, measure_text_width, measure_text_width_role,
+    FontRole, TextAlign,
+};
+use super::{fin_hover, nearest_voiced_f0, new_scaled_pixmap_rgba, RenderedImage};
 
 #[derive(Clone)]
 pub struct PitchTimelineBase {
@@ -56,19 +59,19 @@ fn draw_pitch_timeline_static(
     } else {
         0.0
     };
-    let title_min_w = measure_text_width(title_s, 11.0, true);
+    let title_min_w = measure_text_width_role(title_s, 11.0, true, FontRole::Display);
     let show_hint = !export_mode && (w - 38.0 - hint_w) >= title_min_w.max(130.0);
     let title_max = if show_hint {
         (w - 38.0 - hint_w).max(110.0)
     } else {
         (w - 28.0).max(80.0)
     };
-    let title_sz = if measure_text_width(title_s, 12.5, true) > title_max {
+    let title_sz = if measure_text_width_role(title_s, 12.5, true, FontRole::Display) > title_max {
         11.0
     } else {
         12.5
     };
-    draw_text_c(c, title_s, x + 14.0, y + 9.0, title_max, title_sz, true, pal.text, TextAlign::Left);
+    draw_text_role_c(c, title_s, x + 14.0, y + 9.0, title_max, title_sz, true, FontRole::Display, pal.text, 255, TextAlign::Left);
     if show_hint {
         draw_text_c(
             c,
@@ -136,15 +139,17 @@ fn draw_pitch_timeline_static(
     for hz in [80, 120, 160, 200, 240, 280, 320] {
         let gy = y_of(hz as f64);
         c.draw_line(px0 + 1.0, gy, px0 + pw - 1.0, gy, pal.grid.color(140), 1.0);
-        draw_text_c(
+        draw_text_role_c(
             c,
             &format!("{hz} Hz"),
             x + 4.0,
             gy - 6.0,
             ml - 10.0,
-            10.0,
+            9.5,
             false,
+            FontRole::Mono,
             pal.muted,
+            255,
             TextAlign::Right,
         );
     }
@@ -164,15 +169,17 @@ fn draw_pitch_timeline_static(
         } else {
             format!("{t_tick:.0}s")
         };
-        draw_text_c(
+        draw_text_role_c(
             c,
             &tick_lbl,
-            gx - 16.0,
+            gx - 18.0,
             py0 + ph + 5.0,
-            32.0,
-            10.0,
+            36.0,
+            9.5,
             false,
+            FontRole::Mono,
             pal.muted,
+            255,
             TextAlign::Center,
         );
         t_tick += dt_step;
@@ -296,6 +303,7 @@ fn draw_pitch_timeline_static(
     } else {
         222
     });
+    let band_bdr_a = if pal.high_contrast { 255 } else { 80 };
     let max_pill_w = Some((pw - 12.0).max(32.0));
     let fb_x0 = px0 + 6.0;
     let fb_y0 = yf_hi + 3.0;
@@ -306,7 +314,7 @@ fn draw_pitch_timeline_static(
         ui_str(li, U_BAND_F),
         9.5,
         pill_bg,
-        Some(pal.female.color(80)),
+        Some(pal.female.color(band_bdr_a)),
         pal.female,
         6.0,
         15.0,
@@ -323,7 +331,7 @@ fn draw_pitch_timeline_static(
         nb_txt,
         9.5,
         pill_bg,
-        Some(pal.overlap.color(80)),
+        Some(pal.overlap.color(band_bdr_a)),
         pal.overlap,
         6.0,
         15.0,
@@ -338,7 +346,7 @@ fn draw_pitch_timeline_static(
         ui_str(li, U_BAND_M),
         9.5,
         pill_bg,
-        Some(pal.male.color(80)),
+        Some(pal.male.color(band_bdr_a)),
         pal.male,
         6.0,
         15.0,
@@ -356,7 +364,7 @@ fn draw_pitch_timeline_static(
         c.draw_dashed_line(px0 + 1.0, my, px0 + pw - 1.0, my, pal.text.color(180), 1.2, 5.0, 4.0);
         let note = hz_to_note(res.f0_median);
         let lbl = format!("{}: {:.1} Hz ({note})", ui_str(li, U_YOUR_MEDIAN), res.f0_median);
-        let bw = (measure_text_width(&lbl, 10.0, true) + 14.0).min((pw - 12.0).max(32.0));
+        let bw = (crate::text::measure_text_width_role(&lbl, 10.0, true, FontRole::Mono) + 14.0).min((pw - 12.0).max(32.0));
         let bx = (px0 + pw - bw - 8.0).max(px0 + 4.0);
         let bx1 = bx + bw;
         let collides = |cand_y: f32| -> bool {
@@ -387,19 +395,24 @@ fn draw_pitch_timeline_static(
                 by = clear_y;
             }
         }
-        crate::text::draw_pill_badge_clamped_c(
-            c,
+        c.fill_round_rect(
             bx,
             by,
-            &lbl,
-            10.0,
-            pal.card_bg.color(230),
-            Some(pal.text.color(130)),
-            pal.text,
-            7.0,
+            bw,
             18.0,
-            max_pill_w,
+            9.0,
+            pal.card_bg.color(if pal.high_contrast { 255 } else { 230 }),
         );
+        c.stroke_round_rect(
+            bx,
+            by,
+            bw,
+            18.0,
+            9.0,
+            pal.text.color(if pal.high_contrast { 255 } else { 130 }),
+            1.0,
+        );
+        draw_text_role_c(c, &lbl, bx + 5.0, by + 3.0, (bw - 10.0).max(8.0), 10.0, true, FontRole::Mono, pal.text, 255, TextAlign::Center);
     }
 
     (px0, py0, pw, ph, t_max)
@@ -440,18 +453,7 @@ fn draw_pitch_timeline_dynamic(
         c.draw_line(plx, py0 + 1.0, plx, py0 + ph - 1.0, pal.mint.color(75), 5.0);
         c.draw_line(plx, py0 + 1.0, plx, py0 + ph - 1.0, pal.needle.opaque(), 1.6);
 
-        let mut ph_f0 = -1.0f64;
-        let mut best_dt = 0.05f64;
-        for pt in pts {
-            if !pt.t.is_finite() || !pt.f0.is_finite() {
-                continue;
-            }
-            let dt = (pt.t - pos).abs();
-            if dt < best_dt && pt.f0 > 0.0 {
-                best_dt = dt;
-                ph_f0 = pt.f0;
-            }
-        }
+        let ph_f0 = nearest_voiced_f0(pts, pos, 0.05).map(|(_, f0)| f0).unwrap_or(-1.0);
         if ph_f0 > 0.0 {
             let py = y_of(ph_f0);
             c.fill_circle(plx, py, 6.5, pal.mint.color(95));
@@ -464,39 +466,25 @@ fn draw_pitch_timeline_dynamic(
             format!("{icon} {pos:.2}s")
         };
         let max_pill_w = (pw - 12.0).max(32.0);
-        let tw = (measure_text_width(&tag, 10.0, true) + 14.0).min(max_pill_w);
+        let tw = (crate::text::measure_text_width_role(&tag, 10.0, true, FontRole::Mono) + 14.0).min(max_pill_w);
         let tx = (plx - tw * 0.5).clamp(px0 + 4.0, (px0 + pw - tw - 4.0).max(px0 + 4.0));
-        crate::text::draw_pill_badge_clamped_c(
-            c,
+        c.fill_round_rect(
             tx,
             py0 + 4.0,
-            &tag,
-            10.0,
-            pal.card_bg.color(240),
-            Some(pal.mint.opaque()),
-            pal.mint,
-            7.0,
+            tw,
             18.0,
-            Some(max_pill_w),
+            9.0,
+            pal.card_bg.color(if pal.high_contrast { 255 } else { 240 }),
         );
+        c.stroke_round_rect(tx, py0 + 4.0, tw, 18.0, 9.0, pal.mint.opaque(), 1.0);
+        draw_text_role_c(c, &tag, tx + 5.0, py0 + 7.0, (tw - 10.0).max(8.0), 10.0, true, FontRole::Mono, pal.mint, 255, TextAlign::Center);
     }
 
     if let Some((mx, my)) = fin_hover(hover_xy) {
         if mx >= px0 && mx <= px0 + pw && my >= py0 && my <= py0 + ph {
             let t_h = ((mx - px0) / pw) as f64 * t_max;
             c.draw_dashed_line(mx, py0 + 1.0, mx, py0 + ph - 1.0, pal.primary_bg.opaque(), 1.2, 4.0, 3.0);
-            let mut snap_pt: Option<(f64, f64)> = None;
-            let mut best_dt = 0.065f64;
-            for pt in pts {
-                if !pt.t.is_finite() || !pt.f0.is_finite() {
-                    continue;
-                }
-                let dt = (pt.t - t_h).abs();
-                if dt < best_dt && pt.f0 > 0.0 {
-                    best_dt = dt;
-                    snap_pt = Some((pt.t, pt.f0));
-                }
-            }
+            let snap_pt = nearest_voiced_f0(pts, t_h, 0.065);
             let l1 = if let Some((st, sf0)) = snap_pt {
                 let sx = x_of(st);
                 let sy = y_of(sf0);
@@ -528,7 +516,8 @@ pub fn render_pitch_timeline_base(
     draw_card_frame: bool,
 ) -> PitchTimelineBase {
     let pal = ThemePalette::for_mode(dark);
-    let (mut pm, wf, hf, s) = new_scaled_pixmap(w, h, scale, pal.card_bg);
+    let bg = if draw_card_frame { pal.card_bg.opaque() } else { Color::TRANSPARENT };
+    let (mut pm, wf, hf, s) = new_scaled_pixmap_rgba(w, h, scale, bg);
     let mut c = Canvas::new(&mut pm, s);
     if draw_card_frame {
         c.draw_studio_card(pal, 0.0, 0.0, wf, hf, 6.0, pal.card_bg, pal.card_border);

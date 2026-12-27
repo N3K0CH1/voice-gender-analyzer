@@ -38,8 +38,17 @@ pub struct CommonChartKey {
     pub res_gen: u64,
     pub dark: bool,
     pub high_contrast: bool,
+    pub accent_idx: u32,
     pub li: usize,
     pub scale_bits: u32,
+}
+
+#[inline]
+fn with_chart_theme<R>(common: CommonChartKey, f: impl FnOnce() -> R) -> R {
+    let atmo = vga_tokens::StudioAtmosphere::from_index(common.accent_idx);
+    vga_charts::palette::with_atmosphere(atmo, || {
+        vga_charts::palette::with_high_contrast(common.high_contrast, f)
+    })
 }
 
 #[derive(Default)]
@@ -80,7 +89,7 @@ impl ChartCache {
         let key = (common, narrow);
         if self.scrubber.as_ref().is_none_or(|(k, _)| *k != key) {
             let (sw, sh) = scrubber_dims(narrow);
-            let base = vga_charts::palette::with_high_contrast(common.high_contrast, || {
+            let base = with_chart_theme(common, || {
                 render_waveform_scrubber_base(res, sw, sh, scale, common.dark, total_dur_s)
             });
             self.scrubber = Some((key, base));
@@ -101,7 +110,7 @@ impl ChartCache {
     ) -> &RadarBase {
         let key = (common, goal_mode);
         if self.radar.as_ref().is_none_or(|(k, _)| *k != key) {
-            let base = vga_charts::palette::with_high_contrast(common.high_contrast, || {
+            let base = with_chart_theme(common, || {
                 render_radar_base(
                     res,
                     identity,
@@ -132,7 +141,7 @@ impl ChartCache {
         let key = (common, narrow);
         if self.timeline.as_ref().is_none_or(|(k, _)| *k != key) {
             let (tw, th) = timeline_dims(narrow);
-            let base = vga_charts::palette::with_high_contrast(common.high_contrast, || {
+            let base = with_chart_theme(common, || {
                 render_pitch_timeline_base(
                     res,
                     lang,
@@ -161,7 +170,7 @@ impl ChartCache {
         let key = (common, narrow);
         if self.hist.as_ref().is_none_or(|(k, _)| *k != key) {
             let (hw, hh) = hist_dims(narrow);
-            let base = vga_charts::palette::with_high_contrast(common.high_contrast, || {
+            let base = with_chart_theme(common, || {
                 render_pitch_histogram_base(res, lang, common.dark, hw, hh, scale, false)
             });
             self.hist = Some((key, base));
@@ -178,7 +187,7 @@ impl ChartCache {
         scale: f32,
     ) -> &VowelSpaceBase {
         if self.vowel.as_ref().is_none_or(|(k, _)| *k != common) {
-            let base = vga_charts::palette::with_high_contrast(common.high_contrast, || {
+            let base = with_chart_theme(common, || {
                 render_vowel_space_base(
                     res,
                     lang,
@@ -203,7 +212,7 @@ impl ChartCache {
         scale: f32,
     ) -> &VtlLadderBase {
         if self.vtl.as_ref().is_none_or(|(k, _)| *k != common) {
-            let base = vga_charts::palette::with_high_contrast(common.high_contrast, || {
+            let base = with_chart_theme(common, || {
                 render_vtl_ladder_base(
                     res,
                     lang,

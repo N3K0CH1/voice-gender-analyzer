@@ -850,12 +850,16 @@ fn main() {
             let mut c = ctrl_rc.borrow_mut();
 
             if cur_f == 45 {
-                // 0.75s: Magnetic audio-drop portal dust sweeps in
+                // 0.75s: Magnetic audio-drop portal dust sweeps in with dragged filename badge
+                w.global::<ModalState>()
+                    .set_drop_filename(SharedString::from("studio_breakthrough.wav"));
                 w.set_drop_hover(true);
                 c.motion.set_drop_hover(true);
             } else if cur_f == 102 {
                 // 1.70s: File dropped -> Overview Horizon ignites!
                 w.set_drop_hover(false);
+                w.global::<ModalState>()
+                    .set_drop_filename(SharedString::default());
                 c.motion.set_drop_hover(false);
                 c.result = Some(Arc::clone(&main_res));
                 c.mode = StudioMode::Result;

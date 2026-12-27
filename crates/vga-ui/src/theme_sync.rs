@@ -69,6 +69,7 @@ fn apply_resolved_theme(t: &Theme<'_>, r: &ResolvedTheme) {
     t.set_overlap_bg(col(r.overlap_bg));
     t.set_green(col(r.green));
     t.set_green_bg(col(r.green_bg));
+    t.set_green_btn(col(r.green_btn));
     t.set_mint(col(r.mint));
     t.set_coral(col(r.coral));
     t.set_coral_bg(col(r.coral_bg));
@@ -144,4 +145,35 @@ fn apply_resolved_theme(t: &Theme<'_>, r: &ResolvedTheme) {
     t.set_shadow_deep(col(r.shadow_deep));
     t.set_glow_accent(col(r.glow_accent));
     t.set_glow_cyan(col(r.glow_cyan));
+
+    t.set_rim_glass_top(col(r.rim_glass_top));
+    t.set_rim_glass_bot(col(r.rim_glass_bot));
+    t.set_rim_glass_hov_top(col(r.rim_glass_hov_top));
+    t.set_rim_glass_hov_bot(col(r.rim_glass_hov_bot));
+    t.set_rim_cta_top(col(r.rim_cta_top));
+    t.set_rim_cta_bot(col(r.rim_cta_bot));
+    t.set_rim_recessed_top(col(r.rim_recessed_top));
+    t.set_rim_recessed_bot(col(r.rim_recessed_bot));
+    t.set_keycap_rim_top(col(r.keycap_rim_top));
+    t.set_keycap_rim_bot(col(r.keycap_rim_bot));
+    t.set_card_grad_0(col(r.card_grad_0));
+    t.set_card_grad_1(col(r.card_grad_1));
+    t.set_card_hov_0(col(r.card_hov_0));
+    t.set_card_hov_1(col(r.card_hov_1));
+    t.set_card_sel_0(col(r.card_sel_0));
+    t.set_card_sel_1(col(r.card_sel_1));
+    t.set_inset_grad_0(col(r.inset_grad_0));
+    t.set_inset_grad_1(col(r.inset_grad_1));
+    t.set_glass_grad_0(col(r.glass_grad_0));
+    t.set_glass_grad_1(col(r.glass_grad_1));
+    t.set_chrome_grad_0(col(r.chrome_grad_0));
+    t.set_chrome_grad_1(col(r.chrome_grad_1));
+    t.set_dropdown_grad_0(col(r.dropdown_grad_0));
+    t.set_dropdown_grad_1(col(r.dropdown_grad_1));
+    t.set_pill_grad_0(col(r.pill_grad_0));
+    t.set_pill_grad_1(col(r.pill_grad_1));
+    t.set_keycap_grad_0(col(r.keycap_grad_0));
+    t.set_keycap_grad_1(col(r.keycap_grad_1));
+    t.set_thumb_grad_0(col(r.thumb_grad_0));
+    t.set_thumb_grad_1(col(r.thumb_grad_1));
 }

@@ -12,7 +12,9 @@ use vga_core::VGA_APP_VERSION;
 
 use crate::apk::parse_zip_entries;
 use crate::elf::{parse_elf64, EM_AARCH64, EM_X86_64};
-use crate::{check_no_builder_path_leak, find_subslice, pkg_version_parts};
+use crate::{
+    check_no_builder_path_leak, check_no_duplicate_embedded_fonts, find_subslice, pkg_version_parts,
+};
 
 const REQUIRED_ANDROID_EXPORTS: &[&str] = &[
     "ANativeActivity_onCreate",
@@ -249,6 +251,7 @@ fn verify_one_apk(
                 has_libcxx_abis.insert(abi_dir.to_string());
             } else if so_name == "libvga_native.so" {
                 check_no_builder_path_leak(so_bytes, root, &entry.name)?;
+                check_no_duplicate_embedded_fonts(so_bytes, root, &entry.name)?;
                 if find_subslice(so_bytes, VGA_APP_VERSION.as_bytes()).is_none() {
                     return Err(format!("{} missing {VGA_APP_VERSION} string", entry.name));
                 }

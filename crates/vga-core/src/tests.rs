@@ -2473,7 +2473,180 @@ fn test_sec_pass2_odd_list_adpcm_male_fry_format_and_adts_midframe() {
     }
     let det = crate::decoders::sanitize_for_symphonia(std::borrow::Cow::Borrowed(&junk_mp3));
     assert!(
-        matches!(det, Some((_, off, crate::decoders::SymphContainer::Mpa)) if off == 11),
+        matches!(
+            det,
+            crate::decoders::SanitizeDecision::Accepted(_, off, crate::decoders::SymphContainer::Mpa) if off == 11
+        ),
         "expected Mpa at offset 11 despite incidental 0xFF 0xF0 at off=2"
     );
+}
+
+#[test]
+fn test_sec_malformed_vs_unsupported_container_classification() {
+    // 1. Hostile / corrupt recognized containers -> MalformedContainer (!is_unsupported_container)
+    let mut bad_flac = Vec::from(&b"fLaC"[..]);
+    bad_flac.extend_from_slice(&[0x06, 0xFF, 0xFF, 0xFF]);
+    bad_flac.extend_from_slice(&[0u8; 24]);
+    let e_flac = decode_memory_file(&bad_flac, "bad.flac").unwrap_err();
+    assert_eq!(e_flac, crate::VgaError::MalformedContainer);
+    assert!(!e_flac.is_unsupported_container());
+
+    let mut png_bytes = Vec::from(&b"\x89PNG\r\n\x1a\n"[..]);
+    png_bytes.resize(32, 0);
+    let e_png = decode_memory_file(&png_bytes, "img.png").unwrap_err();
+    assert_eq!(e_png, crate::VgaError::MalformedContainer);
+    assert!(!e_png.is_unsupported_container());
+
+    #[cfg(feature = "full-codecs")]
+    {
+        let mut bad_mp4 = Vec::new();
+        bad_mp4.extend_from_slice(&20u32.to_be_bytes());
+        bad_mp4.extend_from_slice(b"ftypisom\x00\x00\x02\x00isom");
+        bad_mp4.extend_from_slice(&20u32.to_be_bytes());
+        bad_mp4.extend_from_slice(b"stsz\x00\x00\x00\x00\x00\x00\x00\x00\x7F\xFF\xFF\xFF");
+        let e_mp4 = decode_memory_file(&bad_mp4, "bad.m4a").unwrap_err();
+        assert_eq!(e_mp4, crate::VgaError::MalformedContainer);
+        assert!(!e_mp4.is_unsupported_container());
+    }
+
+    // 2. Legitimate unsupported containers (Ogg/Opus, RF64, AMR, AVI) -> UnsupportedFormat (fallback allowed!)
+    let mut opus_head = Vec::from(&b"OpusHead"[..]);
+    opus_head.extend_from_slice(&[1, 1, 0, 0, 0x80, 0xBB, 0, 0, 0, 0, 0]);
+    let mut opus_tags = Vec::from(&b"OpusTags"[..]);
+    opus_tags.extend_from_slice(&0u32.to_le_bytes());
+    opus_tags.extend_from_slice(&0u32.to_le_bytes());
+    let mut valid_opus = make_ogg_page(0x02, 42, 0, &[opus_head.len() as u8], &opus_head);
+    valid_opus.extend_from_slice(&make_ogg_page(
+        0x00,
+        42,
+        1,
+        &[opus_tags.len() as u8],
+        &opus_tags,
+    ));
+    let e_opus = decode_memory_file(&valid_opus, "note.opus").unwrap_err();
+    assert_eq!(e_opus, crate::VgaError::UnsupportedFormat);
+    assert!(e_opus.is_unsupported_container());
+
+    let mut rf64 = Vec::from(&b"RF64\xFF\xFF\xFF\xFFWAVEds64"[..]);
+    rf64.resize(48, 0);
+    assert!(decode_memory_file(&rf64, "big.wav").unwrap_err().is_unsupported_container());
+
+    let mut avi = Vec::from(&b"RIFF\x20\x00\x00\x00AVI LIST"[..]);
+    avi.resize(48, 0);
+    assert!(decode_memory_file(&avi, "clip.avi").unwrap_err().is_unsupported_container());
+}
+
+#[test]
+fn test_dsp_polarity_inverted_stereo_wav_preserved() {
+    let sr = 16000u32;
+    let mono = synth_voice_clip(sr, 2.2, 215.0, 780.0, 2000.0, 2950.0, 3980.0, 0.0, 1.30, 0.30);
+    let n_frames = mono.len();
+    let data_bytes = n_frames * 4; // 2 channels * i16
+    let mut wav = Vec::with_capacity(44 + data_bytes);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&((36 + data_bytes) as u32).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    wav.extend_from_slice(&2u16.to_le_bytes()); // stereo
+    wav.extend_from_slice(&sr.to_le_bytes());
+    wav.extend_from_slice(&(sr * 4).to_le_bytes());
+    wav.extend_from_slice(&4u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(data_bytes as u32).to_le_bytes());
+    for &s in &mono {
+        let l = (s * 32767.0).round().clamp(-32767.0, 32767.0) as i16;
+        let r = -l; // exact 180-degree polarity inversion!
+        wav.extend_from_slice(&l.to_le_bytes());
+        wav.extend_from_slice(&r.to_le_bytes());
+    }
+    let ad = decode_memory_file(&wav, "inverted_stereo.wav")
+        .expect("Polarity-inverted stereo WAV must not cancel to silence");
+    let res = analyze_audio(&ad, "inverted_stereo.wav", "inverted_stereo.wav", 1.0)
+        .expect("Polarity-inverted stereo clip must analyze cleanly");
+    assert!((204.0..=226.0).contains(&res.f0_median), "f0={}", res.f0_median);
+    assert!(res.female_pct > 65.0, "female_pct={}", res.female_pct);
+}
+
+#[test]
+fn test_cycle2_yin_fft_flatline_dc_bias_delayed_stereo_and_malformed_wav() {
+    // 1. Constant/flatline signal MUST remain unvoiced in FFT-accelerated YIN (zero hallucinated F0!)
+    let sr = 16000u32;
+    let n_samp = sr as usize;
+    let hop = 160usize;
+    let w_len = 512usize;
+    let tau_min = 35usize;
+    let tau_max = 290usize;
+    let n_frames = (n_samp - w_len - tau_max) / hop;
+    let flat = vec![0.5f64; n_samp];
+    let out_flat = crate::dsp::yin::yin_pitch_track(&flat, sr, hop, w_len, tau_min, tau_max, n_frames);
+    assert!(
+        out_flat.f0.iter().all(|&v| v < 0.0),
+        "Constant DC flatline must never hallucinate voiced F0: {:?}",
+        out_flat.f0.iter().copied().find(|&v| v > 0.0)
+    );
+
+    // 2. Heavy DC-biased 200 Hz sine MUST recover 200 Hz accurately (no catastrophic cancellation)
+    let biased: Vec<f64> = (0..n_samp)
+        .map(|i| 1e5 + 0.05 * (2.0 * std::f64::consts::PI * 200.0 * i as f64 / sr as f64).sin())
+        .collect();
+    let out_biased = crate::dsp::yin::yin_pitch_track(&biased, sr, hop, w_len, tau_min, tau_max, n_frames);
+    let voiced: Vec<f64> = out_biased.f0.iter().copied().filter(|&v| v > 0.0).collect();
+    assert!(!voiced.is_empty(), "DC-biased 200 Hz tone must track pitch");
+    let med = voiced[voiced.len() / 2];
+    assert!(
+        (195.0..=205.0).contains(&med),
+        "Expected ~200 Hz on DC-biased sine, got {med:.2} Hz"
+    );
+
+    // 3. Polarity-inverted stereo WAV preceded by 2.4 s of leading silence MUST still recover speech!
+    let speech = synth_voice_clip(16000, 1.8, 215.0, 780.0, 2000.0, 2950.0, 3980.0, 0.0, 1.30, 0.30);
+    let silent_frames = 16000usize * 24 / 10; // 2.4 s (> 2.0 s probe window!)
+    let total_frames = silent_frames + speech.len();
+    let data_bytes = total_frames * 4;
+    let mut wav = Vec::with_capacity(44 + data_bytes);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&((36 + data_bytes) as u32).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16000u32.to_le_bytes());
+    wav.extend_from_slice(&(16000u32 * 4).to_le_bytes());
+    wav.extend_from_slice(&4u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(data_bytes as u32).to_le_bytes());
+    wav.resize(wav.len() + silent_frames * 4, 0);
+    for &s in &speech {
+        let l = (s * 32767.0).round().clamp(-32767.0, 32767.0) as i16;
+        let r = -l;
+        wav.extend_from_slice(&l.to_le_bytes());
+        wav.extend_from_slice(&r.to_le_bytes());
+    }
+    let ad = decode_memory_file(&wav, "delayed_inverted.wav")
+        .expect("Polarity-inverted stereo after 2.4s silence must decode cleanly");
+    let res = analyze_audio(&ad, "delayed_inverted.wav", "delayed_inverted.wav", 1.0)
+        .expect("Delayed polarity-inverted stereo must analyze cleanly");
+    assert!((204.0..=226.0).contains(&res.f0_median), "f0={}", res.f0_median);
+
+    // 4. Malformed RIFF/WAVE PCM headers MUST classify as MalformedContainer (NOT UnsupportedFormat)
+    let mut bad_wav = Vec::new();
+    bad_wav.extend_from_slice(b"RIFF");
+    bad_wav.extend_from_slice(&44u32.to_le_bytes());
+    bad_wav.extend_from_slice(b"WAVEfmt ");
+    bad_wav.extend_from_slice(&16u32.to_le_bytes());
+    bad_wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    bad_wav.extend_from_slice(&0u16.to_le_bytes()); // invalid 0 channels!
+    bad_wav.extend_from_slice(&44100u32.to_le_bytes());
+    bad_wav.extend_from_slice(&88200u32.to_le_bytes());
+    bad_wav.extend_from_slice(&2u16.to_le_bytes());
+    bad_wav.extend_from_slice(&16u16.to_le_bytes());
+    bad_wav.extend_from_slice(b"data");
+    bad_wav.extend_from_slice(&8u32.to_le_bytes());
+    bad_wav.extend_from_slice(&[0u8; 8]);
+    let err = decode_memory_file(&bad_wav, "corrupt_ch0.wav").unwrap_err();
+    assert_eq!(err, crate::VgaError::MalformedContainer);
+    assert!(!err.is_unsupported_container());
 }

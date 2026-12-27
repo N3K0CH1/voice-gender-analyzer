@@ -736,11 +736,19 @@ fn verify_ogg_page_crc(page: &[u8]) -> bool {
     crc.crc() == expected
 }
 
-pub(super) fn validate_ogg_stream(buf: &[u8]) -> Option<usize> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum OggStreamCheck {
+    Valid(usize),
+    UnsupportedCodec,
+    Malformed,
+}
+
+pub(super) fn validate_ogg_stream(buf: &[u8]) -> OggStreamCheck {
     let mut pos = 0usize;
     let mut streams: HashMap<u32, OggStreamState> = HashMap::new();
     let mut pages = 0usize;
     let mut any_valid_audio_hdr = false;
+    let mut any_valid_unsupported_codec = false;
     let mut in_bos_group = true;
     let mut saw_audio_in_chain = false;
 
@@ -749,19 +757,22 @@ pub(super) fn validate_ogg_stream(buf: &[u8]) -> Option<usize> {
             // Allow benign small trailer (e.g. ID3v1 128B tag or zero padding) ONLY after a complete valid stream
             // and ONLY when no smuggled `OggS` sync pattern appears in the trailer; caller truncates to `pos`.
             let rem = &buf[pos..];
-            if any_valid_audio_hdr && rem.len() <= 4096 && !rem.windows(4).any(|w| w == b"OggS") {
+            if (any_valid_audio_hdr || any_valid_unsupported_codec)
+                && rem.len() <= 4096
+                && !rem.windows(4).any(|w| w == b"OggS")
+            {
                 break;
             }
-            return None;
+            return OggStreamCheck::Malformed;
         }
         pages += 1;
         if pages > 200_000 {
-            return None;
+            return OggStreamCheck::Malformed;
         }
         let version = buf[pos + 4];
         let hdr_type = buf[pos + 5];
         if version != 0 || (hdr_type & 0xF8) != 0 {
-            return None;
+            return OggStreamCheck::Malformed;
         }
         let is_cont = (hdr_type & 0x01) != 0;
         let is_bos = (hdr_type & 0x02) != 0;
@@ -770,31 +781,31 @@ pub(super) fn validate_ogg_stream(buf: &[u8]) -> Option<usize> {
         let n_seg = buf[pos + 26] as usize;
         let seg_tbl_end = pos + 27 + n_seg;
         if seg_tbl_end > buf.len() {
-            return None;
+            return OggStreamCheck::Malformed;
         }
         let body_len: usize = buf[pos + 27..seg_tbl_end].iter().map(|&b| b as usize).sum();
         let page_end = seg_tbl_end + body_len;
         if page_end > buf.len() {
-            return None;
+            return OggStreamCheck::Malformed;
         }
         if !verify_ogg_page_crc(&buf[pos..page_end]) {
-            return None;
+            return OggStreamCheck::Malformed;
         }
 
         if is_bos {
             if is_cont || n_seg == 0 {
-                return None;
+                return OggStreamCheck::Malformed;
             }
             let segs = &buf[pos + 27..seg_tbl_end];
             if segs[..n_seg - 1].iter().any(|&s| s != 255) || segs[n_seg - 1] == 255 {
-                return None;
+                return OggStreamCheck::Malformed;
             }
             // Mirror OggReader::start_new_physical_stream: a new BOS page after a non-BOS page
             // is ONLY legal as a new chained physical stream AFTER at least one audio packet has
             // completed in the current chain; mid-Loop-2 is_bos smuggling would bypass validation.
             if !in_bos_group {
                 if !saw_audio_in_chain {
-                    return None;
+                    return OggStreamCheck::Malformed;
                 }
                 if streams.values().any(|prev| {
                     matches!(
@@ -804,18 +815,20 @@ pub(super) fn validate_ogg_stream(buf: &[u8]) -> Option<usize> {
                             | OggStreamKind::Opus { expect_tags: true }
                     )
                 }) {
-                    return None;
+                    return OggStreamCheck::Malformed;
                 }
                 streams.clear();
                 in_bos_group = true;
                 saw_audio_in_chain = false;
             }
             if streams.contains_key(&serial) || streams.len() >= 16 {
-                return None;
+                return OggStreamCheck::Malformed;
             }
             let bos_pkt = &buf[seg_tbl_end..page_end];
             let kind = if bos_pkt.starts_with(b"\x01vorbis") {
-                let (n_ch, bs0_exp, bs1_exp) = parse_vorbis_ident_info(bos_pkt)?;
+                let Some((n_ch, bs0_exp, bs1_exp)) = parse_vorbis_ident_info(bos_pkt) else {
+                    return OggStreamCheck::Malformed;
+                };
                 OggStreamKind::Vorbis {
                     stage: 1,
                     n_ch,
@@ -825,14 +838,14 @@ pub(super) fn validate_ogg_stream(buf: &[u8]) -> Option<usize> {
             } else if bos_pkt.starts_with(b"\x7FFLAC") {
                 // Match Symphonia mappings/flac.rs: exact 51-byte BOS header, major version 1, `fLaC`
                 if bos_pkt.len() != 51 || bos_pkt[5] != 1 || &bos_pkt[9..13] != b"fLaC" {
-                    return None;
+                    return OggStreamCheck::Malformed;
                 }
                 let b0 = bos_pkt[13];
                 let b0_len = ((bos_pkt[14] as usize) << 16)
                     | ((bos_pkt[15] as usize) << 8)
                     | (bos_pkt[16] as usize);
                 if (b0 & 0x7F) != 0 || b0_len != 34 {
-                    return None;
+                    return OggStreamCheck::Malformed;
                 }
                 let is_last = (b0 & 0x80) != 0;
                 if is_last {
@@ -846,6 +859,9 @@ pub(super) fn validate_ogg_stream(buf: &[u8]) -> Option<usize> {
                 && ((bos_pkt[18] == 0 && bos_pkt[9] <= 2) || (bos_pkt[18] == 1 && bos_pkt[9] <= 8))
             {
                 OggStreamKind::Opus { expect_tags: true }
+            } else if bos_pkt.starts_with(b"Speex   ") {
+                any_valid_unsupported_codec = true;
+                OggStreamKind::Other
             } else {
                 OggStreamKind::Other
             };
@@ -866,7 +882,7 @@ pub(super) fn validate_ogg_stream(buf: &[u8]) -> Option<usize> {
 
         if let Some(st) = streams.get_mut(&serial) {
             if st.prev_seq.is_some_and(|p| seq == p) {
-                return None;
+                return OggStreamCheck::Malformed;
             }
             let seq_gap = st.prev_seq.is_some_and(|p| seq < p || seq - p > 1);
             if seq_gap || (!is_cont && (!st.pkt.is_empty() || st.skip_audio_pkt)) {
@@ -917,7 +933,7 @@ pub(super) fn validate_ogg_stream(buf: &[u8]) -> Option<usize> {
                 }
 
                 if st.pkt.len() + l > 512 * 1024 {
-                    return None;
+                    return OggStreamCheck::Malformed;
                 }
                 st.pkt.extend_from_slice(seg);
 
@@ -925,13 +941,13 @@ pub(super) fn validate_ogg_stream(buf: &[u8]) -> Option<usize> {
                     match st.kind {
                         OggStreamKind::Vorbis { stage: 1, n_ch, bs0_exp, bs1_exp } => {
                             if !validate_vorbis_comment_packet(&st.pkt) {
-                                return None;
+                                return OggStreamCheck::Malformed;
                             }
                             st.kind = OggStreamKind::Vorbis { stage: 2, n_ch, bs0_exp, bs1_exp };
                         }
                         OggStreamKind::Vorbis { stage: 2, n_ch, bs0_exp, bs1_exp } => {
                             if !validate_vorbis_setup_packet(&st.pkt, n_ch, bs0_exp, bs1_exp) {
-                                return None;
+                                return OggStreamCheck::Malformed;
                             }
                             st.kind = OggStreamKind::Vorbis { stage: 3, n_ch, bs0_exp, bs1_exp };
                             any_valid_audio_hdr = true;
@@ -941,30 +957,30 @@ pub(super) fn validate_ogg_stream(buf: &[u8]) -> Option<usize> {
                             // repeated \x05vorbis / \x03vorbis packets closes an O(N^2) CPU DoS in
                             // Symphonia's VorbisMapper::map_packet extra_data reallocation loop.
                             if !st.pkt.is_empty() {
-                                return None;
+                                return OggStreamCheck::Malformed;
                             }
                         }
                         OggStreamKind::Flac { expect_hdrs: true } => {
                             if st.pkt.len() < 4 {
-                                return None;
+                                return OggStreamCheck::Malformed;
                             }
                             let is_last = (st.pkt[0] & 0x80) != 0;
                             let btype = st.pkt[0] & 0x7F;
                             if btype == 127 {
-                                return None;
+                                return OggStreamCheck::Malformed;
                             }
                             let blen = ((st.pkt[1] as usize) << 16)
                                 | ((st.pkt[2] as usize) << 8)
                                 | (st.pkt[3] as usize);
                             if blen > st.pkt.len() - 4 {
-                                return None;
+                                return OggStreamCheck::Malformed;
                             }
                             let body = &st.pkt[4..4 + blen];
                             if btype == 4 && !validate_vorbis_comment_body(body) {
-                                return None;
+                                return OggStreamCheck::Malformed;
                             }
                             if btype == 6 && !validate_flac_picture_body(body) {
-                                return None;
+                                return OggStreamCheck::Malformed;
                             }
                             if is_last {
                                 st.kind = OggStreamKind::Flac { expect_hdrs: false };
@@ -974,15 +990,18 @@ pub(super) fn validate_ogg_stream(buf: &[u8]) -> Option<usize> {
                         OggStreamKind::Flac { expect_hdrs: false } => {
                             // Reject post-is_last non-audio metadata packets (unbounded MetadataRevision push)
                             if !st.pkt.is_empty() {
-                                return None;
+                                return OggStreamCheck::Malformed;
                             }
                         }
                         OggStreamKind::Opus { expect_tags: true } => {
                             if st.pkt.starts_with(b"OpusTags") {
                                 if !validate_vorbis_comment_body(&st.pkt[8..]) {
-                                    return None;
+                                    return OggStreamCheck::Malformed;
                                 }
                                 st.kind = OggStreamKind::Opus { expect_tags: false };
+                                any_valid_unsupported_codec = true;
+                            } else {
+                                return OggStreamCheck::Malformed;
                             }
                         }
                         OggStreamKind::Other
@@ -1000,14 +1019,18 @@ pub(super) fn validate_ogg_stream(buf: &[u8]) -> Option<usize> {
     for st in streams.values() {
         if matches!(
             st.kind,
-            OggStreamKind::Vorbis { stage: 1 | 2, .. } | OggStreamKind::Flac { expect_hdrs: true }
+            OggStreamKind::Vorbis { stage: 1 | 2, .. }
+                | OggStreamKind::Flac { expect_hdrs: true }
+                | OggStreamKind::Opus { expect_tags: true }
         ) {
-            return None;
+            return OggStreamCheck::Malformed;
         }
     }
     if any_valid_audio_hdr {
-        Some(pos)
+        OggStreamCheck::Valid(pos)
+    } else if any_valid_unsupported_codec {
+        OggStreamCheck::UnsupportedCodec
     } else {
-        None
+        OggStreamCheck::Malformed
     }
 }

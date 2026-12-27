@@ -38,16 +38,20 @@ component RailItem inherits Rectangle {
         border-radius: root.tight ? 10px : 13px;
         transform-scale: (root.enabled && ta.pressed && Theme.motion-enabled) ? 0.91 : ((root.enabled && ta.has-hover && Theme.motion-enabled) ? 1.04 : 1.0);
         background: root.active
-            ? Theme.cta-gradient
+            ? (ta.pressed && root.enabled ? Theme.cta-pressed-grad : Theme.cta-gradient)
             : (root.radar
-                ? (Theme.high-contrast ? Theme.coral-bg : root.radar-color.with-alpha(Theme.dark ? 0.22 : 0.14))
-                : (ta.has-hover && root.enabled ? Theme.pill-hover : transparent));
+                ? (Theme.high-contrast
+                    ? Theme.coral-bg
+                    : @linear-gradient(180deg, root.radar-color.with-alpha(Theme.dark ? 0.30 : 0.20) 0%, root.radar-color.with-alpha(Theme.dark ? 0.14 : 0.09) 100%))
+                : (ta.pressed && root.enabled
+                    ? Theme.btn-glass-pressed-grad
+                    : (ta.has-hover && root.enabled ? Theme.btn-glass-hover-grad : transparent)));
         border-width: (Theme.high-contrast && root.active) ? 1.5px : ((root.active || root.radar || (ta.has-hover && root.enabled)) ? 1px : 0px);
         border-color: Theme.high-contrast
             ? (root.active ? Theme.border-strong : (root.radar ? root.radar-color : Theme.border-card))
             : (root.active
-                ? rgba(255, 255, 255, 0.26)
-                : (root.radar ? root.radar-color.with-alpha(0.55) : Theme.border-card));
+                ? Theme.rim-cta
+                : (root.radar ? root.radar-color.with-alpha(0.55) : Theme.rim-glass-hover));
         inner-shadow-blur: (root.active && !Theme.high-contrast) ? 1px : 0px;
         inner-shadow-offset-y: (root.active && !Theme.high-contrast) ? 1px : 0px;
         inner-shadow-color: (root.active && !Theme.high-contrast) ? rgba(255, 255, 255, 0.34) : transparent;
@@ -119,56 +123,6 @@ component RailItem inherits Rectangle {
     }
 }
 
-component RailUtility inherits Rectangle {
-    in property <string> icon-kind;
-    in property <string> tooltip;
-    in property <bool> lit: false;
-    in property <bool> tight: false;
-    callback clicked;
-
-    accessible-role: button;
-    accessible-label: root.tooltip;
-    accessible-action-default => { root.clicked(); }
-
-    width: root.tight ? 34px : 40px;
-    height: root.tight ? 30px : 36px;
-    border-radius: root.tight ? 9px : 11px;
-    transform-scale: (ta.pressed && Theme.motion-enabled) ? 0.92 : ((ta.has-hover && Theme.motion-enabled) ? 1.05 : 1.0);
-    background: root.lit
-        ? Theme.accent-a.with-alpha(Theme.dark ? 0.22 : 0.14)
-        : (ta.pressed ? Theme.btn-glass-pressed-grad : (ta.has-hover ? Theme.btn-glass-hover-grad : Theme.btn-glass-grad));
-    border-width: 1px;
-    border-color: root.lit ? Theme.accent-a.with-alpha(0.55) : (ta.has-hover ? Theme.border-strong : Theme.border-card);
-    inner-shadow-blur: Theme.high-contrast ? 0px : 1px;
-    inner-shadow-offset-y: Theme.high-contrast ? 0px : 1px;
-    inner-shadow-color: Theme.high-contrast ? transparent : Theme.specular-top;
-
-    animate transform-scale { duration: Theme.motion-enabled ? 150ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
-
-    StudioIcon {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        size: 15.5px;
-        kind: root.icon-kind;
-        tint: root.lit ? Theme.accent-a : (ta.has-hover ? Theme.text : Theme.text-secondary);
-    }
-
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        changed has-hover => {
-            if (self.has-hover) {
-                TooltipState.show-right(root.tooltip, self.absolute-position.x + self.width + 12px, self.absolute-position.y, self.height);
-            } else {
-                TooltipState.hide-if(root.tooltip);
-            }
-        }
-        clicked => {
-            TooltipState.hide();
-            root.clicked();
-        }
-    }
-}
-
 export component OpticalSidebar inherits GlassSurface {
     in property <int> mode: 0;       // 0=welcome, 1=result, 2=live, 3=settings
     in property <int> active-tab: 0; // 0..5
@@ -194,8 +148,8 @@ export component OpticalSidebar inherits GlassSurface {
                           (nav-journey.y + (nav-journey.height - 22px) / 2);
 
     width: 64px;
-    surface-bg: Theme.chrome-bg;
-    surface-border: Theme.border-chrome;
+    surface-bg: Theme.chrome-grad;
+    surface-border: Theme.rim-glass;
     corner-radius: Theme.radius-lg;
     clip-content: false;
 
@@ -281,43 +235,21 @@ export component OpticalSidebar inherits GlassSurface {
 
         Rectangle { vertical-stretch: 1; background: transparent; }
 
-        // Bottom Utility Cluster: Command Palette + Inspector + Mini Living Vocal Core (Focus F)
+        // Bottom Focus Trigger: Mini Living Vocal Core (cleanly deduplicated — Ctrl+K lives in TitleBar, Inspector in HeaderBar)
         VerticalLayout {
-            spacing: root.tight-h ? 4px : 7px;
+            spacing: root.tight-h ? 4px : 6px;
             alignment: end;
 
             HorizontalLayout {
                 alignment: center;
-                RailUtility {
-                    tight: root.tight-h;
-                    icon-kind: "cmd";
-                    tooltip: I18n.s.cmd-title + "  (Ctrl+K)";
-                    lit: ModalState.show-cmd-palette;
-                    clicked => { AppActions.open-cmd-palette(); }
-                }
-            }
-
-            if root.has-result && root.mode == 1 && LayoutState.inner-width >= 1120px: HorizontalLayout {
-                alignment: center;
-                RailUtility {
-                    tight: root.tight-h;
-                    icon-kind: "inspector";
-                    tooltip: I18n.s.inspector-open + "  (I)";
-                    lit: PrefsState.inspector-open;
-                    clicked => { AppActions.toggle-inspector(); }
-                }
-            }
-
-            HorizontalLayout {
-                alignment: center;
                 mini-core := Rectangle {
-                    width: root.tight-h ? 34px : 42px;
-                    height: root.tight-h ? 34px : 42px;
+                    width: root.tight-h ? 36px : 44px;
+                    height: root.tight-h ? 36px : 44px;
                     border-radius: self.width / 2;
                     transform-scale: (mc-ta.pressed && Theme.motion-enabled) ? 0.90 : ((mc-ta.has-hover && Theme.motion-enabled) ? 1.08 : 1.0);
-                    background: Theme.inset-bg;
-                    border-width: 1px;
-                    border-color: mc-ta.has-hover ? Theme.accent-a : Theme.border-card;
+                    background: mc-ta.pressed ? Theme.btn-glass-pressed-grad : Theme.inset-grad;
+                    border-width: Theme.high-contrast ? 1.5px : 1px;
+                    border-color: mc-ta.has-hover ? Theme.accent-a : Theme.rim-recessed;
                     drop-shadow-blur: (mc-ta.has-hover && !Theme.high-contrast) ? 14px * Theme.glow-strength : 0px;
                     drop-shadow-color: Theme.glow-cyan;
                     accessible-role: button;

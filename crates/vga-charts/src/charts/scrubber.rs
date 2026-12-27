@@ -2,8 +2,8 @@
 
 use vga_core::VgaResult;
 use crate::palette::{Canvas, Rgb, ThemePalette};
-use crate::text::{draw_text_c, measure_text_width, TextAlign};
-use super::{clamp_scale, new_scaled_pixmap, RenderedImage};
+use crate::text::{draw_text_role_c, measure_text_width_role, FontRole, TextAlign};
+use super::{clamp_scale, nearest_voiced_f0, new_scaled_pixmap, RenderedImage};
 
 #[derive(Clone)]
 pub struct WaveformScrubberBase {
@@ -133,28 +133,26 @@ pub fn composite_waveform_scrubber_overlay(
         if hx >= base.pad && hx <= base.pad + base.sw && base.total_dur_s > 0.01 {
             c.draw_line(hx, 1.0, hx, hf - 1.0, pal.primary_bg.opaque(), 1.4);
             let t_h = ((hx - base.pad) / base.sw) as f64 * base.total_dur_s;
-            let mut near_f0 = -1.0f64;
-            let mut best_dt = 0.08f64;
-            for pt in &res.pitch_curve {
-                if !pt.t.is_finite() || !pt.f0.is_finite() {
-                    continue;
-                }
-                let dt = (pt.t - t_h).abs();
-                if dt < best_dt && pt.f0 > 0.0 {
-                    best_dt = dt;
-                    near_f0 = pt.f0;
-                }
-            }
+            let near_f0 = nearest_voiced_f0(&res.pitch_curve, t_h, 0.08)
+                .map(|(_, f0)| f0)
+                .unwrap_or(-1.0);
             let lbl = if near_f0 > 0.0 {
                 format!("{t_h:.2}s · {near_f0:.0} Hz")
             } else {
                 format!("{t_h:.2}s")
             };
-            let tw = measure_text_width(&lbl, 9.5, true) + 10.0;
+            let tw = measure_text_width_role(&lbl, 9.0, true, FontRole::Mono) + 10.0;
             let bx = (hx - tw * 0.5).clamp(2.0, (wf - tw - 2.0).max(2.0));
-            c.fill_round_rect(bx, 2.0, tw, 15.0, 4.0, pal.card_bg.color(235));
+            c.fill_round_rect(
+                bx,
+                2.0,
+                tw,
+                15.0,
+                4.0,
+                pal.card_bg.color(if pal.high_contrast { 255 } else { 235 }),
+            );
             c.stroke_round_rect(bx, 2.0, tw, 15.0, 4.0, pal.primary_bg.opaque(), 1.0);
-            draw_text_c(&mut c, &lbl, bx + 5.0, 3.0, tw - 6.0, 9.5, true, pal.text, TextAlign::Left);
+            draw_text_role_c(&mut c, &lbl, bx + 5.0, 3.0, tw - 6.0, 9.0, true, FontRole::Mono, pal.text, 255, TextAlign::Left);
         }
     }
 

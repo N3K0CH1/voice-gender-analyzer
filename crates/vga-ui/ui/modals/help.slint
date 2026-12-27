@@ -2,7 +2,7 @@
 
 import { Theme } from "../theme.slint";
 import { I18n, LayoutState, ModalState } from "../globals.slint";
-import { ModalShell, StudioCard, StudioButton, PillBadge } from "../components.slint";
+import { ModalShell, StudioCard, StudioButton, PillBadge, StudioIcon } from "../components.slint";
 
 export component HelpModal inherits ModalShell {
     in property <image> app-icon;
@@ -22,6 +22,7 @@ export component HelpModal inherits ModalShell {
 
     Text {
         text: I18n.s.app-title;
+        font-family: Theme.font-display;
         color: Theme.text;
         font-size: 17px * Theme.scale;
         font-weight: 700;
@@ -48,12 +49,12 @@ export component HelpModal inherits ModalShell {
         VerticalLayout {
             padding: 10px;
             spacing: 6px;
-            for row in [
+            for row[idx] in [
                 { k: I18n.s.help-app-k,  v: I18n.s.app-title },
                 { k: I18n.s.help-ver-k,  v: I18n.s.version-str },
                 { k: I18n.s.help-auth-k, v: "N3K0CH1 — Copyright (C) 2026 N3K0CH1" },
-                { k: "License",          v: "GNU GPL-3.0 (Section 7(b)/(c) Attribution; No Warranty — see LICENSE)" },
-                { k: "Fonts",            v: "Space Grotesk, Inter, JetBrains Mono — SIL Open Font License 1.1 (see assets/fonts/OFL-*.txt or --license)" },
+                { k: I18n.s.help-license-k != "" ? I18n.s.help-license-k : "License", v: "GNU GPL-3.0 (Section 7(b)/(c) Attribution; No Warranty — see LICENSE)" },
+                { k: I18n.s.help-fonts-k != "" ? I18n.s.help-fonts-k : "Fonts", v: "Space Grotesk, Inter, JetBrains Mono — SIL Open Font License 1.1 (see assets/fonts/OFL-*.txt or --license)" },
                 { k: I18n.s.help-eng-k,  v: I18n.s.help-eng-v + " (Rust + Slint)" },
             ]: VerticalLayout {
                 spacing: 4px;
@@ -62,12 +63,16 @@ export component HelpModal inherits ModalShell {
                     Text { text: row.k; color: Theme.text; font-size: 11px * Theme.scale; font-weight: 700; min-width: 104px * Theme.scale; }
                     Text { text: row.v; color: Theme.muted; font-size: 11px * Theme.scale; horizontal-alignment: right; horizontal-stretch: 1; wrap: word-wrap; }
                 }
-                Rectangle { height: 1px; background: Theme.card-border; opacity: 0.6; }
+                if idx < 5: Rectangle { height: 1px; background: Theme.divider; }
             }
         }
     }
 
-    Text { text: I18n.s.help-guide; color: Theme.text; font-size: 12.5px * Theme.scale; font-weight: 700; }
+    HorizontalLayout {
+        spacing: 7px;
+        VerticalLayout { alignment: center; StudioIcon { kind: "book"; size: 14px; tint: Theme.accent-a; } }
+        Text { text: I18n.s.help-guide; font-family: Theme.font-display; color: Theme.text; font-size: 13px * Theme.scale; font-weight: 700; vertical-alignment: center; }
+    }
 
     StudioCard {
         radius: 12px;

@@ -9,6 +9,7 @@ component KineticSegmentRow inherits Rectangle {
     in property <SegmentRow> seg;
     in property <bool> show-divider: true;
 
+    private property <float> t-scale: min(Theme.scale, 1.25);
     private property <color> row-accent: seg.verdict-kind == 1
         ? Theme.female
         : (seg.verdict-kind == 2 ? Theme.male : (seg.verdict-kind == 3 ? Theme.overlap : Theme.mint));
@@ -19,14 +20,17 @@ component KineticSegmentRow inherits Rectangle {
     accessible-label: seg.time-label + " " + seg.f0-label + " " + seg.pct-label;
     accessible-action-default => { AppActions.seek-segment(seg.index); }
 
-    height: Theme.compact-density ? 30px : 34px;
+    height: (Theme.compact-density ? 30px : 34px) * t-scale;
     border-radius: 9px;
-    background: seg.active
-        ? Theme.card-selected
-        : (seg-ta.has-hover ? Theme.card-hover : transparent);
-    border-width: seg.active ? 1px : 0px;
-    border-color: seg.active ? root.row-accent.with-alpha(0.50) : transparent;
-    animate background { duration: Theme.motion-enabled ? 130ms : 0ms; easing: ease-out; }
+    background: seg-ta.pressed
+        ? Theme.btn-glass-pressed-grad
+        : (seg.active
+            ? Theme.card-selected-grad
+            : (seg-ta.has-hover ? Theme.card-hover-grad : transparent));
+    border-width: seg.active ? (Theme.high-contrast ? 1.5px : 1px) : 0px;
+    border-color: seg.active
+        ? (Theme.high-contrast ? Theme.border-strong : root.row-accent.with-alpha(0.50))
+        : transparent;
 
     // Corner-grasping neon selection caliper on active playback slice!
     if root.grasp > 0.01: Rectangle {
@@ -154,6 +158,7 @@ export component DetailsTab inherits VerticalLayout {
     in property <[SegmentRow]> segments;
 
     private property <bool> compact: LayoutState.compact-layout;
+    private property <float> t-scale: min(Theme.scale, 1.25);
 
     spacing: Theme.card-gap;
 
@@ -172,11 +177,7 @@ export component DetailsTab inherits VerticalLayout {
         }
         StudioButton {
             label: copied-flash ? ("✓ " + I18n.s.copied) : I18n.s.copy-report;
-            primary-cta: !copied-flash;
-            bg: copied-flash ? Theme.green-bg : Theme.sec-bg;
-            hov-bg: copied-flash ? Theme.green-bg : Theme.sec-hov;
-            fg: copied-flash ? Theme.green : Theme.white;
-            bdr: copied-flash ? Theme.green : transparent;
+            tone: copied-flash ? 6 : 1;
             clicked => { AppActions.copy-report(); }
         }
     }
@@ -188,16 +189,16 @@ export component DetailsTab inherits VerticalLayout {
             accent-top: Theme.male;
             VerticalLayout {
                 padding: Theme.card-pad; spacing: 7px;
-                Text { text: I18n.s.det-sec1; font-family: Theme.font-display; color: Theme.text; font-size: 14px; font-weight: 700; overflow: elide; }
+                Text { text: I18n.s.det-sec1; font-family: Theme.font-display; color: Theme.text; font-size: 14px * t-scale; font-weight: 700; overflow: elide; }
                 Rectangle { height: 1px; background: Theme.divider; }
                 for r in quality-rows: HorizontalLayout {
                     spacing: 8px;
-                    Text { text: r.key; color: Theme.muted; font-size: 11.5px; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: r.key; color: Theme.muted; font-size: 11.5px * t-scale; horizontal-stretch: 1; overflow: elide; }
                     Text {
                         text: r.val;
                         font-family: Theme.font-mono;
                         color: r.accent-kind == 1 ? Theme.mint : (r.accent-kind == 2 ? Theme.overlap : Theme.text);
-                        font-size: 11px; font-weight: 600; horizontal-alignment: right; overflow: elide;
+                        font-size: 11px * t-scale; font-weight: 600; horizontal-alignment: right; overflow: elide;
                     }
                 }
             }
@@ -207,16 +208,16 @@ export component DetailsTab inherits VerticalLayout {
             accent-top: Theme.female;
             VerticalLayout {
                 padding: Theme.card-pad; spacing: 7px;
-                Text { text: I18n.s.det-sec2; font-family: Theme.font-display; color: Theme.text; font-size: 14px; font-weight: 700; overflow: elide; }
+                Text { text: I18n.s.det-sec2; font-family: Theme.font-display; color: Theme.text; font-size: 14px * t-scale; font-weight: 700; overflow: elide; }
                 Rectangle { height: 1px; background: Theme.divider; }
                 for r in metric-rows: HorizontalLayout {
                     spacing: 8px;
-                    Text { text: r.key; color: Theme.muted; font-size: 11.5px; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: r.key; color: Theme.muted; font-size: 11.5px * t-scale; horizontal-stretch: 1; overflow: elide; }
                     Text {
                         text: r.val;
                         font-family: Theme.font-mono;
-                        color: r.accent-kind == 1 ? Theme.mint : Theme.text;
-                        font-size: 11px; font-weight: 600; horizontal-alignment: right; overflow: elide;
+                        color: r.accent-kind == 1 ? Theme.mint : (r.accent-kind == 2 ? Theme.overlap : Theme.text);
+                        font-size: 11px * t-scale; font-weight: 600; horizontal-alignment: right; overflow: elide;
                     }
                 }
             }
@@ -246,8 +247,8 @@ export component DetailsTab inherits VerticalLayout {
                 Rectangle { height: 1px; background: Theme.divider; }
                 for r in metric-rows: VerticalLayout {
                     spacing: 2px;
-                    Text { text: r.key; color: Theme.muted; font-size: 11px; overflow: elide; }
-                    Text { text: r.val; font-family: Theme.font-mono; color: r.accent-kind == 1 ? Theme.mint : Theme.text; font-size: 11px; font-weight: 600; wrap: word-wrap; }
+                    Text { text: r.key; color: Theme.muted; font-size: 11px * t-scale; overflow: elide; }
+                    Text { text: r.val; font-family: Theme.font-mono; color: r.accent-kind == 1 ? Theme.mint : (r.accent-kind == 2 ? Theme.overlap : Theme.text); font-size: 11px * t-scale; font-weight: 600; wrap: word-wrap; }
                 }
             }
         }
@@ -263,8 +264,8 @@ export component DetailsTab inherits VerticalLayout {
             if !compact: HorizontalLayout {
                 alignment: space-between;
                 spacing: 8px;
-                Text { text: I18n.s.det-sec3; font-family: Theme.font-display; color: Theme.text; font-size: 14px; font-weight: 700; horizontal-stretch: 1; overflow: elide; }
-                Text { text: I18n.s.click-timeline-hint; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
+                Text { text: I18n.s.det-sec3; font-family: Theme.font-display; color: Theme.text; font-size: 14px * t-scale; font-weight: 700; horizontal-stretch: 1; overflow: elide; }
+                Text { text: I18n.s.click-timeline-hint; color: Theme.muted; font-size: 11px * t-scale; vertical-alignment: center; overflow: elide; }
             }
             if compact: VerticalLayout {
                 spacing: 4px;
@@ -305,9 +306,11 @@ export component DetailsTab inherits VerticalLayout {
                     accessible-label: seg.time-label + " " + seg.f0-label + " " + seg.pct-label;
                     accessible-action-default => { AppActions.seek-segment(seg.index); }
                     border-radius: 9px;
-                    background: seg.active ? Theme.card-selected : (segc-ta.has-hover ? Theme.card-hover : Theme.inset-bg);
-                    border-width: seg.active ? 1.5px : 1px;
-                    border-color: seg.active ? Theme.mint : Theme.card-border;
+                    background: segc-ta.pressed
+                        ? Theme.btn-glass-pressed-grad
+                        : (seg.active ? Theme.card-selected-grad : (segc-ta.has-hover ? Theme.card-hover-grad : Theme.inset-grad));
+                    border-width: (seg.active || Theme.high-contrast) ? 1.5px : 1px;
+                    border-color: seg.active ? Theme.mint : Theme.rim-recessed;
 
                     VerticalLayout {
                         padding: 9px;

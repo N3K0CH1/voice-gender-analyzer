@@ -138,8 +138,9 @@ if [ -n "${CARGO_HOME:-}" ]; then
 fi
 REMAP_FLAGS="${REMAP_FLAGS} --remap-path-prefix=${ROOT_DIR}=/vga --remap-path-prefix=${ROOT_REAL}=/vga"
 # Enforce -Wl,--no-undefined so any NDK / prebuilt Skia libc++ ABI mismatch fails immediately at link time
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,--no-undefined -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=android -C link-arg=-Wl,--build-id=none ${REMAP_FLAGS}"
-export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,--no-undefined -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=android -C link-arg=-Wl,--build-id=none ${REMAP_FLAGS}"
+ANDROID_COMMON_RUSTFLAGS="-C link-arg=-Wl,--no-undefined -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=android -C link-arg=-Wl,--build-id=none ${REMAP_FLAGS}"
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="${CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS:+${CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS} }${ANDROID_COMMON_RUSTFLAGS}"
+export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="${CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS:+${CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS} }${ANDROID_COMMON_RUSTFLAGS}"
 
 export CC_aarch64_linux_android="$LLVM_BIN/aarch64-linux-android24-clang"
 export CC_x86_64_linux_android="$LLVM_BIN/x86_64-linux-android24-clang"
@@ -170,6 +171,7 @@ for ABI_PAIR in "arm64-v8a:aarch64-linux-android" "x86_64:x86_64-linux-android";
             exit 1
         fi
         cp "$CPP_SO" "$BUILD_DIR/so/$ABI/libc++_shared.so"
+        "$STRIP_BIN" --strip-unneeded "$BUILD_DIR/so/$ABI/libc++_shared.so"
     fi
 done
 

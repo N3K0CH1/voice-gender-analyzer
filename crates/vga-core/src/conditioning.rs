@@ -2,6 +2,7 @@
 //! impulse-resilient P99.5 normalization, soft-limiting, and multi-rate `AudioData` preparation.
 
 use std::f64::consts::PI;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::error::VgaError;
 
@@ -201,6 +202,55 @@ pub fn resample_sinc_f32(in_f32: &[f32], sr_in: u32, sr_out: u32) -> Option<Vec<
     resample_sinc_generic(in_f32, sr_in, sr_out)
 }
 
+const SINC_N_SUB: usize = 2048;
+
+fn cached_blackman_sinc_lut(half_taps: usize, cutoff: f64) -> Arc<Vec<f64>> {
+    type CacheEntry = ((usize, u64), Arc<Vec<f64>>);
+    static LUT_CACHE: OnceLock<Mutex<Vec<CacheEntry>>> = OnceLock::new();
+    let key = (half_taps, cutoff.to_bits());
+    let lock = LUT_CACHE.get_or_init(|| Mutex::new(Vec::with_capacity(12)));
+    if let Ok(guard) = lock.lock() {
+        if let Some((_, lut)) = guard.iter().find(|(k, _)| *k == key) {
+            return Arc::clone(lut);
+        }
+    }
+
+    let tbl_len = half_taps * SINC_N_SUB + 2;
+    let mut ktbl = vec![0.0f64; tbl_len];
+    let two_fc = 2.0 * cutoff;
+    let inv_sub = 1.0 / (SINC_N_SUB as f64);
+    let inv_two_ht = 1.0 / (2.0 * (half_taps as f64));
+
+    for (k, slot) in ktbl.iter_mut().enumerate() {
+        let d = (k as f64) * inv_sub;
+        if d > (half_taps as f64) {
+            *slot = 0.0;
+            continue;
+        }
+        let sinc_v = if d < 1e-9 {
+            two_fc
+        } else {
+            let x = PI * two_fc * d;
+            two_fc * x.sin() / x
+        };
+        let u = 0.5 + d * inv_two_ht;
+        let win = 0.42 - 0.5 * (2.0 * PI * u).cos() + 0.08 * (4.0 * PI * u).cos();
+        *slot = sinc_v * win;
+    }
+
+    let arc = Arc::new(ktbl);
+    if let Ok(mut guard) = lock.lock() {
+        if let Some((_, existing)) = guard.iter().find(|(k, _)| *k == key) {
+            return Arc::clone(existing);
+        }
+        if guard.len() >= 24 {
+            guard.remove(0);
+        }
+        guard.push((key, Arc::clone(&arc)));
+    }
+    arc
+}
+
 fn resample_sinc_generic<T: SampleF64>(input: &[T], sr_in: u32, sr_out: u32) -> Option<Vec<f64>> {
     let n_in = input.len();
     if n_in == 0 || n_in > 40_000_000 || sr_in == 0 || sr_out == 0 {
@@ -236,33 +286,10 @@ fn resample_sinc_generic<T: SampleF64>(input: &[T], sr_in: u32, sr_out: u32) -> 
     // Pre-check once whether any input sample is non-finite so the hot inner convolution loop
     // has zero per-tap `is_finite()` branches on clean signals.
     let has_non_finite = input.iter().any(|&x| !x.to_f64().is_finite());
+    let ktbl = cached_blackman_sinc_lut(half_taps, cutoff);
 
-    const N_SUB: usize = 2048;
-    let tbl_len = half_taps * N_SUB + 2;
-    let mut ktbl = vec![0.0f64; tbl_len];
-    let two_fc = 2.0 * cutoff;
-    let inv_sub = 1.0 / (N_SUB as f64);
-    let inv_two_ht = 1.0 / (2.0 * (half_taps as f64));
-
-    for (k, slot) in ktbl.iter_mut().enumerate() {
-        let d = (k as f64) * inv_sub;
-        if d > (half_taps as f64) {
-            *slot = 0.0;
-            continue;
-        }
-        let sinc_v = if d < 1e-9 {
-            two_fc
-        } else {
-            let x = PI * two_fc * d;
-            two_fc * x.sin() / x
-        };
-        let u = 0.5 + d * inv_two_ht;
-        let win = 0.42 - 0.5 * (2.0 * PI * u).cos() + 0.08 * (4.0 * PI * u).cos();
-        *slot = sinc_v * win;
-    }
-
-    let sub_scale = N_SUB as f64;
-    let max_k = half_taps * N_SUB;
+    let sub_scale = SINC_N_SUB as f64;
+    let max_k = half_taps * SINC_N_SUB;
     let mut out = Vec::with_capacity(n_out);
 
     for i in 0..n_out {
@@ -388,21 +415,57 @@ pub fn prepare_audio_from_pcm_with_options(
         return Err(VgaError::SilentAudio);
     }
 
-    let mut x44 = resample_sinc_f32(&clean_mono, orig_sr, 44100).ok_or(VgaError::ResampleFailed)?;
-    let (mut x16, mut x12, mut x10) = if orig_sr > 48_000 {
-        let a = resample_sinc_f64(&x44, 44100, 16000);
-        let b = resample_sinc_f64(&x44, 44100, 12000);
-        let c = resample_sinc_f64(&x44, 44100, 10000);
+    let use_parallel = clean_mono.len() >= 16_000;
+    let (mut x44, mut x16, mut x12, mut x10) = if orig_sr > 48_000 {
+        let x44 = resample_sinc_f32(&clean_mono, orig_sr, 44100).ok_or(VgaError::ResampleFailed)?;
+        let (a, b, c) = if use_parallel {
+            std::thread::scope(|s| {
+                let x44_ref = x44.as_slice();
+                let h16 = s.spawn(move || resample_sinc_f64(x44_ref, 44100, 16000));
+                let h12 = s.spawn(move || resample_sinc_f64(x44_ref, 44100, 12000));
+                let c = resample_sinc_f64(x44_ref, 44100, 10000);
+                (
+                    h16.join().ok().flatten(),
+                    h12.join().ok().flatten(),
+                    c,
+                )
+            })
+        } else {
+            (
+                resample_sinc_f64(&x44, 44100, 16000),
+                resample_sinc_f64(&x44, 44100, 12000),
+                resample_sinc_f64(&x44, 44100, 10000),
+            )
+        };
         match (a, b, c) {
-            (Some(a), Some(b), Some(c)) => (a, b, c),
+            (Some(a), Some(b), Some(c)) => (x44, a, b, c),
+            _ => return Err(VgaError::ResampleFailed),
+        }
+    } else if use_parallel {
+        let (x44_o, a, b, c) = std::thread::scope(|s| {
+            let src = clean_mono.as_slice();
+            let h44 = s.spawn(move || resample_sinc_f32(src, orig_sr, 44100));
+            let h16 = s.spawn(move || resample_sinc_f32(src, orig_sr, 16000));
+            let h12 = s.spawn(move || resample_sinc_f32(src, orig_sr, 12000));
+            let c = resample_sinc_f32(src, orig_sr, 10000);
+            (
+                h44.join().ok().flatten(),
+                h16.join().ok().flatten(),
+                h12.join().ok().flatten(),
+                c,
+            )
+        });
+        match (x44_o, a, b, c) {
+            (Some(x44), Some(a), Some(b), Some(c)) => (x44, a, b, c),
             _ => return Err(VgaError::ResampleFailed),
         }
     } else {
+        let x44 = resample_sinc_f32(&clean_mono, orig_sr, 44100).ok_or(VgaError::ResampleFailed)?;
         let a = resample_sinc_f32(&clean_mono, orig_sr, 16000);
         let b = resample_sinc_f32(&clean_mono, orig_sr, 12000);
         let c = resample_sinc_f32(&clean_mono, orig_sr, 10000);
         match (a, b, c) {
-            (Some(a), Some(b), Some(c)) => (a, b, c),
+            (Some(a), Some(b), Some(c)) => (x44, a, b, c),
             _ => return Err(VgaError::ResampleFailed),
         }
     };

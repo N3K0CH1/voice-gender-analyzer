@@ -11,36 +11,53 @@ use vga_app::prefs::capture_local_datetime;
 use vga_app::session::{can_reanalyze_with_gate, SessionTake};
 use vga_app::LIVE_SR;
 #[cfg(unix)]
-use vga_core::{ext_str, X_AND_UNREADABLE_URI_ERROR};
+use vga_core::X_AND_UNREADABLE_URI_ERROR;
 use vga_core::{
-    analyze_audio, build_playable_pcm16_pair, decode_owned_bytes, denoise_live_pcm_f32, lang_idx,
-    prepare_audio_from_pcm_with_options, ui_str, AudioData, ConditionOptions, U_SHORT_REC,
-    U_TOAST_REANALYZING,
+    analyze_audio, build_playable_pcm16_pair, decode_owned_bytes, denoise_live_pcm_f32, ext_str,
+    lang_idx, prepare_audio_from_pcm_with_options, ui_str, AudioData, ConditionOptions,
+    U_SHORT_REC, U_TOAST_REANALYZING, X_WORKER_CRASH_ERR,
 };
 
 use super::{DirtyFlags, StudioController, StudioMode};
 use crate::host::{AnalysisOk, AnalysisOutcome, PlatformHost};
 use crate::{AppWindow, ModalState};
 
-/// Lightweight 64-byte magic probe for Android's detached-FD fast path (where `vga-core` builds
-/// without `full-codecs` and natively decodes WAV/RF64, FLAC, OGG, and MP3/ID3).
-/// Rejecting MP4/M4A, MKV/WebM, AIFF, ADTS AAC, AMR, etc. before `read_to_end` eliminates up to
-/// 128 MB of transient RAM allocation before falling back to Android `MediaCodec`.
+/// 3-way outcome of the 64-byte magic probe for Android's detached-FD fast path:
+/// - `Supported`: natively decoded by `vga-core` (RIFF/WAVE, FLAC, Ogg/Vorbis, Ogg/FLAC, ID3v2, raw MP3)
+/// - `FallbackMediaCodec`: unsupported audio/video container (MP4/M4A, MKV/WebM, RF64, AIFF, Opus, ADTS, AMR, etc.)
+/// - `RejectMalformed`: unmistakable non-audio file (PNG, JPEG, PDF, ZIP, GIF, WebP) — fail-fast without 128 MB slurp or MediaCodec!
 #[cfg(any(unix, test))]
-pub(crate) fn is_supported_native_header(hdr: &[u8]) -> bool {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NativeHeaderProbe {
+    Supported,
+    FallbackMediaCodec,
+    RejectMalformed,
+}
+
+#[cfg(any(unix, test))]
+pub(crate) fn probe_native_header(hdr: &[u8]) -> NativeHeaderProbe {
     if hdr.len() < 4 {
-        return false;
+        return NativeHeaderProbe::FallbackMediaCodec;
     }
-    // WAV / RF64 (`RIFF....WAVE` / `RF64....WAVE`)
-    if hdr.len() >= 12
-        && (&hdr[0..4] == b"RIFF" || &hdr[0..4] == b"RF64")
-        && &hdr[8..12] == b"WAVE"
+    // Fail-fast on unmistakable non-audio files (images, documents, archives) before scanning for MPEG sync
+    if hdr.starts_with(b"\x89PNG\r\n\x1a\n")
+        || hdr.starts_with(&[0xFF, 0xD8, 0xFF])
+        || hdr.starts_with(b"%PDF-")
+        || hdr.starts_with(b"PK\x03\x04")
+        || hdr.starts_with(b"PK\x05\x06")
+        || hdr.starts_with(b"GIF87a")
+        || hdr.starts_with(b"GIF89a")
+        || (hdr.len() >= 12 && &hdr[0..4] == b"RIFF" && &hdr[8..12] == b"WEBP")
     {
-        return true;
+        return NativeHeaderProbe::RejectMalformed;
+    }
+    // Standard RIFF/WAVE (`RIFF....WAVE`); RF64 falls through to Android MediaCodec
+    if hdr.len() >= 12 && &hdr[0..4] == b"RIFF" && &hdr[8..12] == b"WAVE" {
+        return NativeHeaderProbe::Supported;
     }
     // FLAC (`fLaC`)
     if hdr.starts_with(b"fLaC") {
-        return true;
+        return NativeHeaderProbe::Supported;
     }
     // OGG (`OggS`): accept only Vorbis or OGG-FLAC BOS headers so Android Ogg/Opus voice notes
     // fast-fallback to MediaCodec in 64 bytes instead of slurping up to 128 MB into RAM.
@@ -49,10 +66,10 @@ pub(crate) fn is_supported_native_header(hdr: &[u8]) -> bool {
         let pay_off = 27usize.saturating_add(nseg);
         if let Some(pay) = hdr.get(pay_off..) {
             if pay.starts_with(b"\x01vorbis") || pay.starts_with(b"\x7fFLAC") {
-                return true;
+                return NativeHeaderProbe::Supported;
             }
         }
-        return false;
+        return NativeHeaderProbe::FallbackMediaCodec;
     }
     // ID3v2-tagged stream (MP3/FLAC with valid syncsafe tag size)
     if hdr.len() >= 10
@@ -62,10 +79,10 @@ pub(crate) fn is_supported_native_header(hdr: &[u8]) -> bool {
         && (hdr[8] & 0x80) == 0
         && (hdr[9] & 0x80) == 0
     {
-        return true;
+        return NativeHeaderProbe::Supported;
     }
-    // Explicitly reject known unsupported containers BEFORE scanning for raw MPEG sync so
-    // embedded MP3 bytes inside MP4/MKV/AIFF/ADTS headers never trigger a 128 MB slurp.
+    // Explicitly route known unsupported audio/video containers to MediaCodec BEFORE scanning for
+    // raw MPEG sync so embedded bytes inside MP4/MKV/AIFF/ADTS headers never trigger a 128 MB slurp.
     if (hdr.len() >= 12 && &hdr[4..8] == b"ftyp")
         || hdr.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
         || (hdr.len() >= 12
@@ -76,25 +93,31 @@ pub(crate) fn is_supported_native_header(hdr: &[u8]) -> bool {
         || hdr.starts_with(b"#!AMR")
         || hdr.starts_with(b"caff")
     {
-        return false;
+        return NativeHeaderProbe::FallbackMediaCodec;
     }
-    // Raw MPEG Audio frame sync (MP3/MP2/MP1) within the probed header; reject ADTS (`layer == 0`).
+    // Raw MPEG Audio frame sync (MP3/MP2/MP1) within the probed header; reject ADTS (`layer == 0`)
+    // and free-format (`br_idx == 0`) or invalid (`br_idx == 0x0F`, `sr_idx == 3`) headers.
     for w in hdr.windows(3) {
         let (b0, b1, b2) = (w[0], w[1], w[2]);
         if b0 == 0xFF && (b1 & 0xE0) == 0xE0 {
             if (b1 & 0xF6) == 0xF0 {
-                return false; // ADTS AAC sync
+                return NativeHeaderProbe::FallbackMediaCodec; // ADTS AAC sync
             }
             let ver = (b1 >> 3) & 0x03;
             let layer = (b1 >> 1) & 0x03;
             let br_idx = (b2 >> 4) & 0x0F;
             let sr_idx = (b2 >> 2) & 0x03;
-            if ver != 1 && layer != 0 && br_idx != 0x0F && sr_idx != 3 {
-                return true;
+            if ver != 1 && layer != 0 && br_idx != 0 && br_idx != 0x0F && sr_idx != 3 {
+                return NativeHeaderProbe::Supported;
             }
         }
     }
-    false
+    NativeHeaderProbe::FallbackMediaCodec
+}
+
+#[cfg(test)]
+pub(crate) fn is_supported_native_header(hdr: &[u8]) -> bool {
+    probe_native_header(hdr) == NativeHeaderProbe::Supported
 }
 
 impl<H: PlatformHost> StudioController<H> {
@@ -115,6 +138,7 @@ impl<H: PlatformHost> StudioController<H> {
             return false;
         }
         self.reanalyze_pending = false;
+        self.export_rx = None;
         self.stop_playback_now();
         if self.is_capturing_effective() {
             self.host.stop_live_mic();
@@ -284,9 +308,11 @@ impl<H: PlatformHost> StudioController<H> {
                         }
                     }
                 }
-                if probe_err || hdr_len == 0 {
+                let probe = probe_native_header(&hdr[..hdr_len]);
+                if probe_err || hdr_len == 0 || probe == NativeHeaderProbe::RejectMalformed {
+                    drop(file);
                     AnalysisOutcome::Err(err_unreadable)
-                } else if !uri_str.is_empty() && !is_supported_native_header(&hdr[..hdr_len]) {
+                } else if !uri_str.is_empty() && probe == NativeHeaderProbe::FallbackMediaCodec {
                     drop(file);
                     AnalysisOutcome::FallbackMediaCodec(uri_str)
                 } else {
@@ -552,9 +578,11 @@ impl<H: PlatformHost> StudioController<H> {
                 self.worker_rx = None;
                 self.analyzing = false;
                 self.pending_uri = None;
+                self.drop_queue.clear();
                 self.clear_live_capture_state();
                 ui.set_is_analyzing(false);
-                self.set_toast("Analysis worker terminated unexpectedly.", true, 5000);
+                let li = lang_idx(&self.prefs.lang);
+                self.set_toast(ext_str(li, X_WORKER_CRASH_ERR), true, 5000);
                 self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
                 if self.result.is_some() {
                     self.dirty.insert(DirtyFlags::RESULT_MODELS);
@@ -696,6 +724,16 @@ impl<H: PlatformHost> StudioController<H> {
             }
         }
         self.sync_to_ui(ui);
+        // Drain multi-file drag-and-drop queue seamlessly to populate Voice Journey takes
+        if !self.analyzing
+            && self.worker_rx.is_none()
+            && !self.is_capturing_effective()
+            && !self.drop_queue.is_empty()
+        {
+            if let Some(next_path) = self.drop_queue.pop_front() {
+                self.spawn_analyze_file(next_path, ui);
+            }
+        }
         true
     }
 }

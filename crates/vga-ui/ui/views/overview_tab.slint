@@ -3,7 +3,7 @@
 import { Theme } from "../theme.slint";
 import { PillarItem } from "../types.slint";
 import { I18n, LayoutState, PrefsState, ResultState, AppActions } from "../globals.slint";
-import { StudioCard, StudioButton, PillarCard, InteractiveChartBox } from "../components.slint";
+import { StudioCard, StudioButton, PillarCard, InteractiveChartBox, StudioIcon } from "../components.slint";
 
 export component OverviewTab inherits VerticalLayout {
     in property <string> quality-warning;
@@ -21,17 +21,25 @@ export component OverviewTab inherits VerticalLayout {
 
     if quality-warning != "": Rectangle {
         border-radius: 11px;
-        background: Theme.warn-bg;
+        background: Theme.high-contrast
+            ? Theme.warn-bg
+            : @linear-gradient(180deg, Theme.warn-bg.brighter(0.10) 0%, Theme.warn-bg.darker(0.08) 100%);
         border-width: 1px;
         border-color: Theme.warn-border;
-        VerticalLayout {
+        HorizontalLayout {
             padding: 12px;
+            spacing: 9px;
+            VerticalLayout {
+                alignment: center;
+                StudioIcon { kind: "warning"; size: 15px; tint: Theme.warn-txt; }
+            }
             Text {
-                text: "⚠  " + quality-warning;
+                text: quality-warning;
                 color: Theme.warn-txt;
                 font-size: 12px * Theme.scale;
                 font-weight: 600;
                 wrap: word-wrap;
+                horizontal-stretch: 1;
             }
         }
     }
@@ -41,8 +49,8 @@ export component OverviewTab inherits VerticalLayout {
 
         StudioCard {
             horizontal-stretch: 1;
-            bg: show-summary-prose ? Theme.sum-bg : Theme.card-bg;
-            bdr: show-summary-prose ? Theme.sum-border : Theme.card-border;
+            bg: show-summary-prose ? Theme.card-grad : Theme.card-grad;
+            bdr: show-summary-prose ? Theme.sum-border : Theme.rim-glass;
             VerticalLayout {
                 padding: Theme.card-pad;
                 spacing: 10px;
@@ -60,13 +68,13 @@ export component OverviewTab inherits VerticalLayout {
                         horizontal-stretch: 1;
                         overflow: elide;
                     }
-                    // Gliding Segmented Depth Track
+                    // Recessed Machined 3-Way Segmented Depth Track
                     Rectangle {
                         height: 30px;
                         border-radius: 9px;
-                        background: Theme.segment-bg;
+                        background: Theme.inset-grad;
                         border-width: 1px;
-                        border-color: Theme.card-border;
+                        border-color: Theme.rim-recessed;
                         HorizontalLayout {
                             padding: 2px;
                             spacing: 2px;
@@ -97,21 +105,84 @@ export component OverviewTab inherits VerticalLayout {
                     wrap: word-wrap;
                     vertical-stretch: 1;
                 }
-                if !show-summary-prose: Rectangle { vertical-stretch: 1; }
+
+                // Expert-mode 2×2 JetBrains Mono Acoustic Telemetry Digest (eliminates empty void!)
+                if !show-summary-prose: StudioCard {
+                    recessed: true;
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 10px;
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text { text: I18n.s.exp-f0-med; font-family: Theme.font-mono; font-size: 9.5px; font-weight: 700; color: Theme.muted; overflow: elide; }
+                                Text {
+                                    text: ResultState.note-hero-str != "" ? (ResultState.f0-hero-str + " (" + ResultState.note-hero-str + ")") : ResultState.f0-hero-str;
+                                    font-family: Theme.font-mono; font-size: 14px; font-weight: 700; color: Theme.text; overflow: elide;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text { text: I18n.s.exp-est-vtl; font-family: Theme.font-mono; font-size: 9.5px; font-weight: 700; color: Theme.muted; overflow: elide; }
+                                Text {
+                                    text: ResultState.vtl-hero-str;
+                                    font-family: Theme.font-mono; font-size: 14px; font-weight: 700; color: Theme.mint; overflow: elide;
+                                }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.divider; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text { text: I18n.s.exp-sig-snr; font-family: Theme.font-mono; font-size: 9.5px; font-weight: 700; color: Theme.muted; overflow: elide; }
+                                Text {
+                                    text: ResultState.snr-hero-str + " · " + ResultState.conf-text;
+                                    font-family: Theme.font-mono; font-size: 12.5px; font-weight: 700; color: Theme.text-secondary; overflow: elide;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text { text: I18n.s.exp-verdict; font-family: Theme.font-mono; font-size: 9.5px; font-weight: 700; color: Theme.muted; overflow: elide; }
+                                Text {
+                                    text: ResultState.primary-pct-str + " · " + ResultState.verdict-text;
+                                    font-family: Theme.font-mono; font-size: 12.5px; font-weight: 700;
+                                    color: ResultState.primary-pct-kind == 1 ? Theme.female : (ResultState.primary-pct-kind == 2 ? Theme.male : Theme.purple-txt);
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
 
                 Rectangle { height: 1px; background: Theme.divider; }
 
                 HorizontalLayout {
                     alignment: space-between;
                     spacing: 10px;
-                    Text {
-                        text: "★  " + I18n.s.coach-callout;
-                        color: Theme.text;
-                        font-size: 12px * min(Theme.scale, 1.25);
-                        font-weight: 600;
-                        vertical-alignment: center;
-                        wrap: word-wrap;
+                    HorizontalLayout {
                         horizontal-stretch: 1;
+                        spacing: 7px;
+                        VerticalLayout {
+                            alignment: center;
+                            StudioIcon { kind: "sparkle"; size: 14px; tint: Theme.gold; }
+                        }
+                        Text {
+                            text: I18n.s.coach-callout;
+                            color: Theme.text;
+                            font-size: 12px * min(Theme.scale, 1.25);
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
                     }
                     VerticalLayout {
                         alignment: center;
@@ -144,8 +215,8 @@ export component OverviewTab inherits VerticalLayout {
         spacing: Theme.card-gap;
 
         StudioCard {
-            bg: show-summary-prose ? Theme.sum-bg : Theme.card-bg;
-            bdr: show-summary-prose ? Theme.sum-border : Theme.card-border;
+            bg: Theme.card-grad;
+            bdr: show-summary-prose ? Theme.sum-border : Theme.rim-glass;
             VerticalLayout {
                 padding: 14px;
                 spacing: 10px;
@@ -181,13 +252,60 @@ export component OverviewTab inherits VerticalLayout {
                     font-size: 12.5px * Theme.scale;
                     wrap: word-wrap;
                 }
+                if !show-summary-prose: StudioCard {
+                    recessed: true;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1; min-width: 0px; spacing: 2px;
+                                Text { text: I18n.s.exp-f0-med; font-family: Theme.font-mono; font-size: 9px; font-weight: 700; color: Theme.muted; overflow: elide; }
+                                Text {
+                                    text: ResultState.note-hero-str != "" ? (ResultState.f0-hero-str + " (" + ResultState.note-hero-str + ")") : ResultState.f0-hero-str;
+                                    font-family: Theme.font-mono; font-size: 12.5px; font-weight: 700; color: Theme.text; overflow: elide;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1; min-width: 0px; spacing: 2px;
+                                Text { text: I18n.s.exp-est-vtl; font-family: Theme.font-mono; font-size: 9px; font-weight: 700; color: Theme.muted; overflow: elide; }
+                                Text { text: ResultState.vtl-hero-str; font-family: Theme.font-mono; font-size: 12.5px; font-weight: 700; color: Theme.mint; overflow: elide; }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.divider; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1; min-width: 0px; spacing: 2px;
+                                Text { text: I18n.s.exp-sig-snr; font-family: Theme.font-mono; font-size: 9px; font-weight: 700; color: Theme.muted; overflow: elide; }
+                                Text { text: ResultState.snr-hero-str + " · " + ResultState.conf-text; font-family: Theme.font-mono; font-size: 11.5px; font-weight: 700; color: Theme.text-secondary; overflow: elide; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1; min-width: 0px; spacing: 2px;
+                                Text { text: I18n.s.exp-verdict; font-family: Theme.font-mono; font-size: 9px; font-weight: 700; color: Theme.muted; overflow: elide; }
+                                Text {
+                                    text: ResultState.primary-pct-str + " · " + ResultState.verdict-text;
+                                    font-family: Theme.font-mono; font-size: 11.5px; font-weight: 700;
+                                    color: ResultState.primary-pct-kind == 1 ? Theme.female : (ResultState.primary-pct-kind == 2 ? Theme.male : Theme.purple-txt);
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
                 Rectangle { height: 1px; background: Theme.divider; }
-                Text {
-                    text: "★  " + I18n.s.coach-callout;
-                    color: Theme.text;
-                    font-size: 12px * Theme.scale;
-                    font-weight: 600;
-                    wrap: word-wrap;
+                HorizontalLayout {
+                    spacing: 7px;
+                    VerticalLayout { alignment: center; StudioIcon { kind: "sparkle"; size: 13px; tint: Theme.gold; } }
+                    Text {
+                        text: I18n.s.coach-callout;
+                        color: Theme.text;
+                        font-size: 12px * Theme.scale;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
                 }
                 StudioButton {
                     label: coaching-cta-label;
@@ -258,6 +376,7 @@ export component OverviewTab inherits VerticalLayout {
         spacing: 12px;
         for p in pillars: PillarCard {
             p: p;
+            selected: ResultState.hovered-pillar-idx == p.index;
             show-norms: root.show-norms;
             anim-t: ResultState.pillar-anim-t;
             compact: true;

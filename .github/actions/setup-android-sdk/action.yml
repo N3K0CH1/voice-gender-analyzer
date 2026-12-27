@@ -10,11 +10,31 @@ runs:
         distribution: temurin
         java-version: '17'
 
+    - name: Resolve Android SDK Path
+      id: sdk
+      shell: bash
+      run: |
+        SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+        if [ -z "$SDK" ]; then
+          echo "ERROR: Neither ANDROID_HOME nor ANDROID_SDK_ROOT is set" >&2
+          exit 1
+        fi
+        echo "dir=$SDK" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Android API 35, Build-Tools 35.0.0 & NDK r30
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: |
+          ${{ steps.sdk.outputs.dir }}/platforms/android-35
+          ${{ steps.sdk.outputs.dir }}/build-tools/35.0.0
+          ${{ steps.sdk.outputs.dir }}/ndk/30.0.16248370
+        key: ${{ runner.os }}-android-sdk-35-bt35.0.0-ndk30.0.16248370-v1
+
     - name: Ensure Android API 35, Build-Tools 35.0.0 & NDK r30 (Skia ABI)
       shell: bash
       run: |
         set -euo pipefail
-        SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+        SDK="${{ steps.sdk.outputs.dir }}"
         SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
         NDK_VER="30.0.16248370"
         NDK_DIR="$SDK/ndk/$NDK_VER"
@@ -26,7 +46,14 @@ runs:
           set +o pipefail
           yes | "$SDKMGR" --licenses >/dev/null
           set -o pipefail
-          "$SDKMGR" "${PKGS[@]}"
+          for attempt in 1 2 3; do
+            if "$SDKMGR" "${PKGS[@]}"; then
+              break
+            fi
+            [ "$attempt" -eq 3 ] && exit 1
+            echo "sdkmanager attempt $attempt failed; retrying in 5s..." >&2
+            sleep 5
+          done
         fi
         {
           echo "ANDROID_NDK=$NDK_DIR"

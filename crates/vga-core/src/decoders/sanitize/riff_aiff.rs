@@ -1,32 +1,44 @@
 //! Defensive RIFF/ADPCM WAV and AIFF/AIFC container pre-validators for Symphonia 0.5.5.
 
-#[cfg(feature = "full-codecs")]
 use crate::decoders::wav::{rd_u16le, rd_u32le};
 
-#[cfg(feature = "full-codecs")]
-pub(super) fn validate_adpcm_wav(buf: &[u8]) -> Option<usize> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AdpcmWavCheck {
+    Valid(usize),
+    UnsupportedCodec,
+    Malformed,
+}
+
+const KS_GUID_TAIL: [u8; 14] = [
+    0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71, 0x00, 0x00,
+];
+
+pub(super) fn validate_adpcm_wav(buf: &[u8]) -> AdpcmWavCheck {
     if buf.len() < 44 || &buf[0..4] != b"RIFF" || &buf[8..12] != b"WAVE" {
-        return None;
+        return AdpcmWavCheck::Malformed;
     }
     let riff_len = rd_u32le(&buf[4..8]) as usize;
-    let end = 8usize.checked_add(riff_len)?;
+    let Some(end) = 8usize.checked_add(riff_len) else {
+        return AdpcmWavCheck::Malformed;
+    };
     if riff_len < 4 || end > buf.len() {
-        return None;
+        return AdpcmWavCheck::Malformed;
     }
     let mut pos = 12usize;
     let mut saw_adpcm_fmt = false;
+    let mut saw_other_fmt = false;
     let mut saw_data = false;
     let mut chunks = 0usize;
     while pos + 8 <= end {
         chunks += 1;
         if chunks > 256 {
-            return None;
+            return AdpcmWavCheck::Malformed;
         }
         let cid = &buf[pos..pos + 4];
         let csz = rd_u32le(&buf[pos + 4..pos + 8]) as usize;
         pos += 8;
         if csz > end.saturating_sub(pos) {
-            return None;
+            return AdpcmWavCheck::Malformed;
         }
         if cid == b"LIST" {
             // Validate RIFF LIST framing strictly (including ffmpeg's LIST/INFO/ISFT tags) while
@@ -34,7 +46,7 @@ pub(super) fn validate_adpcm_wav(buf: &[u8]) -> Option<usize> {
             // Reject odd-length LIST chunks because Symphonia's ChunksReader::finish() + outer
             // riff_chunks.next() double-pad odd LIST chunks and desync subsequent chunks.
             if (csz & 1) != 0 || !(4..=1024 * 1024).contains(&csz) {
-                return None;
+                return AdpcmWavCheck::Malformed;
             }
             let list_end = pos + csz;
             let is_info = &buf[pos..pos + 4] == b"INFO";
@@ -44,67 +56,90 @@ pub(super) fn validate_adpcm_wav(buf: &[u8]) -> Option<usize> {
             while lp + 8 <= list_end {
                 sub_chunks += 1;
                 if sub_chunks > 64 {
-                    return None;
+                    return AdpcmWavCheck::Malformed;
                 }
                 let sub_len = rd_u32le(&buf[lp + 4..lp + 8]) as usize;
                 lp += 8;
                 if sub_len > list_end.saturating_sub(lp) {
-                    return None;
+                    return AdpcmWavCheck::Malformed;
                 }
                 if is_info {
                     if sub_len > 64 * 1024 {
-                        return None;
+                        return AdpcmWavCheck::Malformed;
                     }
                     info_bytes = info_bytes.saturating_add(sub_len);
                     if info_bytes > 256 * 1024 {
-                        return None;
+                        return AdpcmWavCheck::Malformed;
                     }
                 }
                 let sub_adv = sub_len.saturating_add(sub_len & 1);
                 if sub_adv > list_end.saturating_sub(lp) {
-                    return None;
+                    return AdpcmWavCheck::Malformed;
                 }
                 lp += sub_adv;
             }
             // Require exact end-of-LIST alignment (no trailing partial header or stray pad byte)
             if lp != list_end {
-                return None;
+                return AdpcmWavCheck::Malformed;
             }
         } else if cid == b"fmt " {
-            if csz < 20 {
-                return None;
+            if csz < 16 {
+                return AdpcmWavCheck::Malformed;
             }
             let fmt_tag = rd_u16le(&buf[pos..pos + 2]);
-            let ch = rd_u16le(&buf[pos + 2..pos + 4]);
-            let sr = rd_u32le(&buf[pos + 4..pos + 8]);
-            let block_align = rd_u16le(&buf[pos + 12..pos + 14]);
-            let bits = rd_u16le(&buf[pos + 14..pos + 16]);
-            let extra_size = rd_u16le(&buf[pos + 16..pos + 18]) as usize;
-            // Require exact fmt chunk size match so Symphonia ChunksReader cannot desync
-            if 18usize.saturating_add(extra_size) != csz {
-                return None;
-            }
-            if ch == 0 || ch > 2 || !(4000..=384_000).contains(&sr) || bits != 4 {
-                return None;
-            }
-            let valid_adpcm = match fmt_tag {
-                0x0011 => {
-                    extra_size == 2
-                        && block_align >= 4 * ch
-                        && block_align <= 8191 + 4 * ch
-                        && (ch == 1 || (block_align - 8).is_multiple_of(8))
+            if !matches!(fmt_tag, 0x0002 | 0x0011) {
+                let ch = rd_u16le(&buf[pos + 2..pos + 4]);
+                let sr = rd_u32le(&buf[pos + 4..pos + 8]);
+                if fmt_tag == 0 || ch == 0 || ch > 32 || !(4000..=384_000).contains(&sr) {
+                    return AdpcmWavCheck::Malformed;
                 }
-                0x0002 => {
-                    extra_size >= 32
-                        && block_align >= 7 * ch
-                        && block_align <= 8191 + 7 * ch
+                // Standard PCM/Float/A-law/u-law tags are natively decoded by `try_decode_wav`;
+                // if we reached here, the PCM/IEEE/G.711 header or payload was malformed!
+                let is_native_tag = matches!(fmt_tag, 1 | 3 | 6 | 7)
+                    || (fmt_tag == 0xFFFE
+                        && csz >= 40
+                        && buf[pos + 26..pos + 38] == KS_GUID_TAIL[..12]
+                        && matches!(rd_u16le(&buf[pos + 24..pos + 26]), 1 | 3 | 6 | 7));
+                if is_native_tag {
+                    return AdpcmWavCheck::Malformed;
                 }
-                _ => false,
-            };
-            if !valid_adpcm {
-                return None;
+                // Structurally valid non-PCM/non-ADPCM WAV codec (e.g. MP3/GSM/Opus-in-WAV)
+                saw_other_fmt = true;
+            } else {
+                if csz < 20 {
+                    return AdpcmWavCheck::Malformed;
+                }
+                let ch = rd_u16le(&buf[pos + 2..pos + 4]);
+                let sr = rd_u32le(&buf[pos + 4..pos + 8]);
+                let block_align = rd_u16le(&buf[pos + 12..pos + 14]);
+                let bits = rd_u16le(&buf[pos + 14..pos + 16]);
+                let extra_size = rd_u16le(&buf[pos + 16..pos + 18]) as usize;
+                // Require exact fmt chunk size match so Symphonia ChunksReader cannot desync
+                if 18usize.saturating_add(extra_size) != csz {
+                    return AdpcmWavCheck::Malformed;
+                }
+                if ch == 0 || ch > 2 || !(4000..=384_000).contains(&sr) || bits != 4 {
+                    return AdpcmWavCheck::Malformed;
+                }
+                let valid_adpcm = match fmt_tag {
+                    0x0011 => {
+                        extra_size == 2
+                            && block_align >= 4 * ch
+                            && block_align <= 8191 + 4 * ch
+                            && (ch == 1 || (block_align - 8).is_multiple_of(8))
+                    }
+                    0x0002 => {
+                        extra_size >= 32
+                            && block_align >= 7 * ch
+                            && block_align <= 8191 + 7 * ch
+                    }
+                    _ => false,
+                };
+                if !valid_adpcm {
+                    return AdpcmWavCheck::Malformed;
+                }
+                saw_adpcm_fmt = true;
             }
-            saw_adpcm_fmt = true;
         } else if cid == b"data" && csz > 0 {
             saw_data = true;
         }
@@ -115,9 +150,11 @@ pub(super) fn validate_adpcm_wav(buf: &[u8]) -> Option<usize> {
         pos += adv;
     }
     if saw_adpcm_fmt && saw_data {
-        Some(end)
+        AdpcmWavCheck::Valid(end)
+    } else if saw_other_fmt && !saw_adpcm_fmt && saw_data {
+        AdpcmWavCheck::UnsupportedCodec
     } else {
-        None
+        AdpcmWavCheck::Malformed
     }
 }
 

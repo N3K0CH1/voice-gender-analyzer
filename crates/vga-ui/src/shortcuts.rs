@@ -200,12 +200,12 @@ pub fn route_shortcut(ctx: &ShortcutContext, key: &str, ctrl: bool) -> ShortcutA
         "right" if ctx.mode == 1 && !ctx.focus_mode => ShortcutAction::SeekRelative(2.0),
         "[" if ctx.mode == 1 && !ctx.focus_mode => ShortcutAction::PrevTake,
         "]" if ctx.mode == 1 && !ctx.focus_mode => ShortcutAction::NextTake,
-        "1" => ShortcutAction::SelectTab(0),
-        "2" => ShortcutAction::SelectTab(1),
-        "3" => ShortcutAction::SelectTab(2),
-        "4" => ShortcutAction::SelectTab(3),
-        "5" => ShortcutAction::SelectTab(4),
-        "6" => ShortcutAction::SelectTab(5),
+        "1" if !ctx.focus_mode && ctx.mode != 3 && ctx.has_result => ShortcutAction::SelectTab(0),
+        "2" if !ctx.focus_mode && ctx.mode != 3 && ctx.has_result => ShortcutAction::SelectTab(1),
+        "3" if !ctx.focus_mode && ctx.mode != 3 && ctx.has_result => ShortcutAction::SelectTab(2),
+        "4" if !ctx.focus_mode && ctx.mode != 3 && ctx.has_result => ShortcutAction::SelectTab(3),
+        "5" if !ctx.focus_mode && ctx.mode != 3 && ctx.has_result => ShortcutAction::SelectTab(4),
+        "6" if !ctx.focus_mode && ctx.mode != 3 && ctx.has_result => ShortcutAction::SelectTab(5),
         _ => ShortcutAction::None,
     }
 }

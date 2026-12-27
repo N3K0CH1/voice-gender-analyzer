@@ -95,9 +95,13 @@ void main() {
     float bLineHi = invStep(isHc ? 0.018 : 0.012, 0.002, abs(uv.y - bandHi)) * dash;
     acc = overW(acc, bandCol, max(bLineLo, bLineHi) * (isHc ? 0.90 : mix(0.38, 0.45, dMix)));
 
-    // 2. Subtle horizontal instrument gridlines
-    for (int g = 1; g <= 3; g++) {
-        float gy = padBot + plotH * (float(g) * 0.25);
+    // 2. Subtle horizontal instrument gridlines aligned to 90 / 165 / 260 Hz (70..320 Hz scale)
+    float guideFracs[3];
+    guideFracs[0] = 0.08;
+    guideFracs[1] = 0.38;
+    guideFracs[2] = 0.76;
+    for (int g = 0; g < 3; g++) {
+        float gy = padBot + plotH * guideFracs[g];
         float gDash = step(0.55, fract(uv.x * 38.0));
         float gln = invStep(0.009, 0.001, abs(uv.y - gy)) * gDash;
         vec3 gCol = isHc

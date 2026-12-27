@@ -42,10 +42,14 @@ pub(crate) struct GlResources {
     pub(crate) retired_targets: Vec<(u8, OffscreenTarget)>,
 }
 
-fn lerp_atmosphere_triad(accent_index: u32, dark_blend: f32) -> ([f32; 3], [f32; 3], [f32; 3]) {
+fn lerp_atmosphere_triad(
+    accent_index: u32,
+    dark_blend: f32,
+    high_contrast: bool,
+) -> ([f32; 3], [f32; 3], [f32; 3]) {
     let atmo = StudioAtmosphere::from_index(accent_index);
-    let (la, lb, lc) = atmo.triad_f32(false, false);
-    let (da, db, dc) = atmo.triad_f32(true, false);
+    let (la, lb, lc) = atmo.triad_f32(false, high_contrast);
+    let (da, db, dc) = atmo.triad_f32(true, high_contrast);
     let dm = dark_blend.clamp(0.0, 1.0);
     let lerp3 = |l: [f32; 3], d: [f32; 3]| -> [f32; 3] {
         [
@@ -157,9 +161,14 @@ pub(crate) unsafe fn render_all_fbo_canvases(
             uc.u_live.as_ref(),
             if scene.live_active { 1.0 } else { 0.0 },
         );
+        gl.uniform_1_f32(
+            uc.u_analyzing.as_ref(),
+            if scene.analyzing { 1.0 } else { 0.0 },
+        );
         gl.uniform_1_f32(uc.u_alert.as_ref(), scene.alert_blend);
         gl.uniform_1_f32(uc.u_alert_ag.as_ref(), scene.alert_agitation);
-        let (atmo_a, atmo_b, atmo_c) = lerp_atmosphere_triad(scene.accent_index, scene.dark_blend);
+        let (atmo_a, atmo_b, atmo_c) =
+            lerp_atmosphere_triad(scene.accent_index, scene.dark_blend, scene.high_contrast);
         gl.uniform_3_f32(uc.u_atmo_a.as_ref(), atmo_a[0], atmo_a[1], atmo_a[2]);
         gl.uniform_3_f32(uc.u_atmo_b.as_ref(), atmo_b[0], atmo_b[1], atmo_b[2]);
         gl.uniform_3_f32(uc.u_atmo_c.as_ref(), atmo_c[0], atmo_c[1], atmo_c[2]);
@@ -207,19 +216,26 @@ pub(crate) unsafe fn render_all_fbo_canvases(
             let ur = &res.u_ribbon;
             let mut norm_samples = [-1.0f32; 64];
             let src_len = scene.pitch_ribbon_samples.len();
-            if src_len > 0 {
+            if src_len >= 2 {
                 for (i, dst) in norm_samples.iter_mut().enumerate() {
-                    let idx = if src_len == 1 {
-                        0
-                    } else {
-                        (i * (src_len - 1)) / 63
-                    };
+                    let idx = (i * (src_len - 1)) / 63;
                     let raw = scene.pitch_ribbon_samples[idx.min(src_len - 1)];
                     *dst = if raw.is_finite() && raw >= 0.0 {
                         raw.clamp(0.0, 1.0)
                     } else {
                         -1.0
                     };
+                }
+            } else {
+                // Graceful resting harmonic wave when idle (frozen in High Contrast), matching tiny-skia
+                let [lo, hi] = scene.pitch_goal_band;
+                let mid_y = (lo + hi) * 0.5;
+                let phase_t = if scene.high_contrast { 0.0 } else { scene.time_secs };
+                for (i, dst) in norm_samples.iter_mut().enumerate() {
+                    let u = i as f32 / 63.0;
+                    let wave = (u * std::f32::consts::TAU * 2.0 + phase_t * 1.4).sin() * 0.08
+                        + (u * std::f32::consts::TAU * 4.0 - phase_t * 0.9).cos() * 0.03;
+                    *dst = (mid_y + wave).clamp(0.08, 0.92);
                 }
             }
             gl.uniform_1_f32(ur.u_time.as_ref(), scene.time_secs);
@@ -257,7 +273,14 @@ pub(crate) unsafe fn render_all_fbo_canvases(
                 spos[i * 4] = st.x;
                 spos[i * 4 + 1] = 1.0 - st.y;
                 spos[i * 4 + 2] = st.size;
-                spos[i * 4 + 3] = if st.in_goal { 1.0 } else { 0.0 };
+                let mut flags = 0.0f32;
+                if st.in_goal {
+                    flags += 1.0;
+                }
+                if st.is_baseline {
+                    flags += 2.0;
+                }
+                spos[i * 4 + 3] = flags;
                 let rgb = if st.in_goal {
                     if scene.high_contrast {
                         if scene.dark_mode {
@@ -296,6 +319,7 @@ pub(crate) unsafe fn render_all_fbo_canvases(
             gl.uniform_1_f32(us.u_energy.as_ref(), scene.voice_energy);
             gl.uniform_1_f32(us.u_record.as_ref(), scene.record_flare);
             gl.uniform_1_f32(us.u_alert.as_ref(), scene.alert_blend);
+            gl.uniform_1_f32(us.u_goal_mode.as_ref(), scene.goal_mode as f32);
             let obs_band = observatory_goal_band_for_mode(scene.goal_mode);
             gl.uniform_2_f32(us.u_goal_band.as_ref(), obs_band[0], obs_band[1]);
             gl.uniform_2_f32(
@@ -370,7 +394,8 @@ pub(crate) unsafe fn render_atmosphere_underlay(
             scene.overlay.cursor_norm[0],
             scene.overlay.cursor_norm[1],
         );
-        let (ca, cb, cc) = lerp_atmosphere_triad(scene.accent_index, scene.dark_blend);
+        let (ca, cb, cc) =
+            lerp_atmosphere_triad(scene.accent_index, scene.dark_blend, scene.high_contrast);
         gl.uniform_1_f32(ua.u_accent.as_ref(), scene.accent_index as f32);
         gl.uniform_3_f32(ua.u_atmo_a.as_ref(), ca[0], ca[1], ca[2]);
         gl.uniform_3_f32(ua.u_atmo_b.as_ref(), cb[0], cb[1], cb[2]);

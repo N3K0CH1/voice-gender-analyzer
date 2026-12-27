@@ -136,3 +136,42 @@ pub(crate) fn new_scaled_pixmap(
 pub(crate) fn fin_hover(hover_xy: Option<(f32, f32)>) -> Option<(f32, f32)> {
     hover_xy.filter(|(x, y)| x.is_finite() && y.is_finite())
 }
+
+/// O(log N) nearest voiced `PitchPt` lookup on monotonic `pitch_curve` within `±max_dt` seconds,
+/// falling back gracefully to a linear scan on tiny or non-monotonic/adversarial inputs.
+pub(crate) fn nearest_voiced_f0(
+    pts: &[vga_core::PitchPt],
+    target_t: f64,
+    max_dt: f64,
+) -> Option<(f64, f64)> {
+    if pts.is_empty() || !target_t.is_finite() || !max_dt.is_finite() {
+        return None;
+    }
+    let can_bsearch = pts.len() > 32
+        && pts[0].t.is_finite()
+        && pts[pts.len() - 1].t.is_finite()
+        && pts[pts.len() - 1].t >= pts[0].t;
+    let slice = if can_bsearch {
+        let lo = target_t - max_dt;
+        let start = pts.partition_point(|p| p.t.is_finite() && p.t < lo);
+        &pts[start..]
+    } else {
+        pts
+    };
+    let mut best: Option<(f64, f64)> = None;
+    let mut best_dt = max_dt;
+    for pt in slice {
+        if !pt.t.is_finite() || !pt.f0.is_finite() {
+            continue;
+        }
+        if can_bsearch && pt.t > target_t + max_dt {
+            break;
+        }
+        let dt = (pt.t - target_t).abs();
+        if dt < best_dt && pt.f0 > 0.0 {
+            best_dt = dt;
+            best = Some((pt.t, pt.f0));
+        }
+    }
+    best
+}

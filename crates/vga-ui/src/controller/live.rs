@@ -1,25 +1,33 @@
 //! Live Microphone Monitor capture control, 100ms DSP tick, 24-LED level meter,
 //! Champagne Gold >= 3.0s Goal Lock-In streak tracking, and Focus Mirror live Pitch Ribbon feed.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 
 use slint::{ComponentHandle, SharedString};
 use vga_app::LIVE_SR;
 use vga_charts::{render_live_charts_scaled, LiveHistoryPoint};
 use vga_core::{
     desk_str, eval_live_buffer, ext_str, fmt_c_template, fmt_mm_ss_tenths, hz_to_note, lang_idx,
-    ui_str, FmtArg, DS_GOAL_LBL, DS_LIVE_PITCH, DS_LIVE_RES, DS_ONB_FEMALE, DS_ONB_MALE,
-    DS_ONB_NB, DS_SIG_GOOD, DS_SIG_HOT, DS_SIG_LOW, DS_SIG_READY, DS_SIG_SILENT, U_AUTOSTOP_FMT,
-    U_ELAPSED_WORD, U_INPUT_WORD, U_LISTENING, U_LIVE_WAIT, U_NO_MIC, U_SYS_DEF, U_VOICED_WORD,
-    X_STREAK_IN_GOAL,
+    ui_str, FmtArg, LiveSnapshot, DS_GOAL_LBL, DS_LIVE_PITCH, DS_LIVE_RES, DS_ONB_FEMALE,
+    DS_ONB_MALE, DS_ONB_NB, DS_SIG_GOOD, DS_SIG_HOT, DS_SIG_LOW, DS_SIG_READY, DS_SIG_SILENT,
+    U_AUTOSTOP_FMT, U_ELAPSED_WORD, U_INPUT_WORD, U_LISTENING, U_LIVE_WAIT, U_NO_MIC, U_SYS_DEF,
+    U_VOICED_WORD, X_STREAK_IN_GOAL,
 };
 
 use super::{DirtyFlags, StudioController, StudioMode};
 use crate::chart_cache::live_dims;
 use crate::host::PlatformHost;
 use crate::motion::is_female_pct_in_goal;
-use crate::ui_model::rendered_to_slint_image;
+use crate::ui_model::{format_primary_pct, rendered_to_slint_image};
 use crate::{AppWindow, ResultState};
+
+struct AtomicFlagReset(Arc<AtomicBool>);
+impl Drop for AtomicFlagReset {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
 
 impl<H: PlatformHost> StudioController<H> {
     pub fn start_live_recording(&mut self, ui: &AppWindow) {
@@ -27,6 +35,8 @@ impl<H: PlatformHost> StudioController<H> {
             return;
         }
         self.stop_playback_now();
+        self.export_rx = None;
+        self.drop_queue.clear();
         self.clear_hovers();
         self.clear_live_capture_state();
         let cap = self.host.capture_shared();
@@ -60,6 +70,7 @@ impl<H: PlatformHost> StudioController<H> {
     }
 
     pub fn cancel_or_leave_live(&mut self, ui: &AppWindow) {
+        self.drop_queue.clear();
         if self.is_capturing_effective() {
             self.host.stop_live_mic();
             self.clear_live_capture_state();
@@ -78,16 +89,36 @@ impl<H: PlatformHost> StudioController<H> {
         self.transition_mode(target, ui);
     }
 
-    pub fn tick_100ms(&mut self, ui: &AppWindow) {
-        if (self.mode != StudioMode::Live && !self.focus_mode) || !self.is_capturing_effective() {
-            return;
+    pub fn poll_live_dsp_worker(&mut self, ui: &AppWindow) -> bool {
+        let Some(ref rx) = self.live_dsp_rx else {
+            return false;
+        };
+        let msg = match rx.try_recv() {
+            Ok(v) => v,
+            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.live_dsp_rx = None;
+                return false;
+            }
+        };
+        self.live_dsp_rx = None;
+        let (snap, total_elapsed_s, gen) = msg;
+        if gen != self.live_capture_gen
+            || !self.is_capturing_effective()
+            || (self.mode != StudioMode::Live && !self.focus_mode)
+        {
+            return false;
         }
-        let cap = self.host.capture_shared();
-        let (tail_pcm, total_elapsed_s) = cap.snapshot_tail_10s();
-        if tail_pcm.len() < 1024 {
-            return;
-        }
-        let mut snap = eval_live_buffer(&tail_pcm, LIVE_SR, self.prefs.gate_multiplier());
+        self.apply_live_snapshot(snap, total_elapsed_s, ui);
+        true
+    }
+
+    fn apply_live_snapshot(
+        &mut self,
+        mut snap: LiveSnapshot,
+        total_elapsed_s: f64,
+        ui: &AppWindow,
+    ) {
         snap.elapsed_s = total_elapsed_s;
         let dt = (total_elapsed_s - self.live_last_elapsed_s).clamp(0.0, 0.5);
         if total_elapsed_s <= 10.0 {
@@ -153,6 +184,42 @@ impl<H: PlatformHost> StudioController<H> {
         }
     }
 
+    pub fn tick_100ms(&mut self, ui: &AppWindow) {
+        self.poll_live_dsp_worker(ui);
+        if (self.mode != StudioMode::Live && !self.focus_mode) || !self.is_capturing_effective() {
+            return;
+        }
+        let cap = self.host.capture_shared();
+        let (tail_pcm, total_elapsed_s) = cap.snapshot_tail_10s();
+        if tail_pcm.len() < 1024 {
+            return;
+        }
+        let gate = self.prefs.gate_multiplier();
+        if !self.host.async_background_workers() {
+            let snap = eval_live_buffer(&tail_pcm, LIVE_SR, gate);
+            self.apply_live_snapshot(snap, total_elapsed_s, ui);
+            return;
+        }
+        if self
+            .live_dsp_busy
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        let busy = Arc::clone(&self.live_dsp_busy);
+        let gen = self.live_capture_gen;
+        let ui_weak = ui.as_weak();
+        let (tx, rx) = mpsc::channel();
+        self.live_dsp_rx = Some(rx);
+        std::thread::spawn(move || {
+            let _guard = AtomicFlagReset(busy);
+            let snap = eval_live_buffer(&tail_pcm, LIVE_SR, gate);
+            let _ = tx.send((snap, total_elapsed_s, gen));
+            let _ = ui_weak.upgrade_in_event_loop(|ui| ui.invoke_wake_worker());
+        });
+    }
+
     pub fn sync_live_meter(&self, ui: &AppWindow) {
         let li = lang_idx(&self.prefs.lang);
         let active = self.is_capturing_effective();
@@ -202,6 +269,14 @@ impl<H: PlatformHost> StudioController<H> {
             ui.set_live_female_str(SharedString::from(format!("{:.1}%", snap.overall_female_pct)));
             ui.set_live_male_str(SharedString::from(format!("{:.1}%", snap.overall_male_pct)));
             if active {
+                let (p_str, p_val, p_kind) = format_primary_pct(
+                    snap.overall_female_pct,
+                    snap.overall_male_pct,
+                    self.goal_mode_code(),
+                );
+                res_g.set_primary_pct_str(SharedString::from(p_str));
+                res_g.set_primary_pct_val(p_val);
+                res_g.set_primary_pct_kind(p_kind);
                 res_g.set_verdict_kind(if snap.overall_female_pct >= 60.0 {
                     1
                 } else if snap.overall_male_pct >= 60.0 {
@@ -214,6 +289,9 @@ impl<H: PlatformHost> StudioController<H> {
             ui.set_live_female_str(SharedString::from("--"));
             ui.set_live_male_str(SharedString::from("--"));
             if active {
+                res_g.set_primary_pct_str(SharedString::from("--"));
+                res_g.set_primary_pct_val(50.0);
+                res_g.set_primary_pct_kind(3);
                 res_g.set_verdict_kind(3);
             }
         }
@@ -319,18 +397,21 @@ impl<H: PlatformHost> StudioController<H> {
             let scale = self.chart_scale(ui);
             let (lw, lh) = live_dims(self.is_narrow_charts(ui));
             let hist_vec: Vec<LiveHistoryPoint> = self.live_hist.iter().copied().collect();
-            let img = vga_charts::palette::with_high_contrast(self.prefs.high_contrast, || {
-                render_live_charts_scaled(
-                    &hist_vec,
-                    snap,
-                    &self.prefs.identity,
-                    &self.prefs.lang,
-                    self.prefs.dark,
-                    lw,
-                    lh,
-                    scale,
-                    false,
-                )
+            let atmo = self.studio_atmosphere();
+            let img = vga_charts::palette::with_atmosphere(atmo, || {
+                vga_charts::palette::with_high_contrast(self.prefs.high_contrast, || {
+                    render_live_charts_scaled(
+                        &hist_vec,
+                        snap,
+                        &self.prefs.identity,
+                        &self.prefs.lang,
+                        self.prefs.dark,
+                        lw,
+                        lh,
+                        scale,
+                        false,
+                    )
+                })
             });
             ui.set_live_charts_image(rendered_to_slint_image(img));
         }

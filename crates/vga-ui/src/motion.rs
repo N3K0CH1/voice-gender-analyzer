@@ -511,11 +511,11 @@ impl MotionEngine {
             || !self.flare_spring.is_settled()
             || !self.focus_spring.is_settled()
             || !self.drag_spring.is_settled();
+        let ambient_allowed = !self.scene.high_contrast && self.scene.glow_scale > 0.01;
         let continuous = self.scene.live_active
             || self.scene.playing
             || self.scene.analyzing
-            || self.scene.starmap_active
-            || self.scene.focus_mode;
+            || (ambient_allowed && (self.scene.starmap_active || self.scene.focus_mode));
         fx_active || springs_moving || continuous || self.idle_secs < 3.0
     }
 
@@ -601,11 +601,11 @@ impl MotionEngine {
         }
 
         // Track calm idle countdown for 0 Hz idle freeze
+        let ambient_allowed = !self.scene.high_contrast && self.scene.glow_scale > 0.01;
         let actively_driven = self.scene.live_active
             || self.scene.playing
             || self.scene.analyzing
-            || self.scene.starmap_active
-            || self.scene.focus_mode
+            || (ambient_allowed && (self.scene.starmap_active || self.scene.focus_mode))
             || self.scene.overlay.shockwave_active
             || self.scene.overlay.supernova_active
             || self.alert_hold_secs > 0.0
@@ -700,7 +700,13 @@ pub fn compute_satellites_layout(scene: &VisualSceneState) -> SatelliteProjectio
         color_hi[i * 4] = sat.rgb[0];
         color_hi[i * 4 + 1] = sat.rgb[1];
         color_hi[i * 4 + 2] = sat.rgb[2];
-        color_hi[i * 4 + 3] = if sat.highlighted { 1.0 } else { 0.0 };
+        color_hi[i * 4 + 3] = if sat.highlighted {
+            1.0
+        } else if sat.measured {
+            0.5
+        } else {
+            0.0
+        };
         if sat.highlighted {
             any_hover = 1.0;
         }

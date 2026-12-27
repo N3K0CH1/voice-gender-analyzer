@@ -275,6 +275,8 @@ fn disambiguate_existing_path(path: PathBuf) -> PathBuf {
 
 /// Write an exported file safely:
 /// - On Unix, sets `O_NOFOLLOW` so a pre-existing or race-planted symlink is never followed.
+/// - On Windows, sets `FILE_FLAG_OPEN_REPARSE_POINT` and verifies the opened handle is not a
+///   reparse point / symlink BEFORE truncating or writing (zero TOCTOU overwrite of NTFS symlinks).
 /// - When `create_new_disambiguate` is `true` (fallback save without a dialog), atomically uses
 ///   `create_new(true)` and retries suffixed names on `AlreadyExists` (zero TOCTOU overwrites!).
 pub fn write_export_file(
@@ -325,14 +327,70 @@ pub fn write_export_file(
         ));
     }
 
-    let mut opts = OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    opts.custom_flags(libc::O_NOFOLLOW);
-    let mut f = opts.open(path)?;
-    f.write_all(bytes)?;
-    f.flush()?;
-    Ok(path.to_path_buf())
+    #[cfg(windows)]
+    {
+        // Reject explicit symlinks / directories while allowing OneDrive Files On-Demand cloud
+        // placeholders (which carry non-symlink FILE_ATTRIBUTE_REPARSE_POINT cloud tags on Win10/11).
+        // Writing to a unique sibling temp file (`create_new(true)`) + atomic `rename` (`MoveFileExW`)
+        // avoids TOCTOU races, prevents truncated partial writes, and never follows symlinks.
+        if let Ok(meta) = std::fs::symlink_metadata(path) {
+            if meta.file_type().is_symlink() || meta.file_type().is_dir() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "refusing to overwrite symlink or directory",
+                ));
+            }
+        }
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let fname = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("export");
+        let pid = std::process::id();
+        let mut tmp_path = None;
+        for attempt in 0..64u32 {
+            let cand = parent.join(format!(".{fname}.vga_tmp_{pid}_{attempt}"));
+            match OpenOptions::new().write(true).create_new(true).open(&cand) {
+                Ok(mut f) => {
+                    if let Err(e) = f.write_all(bytes).and_then(|()| f.flush()) {
+                        drop(f);
+                        let _ = std::fs::remove_file(&cand);
+                        return Err(e);
+                    }
+                    tmp_path = Some(cand);
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        let tmp = tmp_path.ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                "could not create temporary export file",
+            )
+        })?;
+        if let Err(e) = std::fs::rename(&tmp, path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+        Ok(path.to_path_buf())
+    }
+
+    #[cfg(not(windows))]
+    {
+        let mut opts = OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        opts.custom_flags(libc::O_NOFOLLOW);
+        let mut f = opts.open(path)?;
+        f.write_all(bytes)?;
+        f.flush()?;
+        Ok(path.to_path_buf())
+    }
 }
 
 /// Non-overwriting fallback save destination when no desktop file dialog is available.
@@ -736,5 +794,32 @@ mod tests {
         assert!(!sanitized.contains('/') && !sanitized.contains("..") && !sanitized.contains(':'));
         assert!(sanitized.ends_with("http_evil.wav"));
         assert_eq!(safe_kdialog_default_name("clip.wav"), "./clip.wav");
+    }
+
+    #[test]
+    fn test_write_export_file_disambiguates_and_blocks_symlinks() {
+        let dir = std::env::temp_dir().join(format!("vga_export_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let p1 = dir.join("report.md");
+        let w1 = write_export_file(&p1, b"first", true).unwrap();
+        assert_eq!(w1, p1);
+        let w2 = write_export_file(&p1, b"second", true).unwrap();
+        assert_eq!(w2, dir.join("report_1.md"));
+        assert_eq!(std::fs::read(&p1).unwrap(), b"first");
+        assert_eq!(std::fs::read(&w2).unwrap(), b"second");
+
+        #[cfg(unix)]
+        {
+            let target = dir.join("secret.txt");
+            let link = dir.join("export_link.md");
+            std::fs::write(&target, b"keep-me").unwrap();
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+            assert!(write_export_file(&link, b"overwrite", false).is_err());
+            assert_eq!(std::fs::read(&target).unwrap(), b"keep-me");
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

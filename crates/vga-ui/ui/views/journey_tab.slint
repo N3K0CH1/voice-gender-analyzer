@@ -15,16 +15,20 @@ component JourneyTakeRow inherits Rectangle {
     private property <color> row-accent: item.in-goal
         ? Theme.gold
         : (item.verdict-kind == 1 ? Theme.female : (item.verdict-kind == 2 ? Theme.male : Theme.purple-txt));
+    private property <bool> is-sky-hovered: ResultState.hovered-journey-idx == item.index;
     private property <float> grasp: item.is-active ? 1.0 : 0.0;
     animate grasp { duration: Theme.motion-enabled ? 280ms : 0ms; easing: cubic-bezier(0.34, 1.38, 0.64, 1.0); }
 
     border-radius: 12px;
-    background: item.is-active
-        ? Theme.card-selected
-        : (row-ta.has-hover ? Theme.card-hover : transparent);
-    border-width: item.is-active ? 1px : 0px;
-    border-color: item.is-active ? root.row-accent.with-alpha(0.55) : transparent;
-    animate background { duration: Theme.motion-enabled ? 140ms : 0ms; easing: ease-out; }
+    background: row-ta.pressed
+        ? Theme.btn-glass-pressed-grad
+        : (item.is-active
+            ? Theme.card-selected-grad
+            : ((row-ta.has-hover || root.is-sky-hovered) ? Theme.card-hover-grad : transparent));
+    border-width: (item.is-active || root.is-sky-hovered) ? (Theme.high-contrast ? 1.5px : 1px) : 0px;
+    border-color: (item.is-active || root.is-sky-hovered)
+        ? (Theme.high-contrast ? Theme.border-strong : root.row-accent.with-alpha(0.60))
+        : transparent;
     accessible-role: button;
     accessible-label: item.num-label + " " + item.filename + " " + item.pct-label;
     accessible-checked: item.is-active;
@@ -90,8 +94,10 @@ component JourneyTakeRow inherits Rectangle {
                 width: 34px;
                 height: 34px;
                 border-radius: 10px;
-                background: Theme.high-contrast ? Theme.pill-bg : root.row-accent.with-alpha(Theme.dark ? 0.22 : 0.14);
-                border-width: 1px;
+                background: Theme.high-contrast
+                    ? Theme.pill-bg
+                    : @linear-gradient(180deg, root.row-accent.with-alpha(Theme.dark ? 0.28 : 0.18) 0%, root.row-accent.with-alpha(Theme.dark ? 0.14 : 0.09) 100%);
+                border-width: Theme.high-contrast ? 1.5px : 1px;
                 border-color: Theme.high-contrast ? root.row-accent : root.row-accent.with-alpha(0.48);
 
                 Text {
@@ -129,15 +135,14 @@ component JourneyTakeRow inherits Rectangle {
                 if !root.compact && item.in-goal: PillBadge {
                     label: "✦ " + I18n.s.streak-in-goal;
                     mono: true;
+                    gold-metallic: true;
                     font-sz: 9.5px;
                     height: 19px;
                     pad-x: 7px;
-                    bg: Theme.gold-bg;
                     fg: Theme.gold;
-                    bdr: Theme.gold.with-alpha(0.65);
                 }
                 if !root.compact && item.is-baseline: PillBadge {
-                    label: item.is-pinned-baseline ? "vs ★" : "vs";
+                    label: item.is-pinned-baseline ? (I18n.s.base-short + " ★") : I18n.s.base-short;
                     mono: true;
                     font-sz: 9.5px;
                     height: 19px;
@@ -154,15 +159,14 @@ component JourneyTakeRow inherits Rectangle {
                 if item.in-goal: PillBadge {
                     label: "✦ " + I18n.s.streak-in-goal;
                     mono: true;
+                    gold-metallic: true;
                     font-sz: 9px;
                     height: 18px;
                     pad-x: 6px;
-                    bg: Theme.gold-bg;
                     fg: Theme.gold;
-                    bdr: Theme.gold.with-alpha(0.65);
                 }
                 if item.is-baseline: PillBadge {
-                    label: item.is-pinned-baseline ? "vs ★" : "vs";
+                    label: item.is-pinned-baseline ? (I18n.s.base-short + " ★") : I18n.s.base-short;
                     mono: true;
                     font-sz: 9px;
                     height: 18px;
@@ -202,10 +206,11 @@ component JourneyTakeRow inherits Rectangle {
             if !root.compact && !item.is-active && (!item.is-baseline || item.is-pinned-baseline): VerticalLayout {
                 alignment: center;
                 StudioButton {
-                    label: item.is-pinned-baseline ? ("★ " + I18n.s.inspector-set-base) : I18n.s.inspector-set-base;
-                    bg: item.is-pinned-baseline ? Theme.card-selected : Theme.sec-bg;
+                    icon-kind: "pin";
+                    icon-sz: 11px;
+                    label: I18n.s.inspector-set-base;
+                    tone: item.is-pinned-baseline ? 7 : 0;
                     fg: item.is-pinned-baseline ? Theme.accent-a : Theme.text;
-                    bdr: item.is-pinned-baseline ? Theme.accent-a : Theme.card-border;
                     min-height: 26px;
                     pad-x: 9px;
                     font-sz: 10.5px;
@@ -215,14 +220,14 @@ component JourneyTakeRow inherits Rectangle {
             if root.compact && !item.is-active && (!item.is-baseline || item.is-pinned-baseline): VerticalLayout {
                 alignment: center;
                 StudioButton {
-                    label: item.is-pinned-baseline ? "★" : "A/B";
+                    icon-kind: "pin";
+                    icon-sz: 12px;
                     a11y-label: I18n.s.inspector-set-base;
-                    bg: item.is-pinned-baseline ? Theme.card-selected : Theme.sec-bg;
+                    tone: item.is-pinned-baseline ? 7 : 0;
                     fg: item.is-pinned-baseline ? Theme.accent-a : Theme.text;
-                    bdr: item.is-pinned-baseline ? Theme.accent-a : Theme.card-border;
                     min-height: 28px;
-                    pad-x: 8px;
-                    font-sz: 10px;
+                    min-btn-width: 30px;
+                    pad-x: 6px;
                     clicked => { AppActions.select-baseline-take(item.index); }
                 }
             }
@@ -301,6 +306,33 @@ export component JourneyTab inherits VerticalLayout {
             image-fit: fill;
         }
 
+        // Interactive Observatory Star Hit-Testing (hover lights sonar + row; click switches take!)
+        sky-ta := TouchArea {
+            mouse-cursor: ResultState.hovered-journey-idx >= 0 ? pointer : default;
+            changed has-hover => {
+                if (!self.has-hover) {
+                    AppActions.journey-sky-hover(-1.0, -1.0, false);
+                }
+            }
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.cancel) {
+                    AppActions.journey-sky-hover(-1.0, -1.0, false);
+                } else if (ev.kind == PointerEventKind.move) {
+                    AppActions.journey-sky-hover(
+                        clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0),
+                        clamp(self.mouse-y / max(self.height, 1px), 0.0, 1.0),
+                        self.has-hover
+                    );
+                }
+            }
+            clicked => {
+                AppActions.journey-sky-click(
+                    clamp(self.mouse-x / max(self.width, 1px), 0.0, 1.0),
+                    clamp(self.mouse-y / max(self.height, 1px), 0.0, 1.0)
+                );
+            }
+        }
+
         // Floating Observatory Legend Pill (top-left, like AetherDL Universe!)
         Rectangle {
             x: 12px;
@@ -308,9 +340,9 @@ export component JourneyTab inherits VerticalLayout {
             height: 22px;
             width: min(parent.width - 24px, sky-leg.preferred-width + 18px);
             border-radius: 11px;
-            background: Theme.floating-pill-bg;
-            border-width: 1px;
-            border-color: Theme.border-card;
+            background: Theme.btn-glass-grad;
+            border-width: Theme.high-contrast ? 1.5px : 1px;
+            border-color: Theme.rim-glass;
 
             sky-leg := Text {
                 x: 9px;
@@ -398,13 +430,34 @@ export component JourneyTab inherits VerticalLayout {
 
             if ResultState.journey-takes.length < 2: VerticalLayout {
                 padding: 16px;
-                spacing: 6px;
+                spacing: 10px;
                 Text {
                     text: I18n.s.journey-empty;
                     color: Theme.muted;
                     font-size: 12.5px * Theme.scale;
                     horizontal-alignment: center;
                     wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    StudioButton {
+                        icon-kind: "mic";
+                        label: I18n.s.record-live;
+                        primary-cta: true;
+                        min-height: 32px;
+                        radius: 16px;
+                        font-sz: 11.5px;
+                        clicked => { AppActions.go-live(); }
+                    }
+                    StudioButton {
+                        icon-kind: "open";
+                        label: I18n.s.open-audio;
+                        min-height: 32px;
+                        radius: 16px;
+                        font-sz: 11.5px;
+                        clicked => { AppActions.open-audio(); }
+                    }
                 }
             }
 

@@ -1,10 +1,132 @@
 // Vocal Core v3 — Live Microphone Studio View
 // Breathing Vocal Resonance Core, Mic Clipping Alert Banner, Champagne Gold Streak Pill,
-// Focus Practice Mirror (F) CTA, Clickable Goal Pill & Real-Time Acoustic Curves.
+// Mobile-First Fold Order (Hero Core + Record CTA first on mobile!), Clickable Goal Pill & Real-Time Acoustic Curves.
 
 import { Theme } from "../theme.slint";
-import { I18n, LayoutState, PrefsState, ModalState, ResultState, AppActions } from "../globals.slint";
-import { StudioCard, StudioButton, PillBadge, InteractiveChartBox, SignalLedMeter } from "../components.slint";
+import { I18n, LayoutState, PrefsState, ModalState, ResultState, TooltipState, AppActions } from "../globals.slint";
+import { StudioCard, StudioButton, PillBadge, InteractiveChartBox, SignalLedMeter, StudioIcon } from "../components.slint";
+
+component LivePromptCard inherits StudioCard {
+    in property <bool> compact: false;
+    in property <bool> has-active-drill: false;
+    in property <string> drill-title: "";
+    in property <string> drill-target: "";
+    in property <string> drill-body: "";
+    in property <string> prompt-title: "";
+    in property <string> prompt-body: "";
+
+    bdr: has-active-drill ? Theme.mint.with-alpha(0.65) : Theme.rim-glass;
+
+    VerticalLayout {
+        padding: compact ? 12px : 15px;
+        spacing: 9px;
+
+        if has-active-drill: VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: 8px;
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    spacing: 8px;
+                    PillBadge { label: I18n.s.active-drill; bg: Theme.green-bg; fg: Theme.mint; bdr: Theme.mint; }
+                    Text {
+                        text: drill-title;
+                        font-family: Theme.font-display;
+                        color: Theme.text;
+                        font-size: 13.5px * min(Theme.scale, 1.25);
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                }
+                StudioButton {
+                    icon-kind: "close";
+                    icon-sz: 12px;
+                    a11y-label: I18n.s.close-lbl;
+                    min-width: 28px;
+                    min-height: 28px;
+                    pad-x: 4px;
+                    clicked => { AppActions.dismiss-drill(); }
+                }
+            }
+            if drill-target != "": Rectangle {
+                border-radius: 8px;
+                background: Theme.inset-grad;
+                border-width: 1px;
+                border-color: Theme.rim-recessed;
+                VerticalLayout {
+                    padding-left: 10px; padding-right: 10px; padding-top: 5px; padding-bottom: 5px;
+                    Text { text: drill-target; font-family: Theme.font-mono; color: Theme.text; font-size: 11px; font-weight: 700; wrap: word-wrap; }
+                }
+            }
+            Text { text: drill-body; color: Theme.text-secondary; font-size: 12px * min(Theme.scale, 1.25); wrap: word-wrap; }
+            Rectangle { height: 1px; background: Theme.divider; }
+        }
+
+        if !compact: HorizontalLayout {
+            alignment: space-between;
+            spacing: 10px;
+            Text { text: I18n.s.live-title; font-family: Theme.font-display; color: Theme.text; font-size: 15.5px * min(Theme.scale, 1.25); font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: I18n.s.prompt-mode; color: Theme.muted; font-size: 11.5px; vertical-alignment: center; overflow: elide; }
+                StudioButton {
+                    label: prompt-title;
+                    has-chevron: true;
+                    font-sz: 11.5px;
+                    clicked => { ModalState.show-prompt-menu = !ModalState.show-prompt-menu; }
+                }
+                StudioButton {
+                    icon-kind: "focus";
+                    label: I18n.s.focus-title;
+                    fg: Theme.accent-a;
+                    bdr: Theme.accent-a.with-alpha(0.45);
+                    font-sz: 11.5px;
+                    clicked => { AppActions.toggle-focus-mode(); }
+                }
+            }
+        }
+        if compact: VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                alignment: space-between;
+                Text { text: I18n.s.live-title; font-family: Theme.font-display; color: Theme.text; font-size: 14.5px; font-weight: 700; horizontal-stretch: 1; wrap: word-wrap; }
+                StudioButton {
+                    icon-kind: "focus";
+                    icon-sz: 13.5px;
+                    label: I18n.s.focus-title;
+                    fg: Theme.accent-a;
+                    bdr: Theme.accent-a.with-alpha(0.45);
+                    font-sz: 11px;
+                    min-height: 28px;
+                    clicked => { AppActions.toggle-focus-mode(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: I18n.s.prompt-mode; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
+                StudioButton {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    label: prompt-title;
+                    has-chevron: true;
+                    font-sz: 11px;
+                    clicked => { ModalState.show-prompt-menu = !ModalState.show-prompt-menu; }
+                }
+            }
+        }
+        Text {
+            text: prompt-body;
+            color: Theme.text;
+            font-size: (compact ? 13px : 14px) * min(Theme.scale, 1.25);
+            font-weight: 500;
+            wrap: word-wrap;
+        }
+    }
+}
 
 export component LiveStudioView inherits VerticalLayout {
     in property <bool> has-active-drill;
@@ -27,9 +149,9 @@ export component LiveStudioView inherits VerticalLayout {
     in property <string> live-goal-pill;
     in property <image> live-charts-image;
 
-    // Live DPI-exact center of the Live Studio Vocal Core
+    // Live DPI-exact center of the Live Studio Vocal Core (tracks desktop/mobile layout accurately!)
     out property <length> orb-abs-x: live-hero-card.absolute-position.x + (compact ? live-hero-card.width / 2 : 64px);
-    out property <length> orb-abs-y: live-hero-card.absolute-position.y + 64px;
+    out property <length> orb-abs-y: live-hero-card.absolute-position.y + (compact ? 48px : 64px);
 
     private property <bool> compact: LayoutState.compact-layout;
     private property <float> c-scale: LayoutState.mobile-layout ? 1.0 : min(Theme.scale, 1.35);
@@ -39,7 +161,9 @@ export component LiveStudioView inherits VerticalLayout {
     // Inline Mic Clipping Alert Banner (appears smoothly alongside crimson chrome mood wash!)
     if ResultState.clip-alert-active: Rectangle {
         border-radius: 12px;
-        background: Theme.coral-bg;
+        background: Theme.high-contrast
+            ? Theme.coral-bg
+            : @linear-gradient(180deg, Theme.coral-bg.brighter(0.10) 0%, Theme.coral-bg.darker(0.08) 100%);
         border-width: 1.5px;
         border-color: Theme.coral;
         HorizontalLayout {
@@ -47,9 +171,10 @@ export component LiveStudioView inherits VerticalLayout {
             padding-right: 14px;
             padding-top: 9px;
             padding-bottom: 9px;
-            spacing: 10px;
+            spacing: 9px;
+            VerticalLayout { alignment: center; StudioIcon { kind: "warning"; size: 15px; tint: Theme.coral; } }
             Text {
-                text: "⚠  " + I18n.s.clip-alert;
+                text: I18n.s.clip-alert;
                 font-family: Theme.font-mono;
                 color: Theme.coral;
                 font-size: 12px;
@@ -60,120 +185,15 @@ export component LiveStudioView inherits VerticalLayout {
         }
     }
 
-    if has-active-drill: StudioCard {
-        bg: Theme.sum-bg;
-        bdr: Theme.mint.with-alpha(0.65);
-        VerticalLayout {
-            padding: 14px;
-            spacing: 6px;
-            HorizontalLayout {
-                alignment: space-between;
-                spacing: 8px;
-                HorizontalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 8px;
-                    PillBadge { label: I18n.s.active-drill; bg: Theme.green-bg; fg: Theme.mint; bdr: Theme.mint; }
-                    Text {
-                        text: drill-title;
-                        font-family: Theme.font-display;
-                        color: Theme.text;
-                        font-size: 13.5px * min(Theme.scale, 1.25);
-                        font-weight: 700;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        overflow: elide;
-                    }
-                }
-                StudioButton {
-                    label: "×";
-                    a11y-label: I18n.s.close-lbl;
-                    min-width: 28px;
-                    min-height: 28px;
-                    font-sz: 13px;
-                    pad-x: 4px;
-                    clicked => { AppActions.dismiss-drill(); }
-                }
-            }
-            if drill-target != "": Rectangle {
-                border-radius: 8px;
-                background: Theme.inset-bg;
-                border-width: 1px;
-                border-color: Theme.card-border;
-                VerticalLayout {
-                    padding-left: 10px; padding-right: 10px; padding-top: 5px; padding-bottom: 5px;
-                    Text { text: drill-target; font-family: Theme.font-mono; color: Theme.text; font-size: 11px; font-weight: 700; wrap: word-wrap; }
-                }
-            }
-            Text { text: drill-body; color: Theme.text-secondary; font-size: 12px * min(Theme.scale, 1.25); wrap: word-wrap; }
-        }
-    }
-
-    StudioCard {
-        VerticalLayout {
-            padding: compact ? 12px : 15px;
-            spacing: 10px;
-            if !compact: HorizontalLayout {
-                alignment: space-between;
-                spacing: 10px;
-                Text { text: I18n.s.live-title; font-family: Theme.font-display; color: Theme.text; font-size: 15.5px * min(Theme.scale, 1.25); font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text { text: I18n.s.prompt-mode; color: Theme.muted; font-size: 11.5px; vertical-alignment: center; overflow: elide; }
-                    StudioButton {
-                        label: prompt-title;
-                        has-chevron: true;
-                        bdr: Theme.card-border;
-                        font-sz: 11.5px;
-                        clicked => { ModalState.show-prompt-menu = !ModalState.show-prompt-menu; }
-                    }
-                    StudioButton {
-                        icon-kind: "focus";
-                        label: I18n.s.focus-title;
-                        fg: Theme.accent-a;
-                        bdr: Theme.accent-a.with-alpha(0.45);
-                        font-sz: 11.5px;
-                        clicked => { AppActions.toggle-focus-mode(); }
-                    }
-                }
-            }
-            if compact: VerticalLayout {
-                spacing: 8px;
-                HorizontalLayout {
-                    alignment: space-between;
-                    Text { text: I18n.s.live-title; font-family: Theme.font-display; color: Theme.text; font-size: 14.5px; font-weight: 700; horizontal-stretch: 1; wrap: word-wrap; }
-                    StudioButton {
-                        icon-kind: "focus";
-                        icon-sz: 13.5px;
-                        label: I18n.s.focus-title;
-                        fg: Theme.accent-a;
-                        bdr: Theme.accent-a.with-alpha(0.45);
-                        font-sz: 11px;
-                        min-height: 28px;
-                        clicked => { AppActions.toggle-focus-mode(); }
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text { text: I18n.s.prompt-mode; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
-                    StudioButton {
-                        horizontal-stretch: 1;
-                        min-width: 0px;
-                        label: prompt-title;
-                        has-chevron: true;
-                        bdr: Theme.card-border;
-                        font-sz: 11px;
-                        clicked => { ModalState.show-prompt-menu = !ModalState.show-prompt-menu; }
-                    }
-                }
-            }
-            Text {
-                text: prompt-body;
-                color: Theme.text;
-                font-size: (compact ? 13px : 14px) * min(Theme.scale, 1.25);
-                font-weight: 500;
-                wrap: word-wrap;
-            }
-        }
+    // Desktop: Unified Prompt/Drill card above hero; Compact/Mobile: Hero Core + Record CTA first!
+    if !compact: LivePromptCard {
+        compact: false;
+        has-active-drill: root.has-active-drill;
+        drill-title: root.drill-title;
+        drill-target: root.drill-target;
+        drill-body: root.drill-body;
+        prompt-title: root.prompt-title;
+        prompt-body: root.prompt-body;
     }
 
     live-hero-card := StudioCard {
@@ -192,11 +212,16 @@ export component LiveStudioView inherits VerticalLayout {
                     live-core-box := Rectangle {
                         width: 96px;
                         height: 96px;
+                        border-radius: self.width / 2;
                         background: transparent;
+                        border-width: lcb-ta.has-hover ? 1.5px : 0px;
+                        border-color: Theme.accent-a.with-alpha(Theme.dark ? 0.55 : 0.45);
+                        transform-scale: Theme.motion-enabled ? (lcb-ta.pressed ? 0.95 : (lcb-ta.has-hover ? 1.05 : 1.0)) : 1.0;
                         clip: false;
                         accessible-role: button;
                         accessible-label: I18n.s.focus-open;
                         accessible-action-default => { AppActions.toggle-focus-mode(); }
+                        animate transform-scale { duration: Theme.motion-enabled ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
                         Image {
                             source: ResultState.core-image;
                             width: 100%;
@@ -204,9 +229,19 @@ export component LiveStudioView inherits VerticalLayout {
                             image-fit: contain;
                             accessible-role: none;
                         }
-                        TouchArea {
+                        lcb-ta := TouchArea {
                             mouse-cursor: pointer;
-                            clicked => { AppActions.toggle-focus-mode(); }
+                            changed has-hover => {
+                                if (self.has-hover) {
+                                    TooltipState.show(I18n.s.focus-open, self.absolute-position.x + self.width / 2, self.absolute-position.y, self.height);
+                                } else {
+                                    TooltipState.hide-if(I18n.s.focus-open);
+                                }
+                            }
+                            clicked => {
+                                TooltipState.hide();
+                                AppActions.toggle-focus-mode();
+                            }
                         }
                     }
                     VerticalLayout {
@@ -227,8 +262,8 @@ export component LiveStudioView inherits VerticalLayout {
                         Text { text: live-elapsed-line; font-family: Theme.font-mono; color: Theme.muted; font-size: 11.5px; vertical-alignment: center; min-width: 0px; overflow: elide; }
                         if ResultState.goal-streak-active && ResultState.goal-streak-badge != "": PillBadge {
                             label: "✦ " + ResultState.goal-streak-badge;
-                            mono: true; font-sz: 10px; height: 21px; pad-x: 8px;
-                            bg: Theme.gold-bg; fg: Theme.gold; bdr: Theme.gold;
+                            mono: true; gold-metallic: true; font-sz: 10px; height: 21px; pad-x: 8px;
+                            fg: Theme.gold;
                         }
                     }
                     SignalLedMeter {
@@ -258,12 +293,29 @@ export component LiveStudioView inherits VerticalLayout {
                         Text { text: I18n.s.female-likelihood; color: Theme.muted; font-size: 9.5px * c-scale; overflow: elide; }
                     }
                     Rectangle {
-                        width: 72px; height: 72px; background: transparent;
+                        width: 72px; height: 72px; border-radius: self.width / 2; background: transparent;
+                        border-width: lcbc-ta.has-hover ? 1.5px : 0px;
+                        border-color: Theme.accent-a.with-alpha(Theme.dark ? 0.55 : 0.45);
+                        transform-scale: Theme.motion-enabled ? (lcbc-ta.pressed ? 0.95 : (lcbc-ta.has-hover ? 1.05 : 1.0)) : 1.0;
                         accessible-role: button;
                         accessible-label: I18n.s.focus-open;
                         accessible-action-default => { AppActions.toggle-focus-mode(); }
+                        animate transform-scale { duration: Theme.motion-enabled ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
                         Image { source: ResultState.core-image; width: 100%; height: 100%; image-fit: contain; accessible-role: none; }
-                        TouchArea { mouse-cursor: pointer; clicked => { AppActions.toggle-focus-mode(); } }
+                        lcbc-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            changed has-hover => {
+                                if (self.has-hover) {
+                                    TooltipState.show(I18n.s.focus-open, self.absolute-position.x + self.width / 2, self.absolute-position.y, self.height);
+                                } else {
+                                    TooltipState.hide-if(I18n.s.focus-open);
+                                }
+                            }
+                            clicked => {
+                                TooltipState.hide();
+                                AppActions.toggle-focus-mode();
+                            }
+                        }
                     }
                     VerticalLayout {
                         horizontal-stretch: 1; min-width: 0px; alignment: center;
@@ -285,8 +337,8 @@ export component LiveStudioView inherits VerticalLayout {
             if !compact: HorizontalLayout {
                 alignment: center;
                 spacing: 8px;
-                PillBadge { label: live-pitch-pill; mono: true; font-sz: 11px; height: 26px; bg: Theme.inset-bg; fg: Theme.text; bdr: Theme.card-border; }
-                PillBadge { label: live-res-pill;   mono: true; font-sz: 11px; height: 26px; bg: Theme.inset-bg; fg: Theme.mint; bdr: Theme.mint.with-alpha(0.55); }
+                PillBadge { label: live-pitch-pill; mono: true; font-sz: 11px; height: 26px; bg: Theme.pill-bg; fg: Theme.text; bdr: Theme.card-border; }
+                PillBadge { label: live-res-pill;   mono: true; font-sz: 11px; height: 26px; bg: Theme.pill-bg; fg: Theme.mint; bdr: Theme.mint.with-alpha(0.55); }
                 StudioButton {
                     label: live-goal-pill;
                     trailing-icon-kind: "cycle";
@@ -296,7 +348,6 @@ export component LiveStudioView inherits VerticalLayout {
                     radius: 13px;
                     pad-x: 10px;
                     bg: PrefsState.goal-mode == 1 ? Theme.female-bg : (PrefsState.goal-mode == 2 ? Theme.male-bg : (PrefsState.goal-mode == 3 ? Theme.purple-bg : Theme.sec-bg));
-                    hov-bg: Theme.sec-hov;
                     fg: PrefsState.goal-mode == 1 ? Theme.female : (PrefsState.goal-mode == 2 ? Theme.male : (PrefsState.goal-mode == 3 ? Theme.purple-txt : Theme.muted));
                     bdr: PrefsState.goal-mode == 1 ? Theme.female : (PrefsState.goal-mode == 2 ? Theme.male : (PrefsState.goal-mode == 3 ? Theme.purple-txt : Theme.card-border));
                     clicked => { AppActions.cycle-goal(); }
@@ -304,8 +355,8 @@ export component LiveStudioView inherits VerticalLayout {
             }
             if compact: VerticalLayout {
                 spacing: 6px;
-                HorizontalLayout { alignment: center; PillBadge { label: live-pitch-pill; mono: true; font-sz: 10.5px * c-scale; height: 24px * c-scale; bg: Theme.inset-bg; fg: Theme.text; bdr: Theme.card-border; } }
-                HorizontalLayout { alignment: center; PillBadge { label: live-res-pill;   mono: true; font-sz: 10.5px * c-scale; height: 24px * c-scale; bg: Theme.inset-bg; fg: Theme.mint; bdr: Theme.mint; } }
+                HorizontalLayout { alignment: center; PillBadge { label: live-pitch-pill; mono: true; font-sz: 10.5px * c-scale; height: 24px * c-scale; bg: Theme.pill-bg; fg: Theme.text; bdr: Theme.card-border; } }
+                HorizontalLayout { alignment: center; PillBadge { label: live-res-pill;   mono: true; font-sz: 10.5px * c-scale; height: 24px * c-scale; bg: Theme.pill-bg; fg: Theme.mint; bdr: Theme.mint; } }
                 HorizontalLayout {
                     alignment: center;
                     StudioButton {
@@ -337,15 +388,15 @@ export component LiveStudioView inherits VerticalLayout {
                     clicked => { AppActions.start-live(); }
                 }
                 StudioButton {
+                    icon-kind: "rec-dot";
                     label: I18n.s.stop-reeval;
                     enabled: live-active;
-                    bg: Theme.coral-btn; hov-bg: Theme.coral-btn.darker(0.10); fg: Theme.white;
+                    tone: 2;
                     min-height: 36px; min-btn-width: 220px; font-sz: 12px;
                     clicked => { AppActions.stop-live(); }
                 }
                 StudioButton {
                     label: live-active ? I18n.s.cancel-btn : I18n.s.back-btn;
-                    bdr: Theme.card-border;
                     min-height: 36px; min-btn-width: 84px; font-sz: 12px;
                     clicked => { AppActions.cancel-live(); }
                 }
@@ -359,22 +410,33 @@ export component LiveStudioView inherits VerticalLayout {
                     clicked => { AppActions.start-live(); }
                 }
                 if live-active: StudioButton {
+                    icon-kind: "rec-dot";
                     label: I18n.s.stop-reeval;
-                    bg: Theme.coral-btn; hov-bg: Theme.coral-btn.darker(0.10); fg: Theme.white;
+                    tone: 2;
                     min-height: 44px * c-scale; radius: 10px; font-sz: 13px * c-scale;
                     clicked => { AppActions.stop-live(); }
                 }
                 StudioButton {
                     label: live-active ? I18n.s.cancel-btn : I18n.s.back-btn;
-                    bdr: Theme.card-border; min-height: 38px * c-scale; radius: 10px; font-sz: 12.5px * c-scale;
+                    min-height: 38px * c-scale; radius: 10px; font-sz: 12.5px * c-scale;
                     clicked => { AppActions.cancel-live(); }
                 }
             }
         }
     }
 
+    if compact: LivePromptCard {
+        compact: true;
+        has-active-drill: root.has-active-drill;
+        drill-title: root.drill-title;
+        drill-target: root.drill-target;
+        drill-body: root.drill-body;
+        prompt-title: root.prompt-title;
+        prompt-body: root.prompt-body;
+    }
+
     InteractiveChartBox {
-        height: min(410px * Theme.scale, max(250px, root.width * 0.44));
+        height: compact ? max(280px, root.width * 0.76) : min(410px * Theme.scale, max(280px, root.width * 0.44));
         chart-image: live-charts-image;
         interactive-hover: false;
     }

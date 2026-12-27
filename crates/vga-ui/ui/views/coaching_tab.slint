@@ -1,24 +1,84 @@
-// Vocal Core v3 — Tab 1: Voice Coach (Privacy-Gated Goal Picker + Calm Matte Drills + 1-Click Focus Mirror)
+// Vocal Core v3 — Tab 1: Voice Coach (Compact Above-the-Fold Active Goal Strip + Tactile Matte Drills + Focus Mirror)
 
 import { Theme } from "../theme.slint";
 import { CoachCardItem } from "../types.slint";
 import { I18n, LayoutState, PrefsState, AppActions } from "../globals.slint";
-import { StudioCard, StudioButton, PillBadge } from "../components.slint";
+import { StudioCard, StudioButton, PillBadge, StudioIcon } from "../components.slint";
 
 export component CoachingTab inherits VerticalLayout {
     in property <string> goal-heading;
     in property <[CoachCardItem]> items;
 
     private property <bool> compact: LayoutState.compact-layout;
+    private property <bool> has-goal: PrefsState.identity != "";
 
     spacing: Theme.card-gap;
 
-    StudioCard {
+    // Compact 1-row goal strip when goal is already active -> brings Priority #1 Drill immediately above the fold!
+    if has-goal && !compact: StudioCard {
+        VerticalLayout {
+            padding-left: Theme.card-pad;
+            padding-right: Theme.card-pad;
+            padding-top: 11px;
+            padding-bottom: 11px;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: space-between;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    VerticalLayout { alignment: center; StudioIcon { kind: "sparkle"; size: 15px; tint: Theme.gold; } }
+                    Text {
+                        text: goal-heading != "" ? goal-heading : I18n.s.coach-title;
+                        font-family: Theme.font-display;
+                        color: Theme.text;
+                        font-size: 15px * min(Theme.scale, 1.2);
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 5px;
+                    for item in [
+                        { id: "female",    lbl: I18n.s.onb-female, tone: 3 },
+                        { id: "male",      lbl: I18n.s.onb-male,   tone: 4 },
+                        { id: "nonbinary", lbl: I18n.s.onb-nb,     tone: 5 },
+                    ]: StudioButton {
+                        label: item.lbl;
+                        min-height: 28px;
+                        pad-x: 10px;
+                        font-sz: 11px;
+                        tone: PrefsState.identity == item.id ? item.tone : 0;
+                        fg: PrefsState.identity == item.id ? Theme.white : Theme.text-secondary;
+                        clicked => { AppActions.set-identity(item.id); }
+                    }
+                    StudioButton {
+                        label: I18n.s.hide-tips;
+                        min-height: 28px;
+                        pad-x: 9px;
+                        font-sz: 11px;
+                        fg: Theme.muted;
+                        clicked => { AppActions.set-identity(""); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Full Privacy-Gated Goal Picker when no goal is set or on compact screens
+    if !has-goal || compact: StudioCard {
         VerticalLayout {
             padding: Theme.card-pad;
             spacing: 10px;
             Text { text: I18n.s.coach-title; font-family: Theme.font-display; color: Theme.text; font-size: 16px * min(Theme.scale, 1.25); font-weight: 700; wrap: word-wrap; }
-            Text { text: I18n.s.coach-desc; color: Theme.text-secondary; font-size: 12px * min(Theme.scale, 1.25); wrap: word-wrap; }
+            if !has-goal: Text { text: I18n.s.coach-desc; color: Theme.text-secondary; font-size: 12px * min(Theme.scale, 1.25); wrap: word-wrap; }
 
             HorizontalLayout {
                 spacing: 8px;
@@ -27,10 +87,7 @@ export component CoachingTab inherits VerticalLayout {
                     font-sz: 12px * min(Theme.scale, 1.2);
                     min-height: LayoutState.mobile-layout ? 42px : 32px * min(Theme.scale, 1.2);
                     label: I18n.s.id-f;
-                    bg: PrefsState.identity == "female" ? Theme.female-btn : Theme.sec-bg;
-                    hov-bg: PrefsState.identity == "female" ? Theme.female-btn.darker(0.08) : Theme.sec-hov;
-                    fg: PrefsState.identity == "female" ? Theme.white : Theme.text;
-                    bdr: PrefsState.identity == "female" ? Theme.female-btn : Theme.card-border;
+                    tone: PrefsState.identity == "female" ? 3 : 0;
                     clicked => { AppActions.set-identity("female"); }
                 }
                 StudioButton {
@@ -38,10 +95,7 @@ export component CoachingTab inherits VerticalLayout {
                     font-sz: 12px * min(Theme.scale, 1.2);
                     min-height: LayoutState.mobile-layout ? 42px : 32px * min(Theme.scale, 1.2);
                     label: I18n.s.id-m;
-                    bg: PrefsState.identity == "male" ? Theme.male-btn : Theme.sec-bg;
-                    hov-bg: PrefsState.identity == "male" ? Theme.male-btn.darker(0.08) : Theme.sec-hov;
-                    fg: PrefsState.identity == "male" ? Theme.white : Theme.text;
-                    bdr: PrefsState.identity == "male" ? Theme.male-btn : Theme.card-border;
+                    tone: PrefsState.identity == "male" ? 4 : 0;
                     clicked => { AppActions.set-identity("male"); }
                 }
             }
@@ -52,10 +106,7 @@ export component CoachingTab inherits VerticalLayout {
                     font-sz: 12px * min(Theme.scale, 1.2);
                     min-height: LayoutState.mobile-layout ? 42px : 32px * min(Theme.scale, 1.2);
                     label: I18n.s.id-nb;
-                    bg: PrefsState.identity == "nonbinary" ? Theme.nb-btn : Theme.sec-bg;
-                    hov-bg: PrefsState.identity == "nonbinary" ? Theme.nb-btn-hov : Theme.sec-hov;
-                    fg: PrefsState.identity == "nonbinary" ? Theme.white : Theme.text;
-                    bdr: PrefsState.identity == "nonbinary" ? Theme.nb-btn : Theme.card-border;
+                    tone: PrefsState.identity == "nonbinary" ? 5 : 0;
                     clicked => { AppActions.set-identity("nonbinary"); }
                 }
                 StudioButton {
@@ -63,19 +114,25 @@ export component CoachingTab inherits VerticalLayout {
                     font-sz: 12px * min(Theme.scale, 1.2);
                     min-height: LayoutState.mobile-layout ? 42px : 32px * min(Theme.scale, 1.2);
                     label: I18n.s.hide-tips;
-                    bg: Theme.sec-bg; hov-bg: Theme.sec-hov; fg: Theme.muted; bdr: Theme.card-border;
+                    fg: Theme.muted;
                     clicked => { AppActions.set-identity(""); }
                 }
             }
         }
     }
 
-    if PrefsState.identity == "": StudioCard {
+    if !has-goal: StudioCard {
+        recessed: true;
         VerticalLayout {
             padding: 28px;
+            spacing: 10px;
             alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                StudioIcon { kind: "lock"; size: 22px; tint: Theme.muted; }
+            }
             Text {
-                text: "🔒  " + I18n.s.locked-msg;
+                text: I18n.s.locked-msg;
                 color: Theme.muted;
                 font-size: 13px * Theme.scale;
                 horizontal-alignment: center;
@@ -84,7 +141,7 @@ export component CoachingTab inherits VerticalLayout {
         }
     }
 
-    if PrefsState.identity != "": Text {
+    if has-goal && compact: Text {
         text: goal-heading;
         font-family: Theme.font-display;
         color: Theme.text;
@@ -93,7 +150,7 @@ export component CoachingTab inherits VerticalLayout {
         wrap: word-wrap;
     }
 
-    if PrefsState.identity != "": VerticalLayout {
+    if has-goal: VerticalLayout {
         spacing: 12px;
         for c in items: StudioCard {
             accent-top: c.badge-kind == 0 ? Theme.coral : (c.badge-kind == 1 ? Theme.overlap : Theme.green);
@@ -125,20 +182,25 @@ export component CoachingTab inherits VerticalLayout {
                 if !compact: HorizontalLayout {
                     spacing: 8px;
                     alignment: start;
-                    if c.current-label != "": PillBadge { label: c.current-label; mono: true; bg: Theme.inset-bg; fg: Theme.text; bdr: Theme.card-border; }
+                    if c.current-label != "": PillBadge { label: c.current-label; mono: true; bg: Theme.pill-bg; fg: Theme.text; bdr: Theme.card-border; }
                     if c.target-label != "": PillBadge { label: "→  " + c.target-label; mono: true; bg: Theme.green-bg; fg: Theme.green; bdr: Theme.green.with-alpha(0.55); }
                 }
                 if compact: VerticalLayout {
                     spacing: 6px;
                     if c.current-label != "": Rectangle {
-                        border-radius: 8px; background: Theme.inset-bg; border-width: 1px; border-color: Theme.card-border;
+                        border-radius: 8px; background: Theme.inset-grad; border-width: 1px; border-color: Theme.rim-recessed;
                         VerticalLayout {
                             padding-left: 10px; padding-right: 10px; padding-top: 5px; padding-bottom: 5px;
                             Text { text: c.current-label; font-family: Theme.font-mono; color: Theme.text; font-size: 11px; font-weight: 700; wrap: word-wrap; }
                         }
                     }
                     if c.target-label != "": Rectangle {
-                        border-radius: 8px; background: Theme.green-bg; border-width: 1px; border-color: Theme.green;
+                        border-radius: 8px;
+                        background: Theme.high-contrast
+                            ? Theme.green-bg
+                            : @linear-gradient(180deg, Theme.green-bg.brighter(0.10) 0%, Theme.green-bg.darker(0.08) 100%);
+                        border-width: Theme.high-contrast ? 1.5px : 1px;
+                        border-color: Theme.green;
                         VerticalLayout {
                             padding-left: 10px; padding-right: 10px; padding-top: 5px; padding-bottom: 5px;
                             Text { text: "→  " + c.target-label; font-family: Theme.font-mono; color: Theme.green; font-size: 11px; font-weight: 700; wrap: word-wrap; }
@@ -148,11 +210,9 @@ export component CoachingTab inherits VerticalLayout {
 
                 Text { text: c.advice; color: Theme.text-secondary; font-size: 12px * min(Theme.scale, 1.25); wrap: word-wrap; }
 
-                if c.drill-body != "": Rectangle {
-                    border-radius: 11px;
-                    background: Theme.inset-bg;
-                    border-width: 1px;
-                    border-color: Theme.card-border;
+                if c.drill-body != "": StudioCard {
+                    recessed: true;
+                    radius: 11px;
                     VerticalLayout {
                         padding: 13px;
                         spacing: 9px;

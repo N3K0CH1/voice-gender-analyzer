@@ -46,6 +46,13 @@ struct IconBuffers {
     play: SharedPixelBuffer<Rgba8Pixel>,
     pause: SharedPixelBuffer<Rgba8Pixel>,
     chevron_down: SharedPixelBuffer<Rgba8Pixel>,
+    chevron_left: SharedPixelBuffer<Rgba8Pixel>,
+    chevron_right: SharedPixelBuffer<Rgba8Pixel>,
+    warning: SharedPixelBuffer<Rgba8Pixel>,
+    lock: SharedPixelBuffer<Rgba8Pixel>,
+    sparkle: SharedPixelBuffer<Rgba8Pixel>,
+    book: SharedPixelBuffer<Rgba8Pixel>,
+    pin: SharedPixelBuffer<Rgba8Pixel>,
     cycle: SharedPixelBuffer<Rgba8Pixel>,
     minimize: SharedPixelBuffer<Rgba8Pixel>,
     maximize: SharedPixelBuffer<Rgba8Pixel>,
@@ -426,6 +433,74 @@ fn build_all_icons() -> IconBuffers {
         chevron_down: render_stroked(2.1, |pb| {
             add_polyline(pb, &[(6.0, 9.0), (12.0, 15.0), (18.0, 9.0)], false);
         }),
+        chevron_left: render_stroked(2.1, |pb| {
+            add_polyline(pb, &[(15.0, 6.0), (9.0, 12.0), (15.0, 18.0)], false);
+        }),
+        chevron_right: render_stroked(2.1, |pb| {
+            add_polyline(pb, &[(9.0, 6.0), (15.0, 12.0), (9.0, 18.0)], false);
+        }),
+        warning: render_stroked(1.9, |pb| {
+            add_polyline(pb, &[(12.0, 3.0), (21.2, 19.5), (2.8, 19.5)], true);
+            add_line(pb, 12.0, 9.2, 12.0, 13.8);
+            add_line(pb, 12.0, 16.8, 12.05, 16.8);
+        }),
+        lock: render_stroked(1.9, |pb| {
+            add_rounded_rect(pb, 4.5, 10.5, 15.0, 10.5, 2.5);
+            pb.move_to(8.0, 10.5);
+            pb.line_to(8.0, 7.5);
+            add_arc_deg(pb, 12.0, 7.5, 4.0, 180.0, 360.0, false);
+            pb.line_to(16.0, 10.5);
+            add_line(pb, 12.0, 14.8, 12.0, 17.0);
+        }),
+        sparkle: render_stroked(1.85, |pb| {
+            add_polyline(
+                pb,
+                &[
+                    (11.0, 2.5),
+                    (13.2, 9.0),
+                    (19.5, 11.2),
+                    (13.2, 13.4),
+                    (11.0, 19.8),
+                    (8.8, 13.4),
+                    (2.5, 11.2),
+                    (8.8, 9.0),
+                ],
+                true,
+            );
+            add_line(pb, 19.0, 16.2, 19.0, 20.4);
+            add_line(pb, 16.9, 18.3, 21.1, 18.3);
+        }),
+        book: render_stroked(1.85, |pb| {
+            pb.move_to(12.0, 6.2);
+            pb.cubic_to(9.8, 4.5, 6.4, 4.0, 3.0, 4.6);
+            pb.line_to(3.0, 18.4);
+            pb.cubic_to(6.4, 17.8, 9.8, 18.3, 12.0, 20.0);
+            pb.cubic_to(14.2, 18.3, 17.6, 17.8, 21.0, 18.4);
+            pb.line_to(21.0, 4.6);
+            pb.cubic_to(17.6, 4.0, 14.2, 4.5, 12.0, 6.2);
+            add_line(pb, 12.0, 6.2, 12.0, 20.0);
+        }),
+        pin: render_stroked(1.9, |pb| {
+            add_polyline(
+                pb,
+                &[
+                    (14.2, 3.2),
+                    (20.8, 9.8),
+                    (18.6, 11.4),
+                    (15.2, 10.6),
+                    (12.2, 13.6),
+                    (13.2, 16.8),
+                    (11.6, 18.4),
+                    (5.6, 12.4),
+                    (7.2, 10.8),
+                    (10.4, 11.8),
+                    (13.4, 8.8),
+                    (12.6, 5.4),
+                ],
+                true,
+            );
+            add_line(pb, 8.6, 15.4, 3.5, 20.5);
+        }),
         cycle: render_stroked(2.0, |pb| {
             add_polyline(pb, &[(22.0, 4.5), (22.0, 10.0), (16.5, 10.0)], false);
             add_polyline(pb, &[(2.0, 19.5), (2.0, 14.0), (7.5, 14.0)], false);
@@ -481,6 +556,13 @@ pub fn init_icons(ui: &AppWindow) {
     g.set_play(img(&b.play));
     g.set_pause(img(&b.pause));
     g.set_chevron_down(img(&b.chevron_down));
+    g.set_chevron_left(img(&b.chevron_left));
+    g.set_chevron_right(img(&b.chevron_right));
+    g.set_warning(img(&b.warning));
+    g.set_lock(img(&b.lock));
+    g.set_sparkle(img(&b.sparkle));
+    g.set_book(img(&b.book));
+    g.set_pin(img(&b.pin));
     g.set_cycle(img(&b.cycle));
     g.set_minimize(img(&b.minimize));
     g.set_maximize(img(&b.maximize));

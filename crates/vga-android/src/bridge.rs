@@ -573,6 +573,18 @@ mod jni_impl {
                 Ok(())
             });
         }
+
+        pub fn set_system_bars_theme(&self, dark: bool) {
+            let _ = self.with_env("setSystemBarsTheme", |env, act| {
+                env.call_method(
+                    act,
+                    jni_str!("setSystemBarsTheme"),
+                    jni_sig!("(Z)V"),
+                    &[JValue::Bool(dark)],
+                )?;
+                Ok(())
+            });
+        }
     }
 
     // ---- Native JNI callbacks invoked by MainActivity.java ----
@@ -720,8 +732,8 @@ mod jni_impl {
             let codec_s = codec_name
                 .try_to_string(env)
                 .unwrap_or_else(|_| "pcm".to_string());
-            // Allow up to 192 kHz * 95s float PCM (sinc resampler handles high sample rates cleanly)
-            let max_len = (sr.clamp(4000, 384_000) as usize).saturating_mul(95);
+            // MediaCodec decimates >48 kHz on the fly, keeping peak buffer <= 48 kHz * 95s (~18 MB)
+            let max_len = (sr.clamp(4000, 48_000) as usize).saturating_mul(95);
             let n = pcm_arr.len(env)?.min(max_len);
             let mut pcm = vec![0.0f32; n];
             if n > 0 {

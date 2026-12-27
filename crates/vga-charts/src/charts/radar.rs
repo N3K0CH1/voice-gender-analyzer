@@ -2,15 +2,15 @@
 
 use std::f32::consts::PI;
 
-use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke};
+use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke};
 use vga_core::{
     build_pillar_text, lang_idx, ui_str, VgaResult, U_AX_PITCH, U_RADAR_SUB_F, U_RADAR_SUB_M,
     U_RADAR_SUB_NB, U_RADAR_TITLE,
 };
 
 use crate::palette::{Canvas, Rgb, ThemePalette};
-use crate::text::{draw_text_c, draw_tooltip_c, TextAlign};
-use super::{effective_profile_mode, fin_hover, new_scaled_pixmap, RenderedImage};
+use crate::text::{draw_text_c, draw_text_role_c, draw_tooltip_c, FontRole, TextAlign};
+use super::{effective_profile_mode, fin_hover, new_scaled_pixmap_rgba, RenderedImage};
 
 /// Cached Radar Chart base (grid + titles + static spokes; overlay draws animated polygon & hover).
 #[derive(Clone)]
@@ -64,12 +64,12 @@ fn draw_radar_static(
         1 => ui_str(li, U_RADAR_SUB_M),
         _ => ui_str(li, U_RADAR_SUB_NB),
     };
-    draw_text_c(c, title, x + 8.0, y + 8.0, w - 16.0, 13.0, true, pal.text, TextAlign::Center);
+    draw_text_role_c(c, title, x + 8.0, y + 8.0, w - 16.0, 13.0, true, FontRole::Display, pal.text, 255, TextAlign::Center);
     draw_text_c(c, sub, x + 8.0, y + 25.0, w - 16.0, 10.5, false, pal.muted, TextAlign::Center);
 
     let cx = x + w * 0.5;
     let cy = y + 54.0 + (h - 68.0) * 0.53;
-    let rad = ((w - 138.0) * 0.5).min((h - 104.0) * 0.47).clamp(36.0, 102.0);
+    let rad = ((w - 160.0) * 0.5).min((h - 104.0) * 0.47).clamp(36.0, 100.0);
 
     let mut vals = [0.08f32; 5];
     let mut disp_pct = [None; 5];
@@ -206,15 +206,25 @@ fn draw_radar_dynamic(
                 let lx = geom.cx + (geom.rad + 11.0) * ang.cos();
                 let ly = geom.cy + (geom.rad + 11.0) * ang.sin() - 12.0;
                 let max_lw = (x + w - lx - 4.0).max(16.0);
-                draw_text_c(c, ax_name, lx, ly, max_lw, 10.5, is_hv, lbl_col, TextAlign::Left);
-                draw_text_c(c, &pct_s, lx, ly + 13.0, max_lw, 10.5, true, pct_col, TextAlign::Left);
+                let ax_fs = if crate::text::measure_text_width(ax_name, 10.5, is_hv) > max_lw {
+                    9.0
+                } else {
+                    10.5
+                };
+                draw_text_c(c, ax_name, lx, ly, max_lw, ax_fs, is_hv, lbl_col, TextAlign::Left);
+                draw_text_role_c(c, &pct_s, lx, ly + 13.0, max_lw, 10.5, true, FontRole::Mono, pct_col, 255, TextAlign::Left);
             }
             _ => {
                 let rx = geom.cx + (geom.rad + 11.0) * ang.cos();
                 let ly = geom.cy + (geom.rad + 11.0) * ang.sin() - 12.0;
                 let max_lw = (rx - x - 4.0).max(16.0);
-                draw_text_c(c, ax_name, x + 4.0, ly, max_lw, 10.5, is_hv, lbl_col, TextAlign::Right);
-                draw_text_c(c, &pct_s, x + 4.0, ly + 13.0, max_lw, 10.5, true, pct_col, TextAlign::Right);
+                let ax_fs = if crate::text::measure_text_width(ax_name, 10.5, is_hv) > max_lw {
+                    9.0
+                } else {
+                    10.5
+                };
+                draw_text_c(c, ax_name, x + 4.0, ly, max_lw, ax_fs, is_hv, lbl_col, TextAlign::Right);
+                draw_text_role_c(c, &pct_s, x + 4.0, ly + 13.0, max_lw, 10.5, true, FontRole::Mono, pct_col, 255, TextAlign::Right);
             }
         }
     }
@@ -243,7 +253,8 @@ pub fn render_radar_base(
     draw_card_frame: bool,
 ) -> RadarBase {
     let pal = ThemePalette::for_mode(dark);
-    let (mut pm, wf, hf, s) = new_scaled_pixmap(w, h, scale, pal.card_bg);
+    let bg = if draw_card_frame { pal.card_bg.opaque() } else { Color::TRANSPARENT };
+    let (mut pm, wf, hf, s) = new_scaled_pixmap_rgba(w, h, scale, bg);
     let mut c = Canvas::new(&mut pm, s);
     if draw_card_frame {
         c.draw_studio_card(pal, 0.0, 0.0, wf, hf, 7.0, pal.card_bg, pal.card_border);

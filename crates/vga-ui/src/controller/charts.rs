@@ -30,15 +30,18 @@ impl<H: PlatformHost> StudioController<H> {
         let tot = self.total_dur_s();
         let playing = self.is_playing_effective();
         let hc = self.prefs.high_contrast;
+        let atmo = self.studio_atmosphere();
         let base = self.charts.scrubber(common, narrow, &res, scale, tot);
-        let img = vga_charts::palette::with_high_contrast(hc, || {
-            composite_waveform_scrubber_overlay(
-                base,
-                &res,
-                self.play_pos_s,
-                playing,
-                self.hover.scrubber_x,
-            )
+        let img = vga_charts::palette::with_atmosphere(atmo, || {
+            vga_charts::palette::with_high_contrast(hc, || {
+                composite_waveform_scrubber_overlay(
+                    base,
+                    &res,
+                    self.play_pos_s,
+                    playing,
+                    self.hover.scrubber_x,
+                )
+            })
         });
         ui.global::<ResultState>()
             .set_waveform_image(rendered_to_slint_image(img));
@@ -51,6 +54,7 @@ impl<H: PlatformHost> StudioController<H> {
         let (common, scale, _) = self.common_chart_key(ui);
         let goal_mode = self.goal_mode_code();
         let hc = self.prefs.high_contrast;
+        let atmo = self.studio_atmosphere();
         let base = self.charts.radar(
             common,
             goal_mode,
@@ -60,8 +64,10 @@ impl<H: PlatformHost> StudioController<H> {
             scale,
         );
         let ease = (1.0 - (1.0 - self.anim_result_t).powi(3)) as f32;
-        let (img, axis) = vga_charts::palette::with_high_contrast(hc, || {
-            composite_radar_overlay(base, &res, &self.prefs.lang, self.hover.radar, ease)
+        let (img, axis) = vga_charts::palette::with_atmosphere(atmo, || {
+            vga_charts::palette::with_high_contrast(hc, || {
+                composite_radar_overlay(base, &res, &self.prefs.lang, self.hover.radar, ease)
+            })
         });
         self.hover.radar_axis = axis;
         ui.set_radar_image(rendered_to_slint_image(img));
@@ -75,21 +81,24 @@ impl<H: PlatformHost> StudioController<H> {
         let tot = self.total_dur_s();
         let playing = self.is_playing_effective();
         let hc = self.prefs.high_contrast;
+        let atmo = self.studio_atmosphere();
         let base = self
             .charts
             .timeline(common, narrow, &res, &self.prefs.lang, scale, tot);
         self.hover.timeline_plot_x = base.px0;
         self.hover.timeline_plot_w = base.pw;
         self.hover.timeline_tmax = base.t_max;
-        let img = vga_charts::palette::with_high_contrast(hc, || {
-            composite_pitch_timeline_overlay(
-                base,
-                &res,
-                &self.prefs.lang,
-                self.play_pos_s,
-                playing,
-                self.hover.timeline,
-            )
+        let img = vga_charts::palette::with_atmosphere(atmo, || {
+            vga_charts::palette::with_high_contrast(hc, || {
+                composite_pitch_timeline_overlay(
+                    base,
+                    &res,
+                    &self.prefs.lang,
+                    self.play_pos_s,
+                    playing,
+                    self.hover.timeline,
+                )
+            })
         });
         self.last_timeline_draw = Some(Instant::now());
         ui.set_pitch_timeline_image(rendered_to_slint_image(img));
@@ -101,11 +110,14 @@ impl<H: PlatformHost> StudioController<H> {
         };
         let (common, scale, narrow) = self.common_chart_key(ui);
         let hc = self.prefs.high_contrast;
+        let atmo = self.studio_atmosphere();
         let base = self
             .charts
             .hist(common, narrow, &res, &self.prefs.lang, scale);
-        let img = vga_charts::palette::with_high_contrast(hc, || {
-            composite_pitch_histogram_overlay(base, &self.prefs.lang, self.hover.hist)
+        let img = vga_charts::palette::with_atmosphere(atmo, || {
+            vga_charts::palette::with_high_contrast(hc, || {
+                composite_pitch_histogram_overlay(base, &self.prefs.lang, self.hover.hist)
+            })
         });
         ui.set_pitch_hist_image(rendered_to_slint_image(img));
     }
@@ -116,9 +128,12 @@ impl<H: PlatformHost> StudioController<H> {
         };
         let (common, scale, _) = self.common_chart_key(ui);
         let hc = self.prefs.high_contrast;
+        let atmo = self.studio_atmosphere();
         let base = self.charts.vowel(common, &res, &self.prefs.lang, scale);
-        let img = vga_charts::palette::with_high_contrast(hc, || {
-            composite_vowel_space_overlay(base, &res, &self.prefs.lang, self.hover.vowel)
+        let img = vga_charts::palette::with_atmosphere(atmo, || {
+            vga_charts::palette::with_high_contrast(hc, || {
+                composite_vowel_space_overlay(base, &res, &self.prefs.lang, self.hover.vowel)
+            })
         });
         ui.set_vowel_image(rendered_to_slint_image(img));
     }
@@ -129,9 +144,12 @@ impl<H: PlatformHost> StudioController<H> {
         };
         let (common, scale, _) = self.common_chart_key(ui);
         let hc = self.prefs.high_contrast;
+        let atmo = self.studio_atmosphere();
         let base = self.charts.vtl(common, &res, &self.prefs.lang, scale);
-        let img = vga_charts::palette::with_high_contrast(hc, || {
-            composite_vtl_ladder_overlay(base, &res, &self.prefs.lang, self.hover.vtl)
+        let img = vga_charts::palette::with_atmosphere(atmo, || {
+            vga_charts::palette::with_high_contrast(hc, || {
+                composite_vtl_ladder_overlay(base, &res, &self.prefs.lang, self.hover.vtl)
+            })
         });
         ui.set_vtl_image(rendered_to_slint_image(img));
     }

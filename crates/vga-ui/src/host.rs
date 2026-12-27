@@ -187,8 +187,19 @@ pub trait PlatformHost {
         false
     }
 
+    fn has_active_dialog(&self) -> bool {
+        false
+    }
+
     /// Invoked when the OS back button/gesture was not consumed by closing a modal or live view.
     fn on_unhandled_back(&mut self) {}
+
+    /// Whether heavy exports (PNG/WAV) and Live 100ms DSP run on background threads.
+    /// Production hosts (`DesktopHost`, `AndroidPlatformHost`) keep `true` for 60fps smoothness;
+    /// deterministic unit tests can toggle `MockHost::async_workers`.
+    fn async_background_workers(&self) -> bool {
+        true
+    }
 }
 
 /// Deterministic in-memory `PlatformHost` for unit tests and headless software self-tests.
@@ -204,8 +215,10 @@ pub struct MockHost {
     pub mediacodec_requests: Vec<String>,
     pub uri_load_requests: Vec<String>,
     pub occluded: bool,
+    pub active_dialog: bool,
     pub fail_exports: bool,
     pub unhandled_backs: usize,
+    pub async_workers: bool,
 }
 
 impl MockHost {
@@ -222,8 +235,10 @@ impl MockHost {
             mediacodec_requests: Vec::new(),
             uri_load_requests: Vec::new(),
             occluded: false,
+            active_dialog: false,
             fail_exports: false,
             unhandled_backs: 0,
+            async_workers: false,
         }
     }
 }
@@ -346,7 +361,15 @@ impl PlatformHost for MockHost {
         self.occluded
     }
 
+    fn has_active_dialog(&self) -> bool {
+        self.active_dialog
+    }
+
     fn on_unhandled_back(&mut self) {
         self.unhandled_backs += 1;
+    }
+
+    fn async_background_workers(&self) -> bool {
+        self.async_workers
     }
 }

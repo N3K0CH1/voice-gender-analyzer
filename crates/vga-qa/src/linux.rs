@@ -11,7 +11,7 @@ use vga_core::{VGA_APP_VERSION, VGA_LANG_CODES};
 
 use crate::elf::{parse_elf64, EM_X86_64};
 use crate::synth::make_synth_wav;
-use crate::check_no_builder_path_leak;
+use crate::{check_no_builder_path_leak, check_no_duplicate_embedded_fonts};
 
 pub(crate) fn verify_linux(root: &Path, tmp_dir: &Path) -> Result<String, String> {
     let t0 = Instant::now();
@@ -67,6 +67,7 @@ pub(crate) fn verify_linux(root: &Path, tmp_dir: &Path) -> Result<String, String
         ));
     }
     check_no_builder_path_leak(&elf_bytes, root, "Linux ELF64")?;
+    check_no_duplicate_embedded_fonts(&elf_bytes, root, "Linux ELF64")?;
 
     // Version, License, Help & negative flag checks
     let ver_out = Command::new(&bin)

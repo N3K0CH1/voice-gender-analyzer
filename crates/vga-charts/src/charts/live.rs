@@ -1,5 +1,6 @@
 //! Dual-pane Live Studio real-time Pitch + Female-Likelihood monitor charts.
 
+use tiny_skia::Color;
 use vga_core::{
     desk_str, fmt_c_template, hz_to_note, lang_idx, ui_str, CoachingGoal, FmtArg, LiveSnapshot,
     DS_LIVE_MED, DS_LIVE_NOW, DS_TARGET_BAND_FMT, U_BAND_F, U_BAND_M, U_BAND_N, U_CHART_LIVE_F0,
@@ -8,8 +9,11 @@ use vga_core::{
     VGA_LIVE_TARGET_NB_HI, VGA_LIVE_TARGET_NB_LO,
 };
 use crate::palette::{Canvas, Rgb, ThemePalette};
-use crate::text::{draw_text_c, draw_text_scaled, measure_text_width, TextAlign};
-use super::{new_scaled_pixmap, LiveHistoryPoint, RenderedImage};
+use crate::text::{
+    draw_text_role_c, draw_text_scaled, measure_text_width, measure_text_width_role, FontRole,
+    TextAlign,
+};
+use super::{new_scaled_pixmap_rgba, LiveHistoryPoint, RenderedImage};
 
 #[allow(clippy::too_many_arguments)]
 pub fn render_live_charts_scaled(
@@ -25,7 +29,8 @@ pub fn render_live_charts_scaled(
 ) -> RenderedImage {
     let pal = ThemePalette::for_mode(dark);
     let li = lang_idx(lang);
-    let (mut pm, wf, hf, s) = new_scaled_pixmap(w, h, scale, pal.card_bg);
+    let bg = if draw_card_frame { pal.card_bg.opaque() } else { Color::TRANSPARENT };
+    let (mut pm, wf, hf, s) = new_scaled_pixmap_rgba(w, h, scale, bg);
     let mut c = Canvas::new(&mut pm, s);
     if draw_card_frame {
         c.draw_studio_card(pal, 0.0, 0.0, wf, hf, 7.0, pal.card_bg, pal.card_border);
@@ -48,9 +53,9 @@ pub fn render_live_charts_scaled(
     };
 
     // --- TOP: Real-Time Pitch (60..340 Hz) ---
-    let ty0 = 28.0f32;
+    let ty0 = 32.0f32;
     let th = if half_h >= 88.0 {
-        (half_h - 32.0).max(56.0)
+        (half_h - 36.0).max(54.0)
     } else {
         (half_h - ty0 - 4.0).max(16.0)
     };
@@ -77,10 +82,10 @@ pub fn render_live_charts_scaled(
         } else {
             base_info.clone()
         };
-        let t_min = measure_text_width(title_live, 10.0, true).min(wf * 0.55);
-        if measure_text_width(&full_info, 10.5, true) + t_min + 40.0 <= wf {
+        let t_min = measure_text_width_role(title_live, 10.0, true, FontRole::Display).min(wf * 0.55);
+        if measure_text_width_role(&full_info, 10.5, true, FontRole::Mono) + t_min + 40.0 <= wf {
             info = full_info;
-        } else if measure_text_width(&base_info, 10.0, true) + t_min + 40.0 <= wf {
+        } else if measure_text_width_role(&base_info, 10.0, true, FontRole::Mono) + t_min + 40.0 <= wf {
             info = base_info;
             info_sz = 10.0;
         } else {
@@ -91,7 +96,7 @@ pub fn render_live_charts_scaled(
     let info_w = if info.is_empty() {
         0.0
     } else {
-        measure_text_width(&info, info_sz, true)
+        measure_text_width_role(&info, info_sz, true, FontRole::Mono)
     };
     let info_box_w = (info_w + 12.0).min((wf - 28.0).max(40.0));
     let title_max = if info_w > 0.0 {
@@ -99,22 +104,24 @@ pub fn render_live_charts_scaled(
     } else {
         (wf - 28.0).max(90.0)
     };
-    let title_sz = if measure_text_width(title_live, 11.5, true) > title_max {
+    let title_sz = if measure_text_width_role(title_live, 11.5, true, FontRole::Display) > title_max {
         10.0
     } else {
         11.5
     };
-    draw_text_c(&mut c, title_live, 14.0, 7.0, title_max, title_sz, true, pal.text, TextAlign::Left);
+    draw_text_role_c(&mut c, title_live, 14.0, 10.0, title_max, title_sz, true, FontRole::Display, pal.text, 255, TextAlign::Left);
     if !info.is_empty() {
-        draw_text_c(
+        draw_text_role_c(
             &mut c,
             &info,
             wf - 14.0 - info_box_w,
-            8.0,
+            11.0,
             info_box_w,
             info_sz,
             true,
+            FontRole::Mono,
             pal.mint,
+            255,
             TextAlign::Right,
         );
     }
@@ -175,7 +182,7 @@ pub fn render_live_charts_scaled(
     for hz in [80, 140, 200, 260, 320] {
         let gy = y_f0(hz as f64);
         c.draw_line(ml + 1.0, gy, ml + pw - 1.0, gy, pal.grid.color(120), 1.0);
-        draw_text_c(&mut c, &format!("{hz} Hz"), 4.0, gy - 6.0, ml - 10.0, 9.5, false, pal.muted, TextAlign::Right);
+        draw_text_role_c(&mut c, &format!("{hz} Hz"), 4.0, gy - 6.0, ml - 10.0, 9.0, false, FontRole::Mono, pal.muted, 255, TextAlign::Right);
     }
 
     let rms_alpha = if pal.high_contrast { 185 } else { 70 };
@@ -252,7 +259,7 @@ pub fn render_live_charts_scaled(
     // --- BOTTOM: Real-Time % Female vs. % Male ---
     let by0 = (ty0 + th + 28.0).max(half_h + 34.0);
     let bh = (hf - by0 - 12.0).max(16.0);
-    draw_text_c(&mut c, ui_str(li, U_CHART_LIVE_PROB), 14.0, (by0 - 22.0).max(ty0 + th + 4.0), (wf - 28.0).max(40.0), 11.5, true, pal.text, TextAlign::Left);
+    draw_text_role_c(&mut c, ui_str(li, U_CHART_LIVE_PROB), 14.0, (by0 - 22.0).max(ty0 + th + 4.0), (wf - 28.0).max(40.0), 11.5, true, FontRole::Display, pal.text, 255, TextAlign::Left);
 
     c.fill_round_rect(ml, by0, pw, bh, 5.0, pal.chart_bg.opaque());
     c.stroke_round_rect(ml, by0, pw, bh, 5.0, pal.grid.opaque(), 1.0);
@@ -284,7 +291,7 @@ pub fn render_live_charts_scaled(
             c.draw_line(ml + 1.0, gy, ml + pw - 1.0, gy, pal.grid.color(115), 1.0);
         }
         let lbl_y = (gy - 6.0).clamp(by0 - 1.0, (by0 + bh - 11.0).max(by0 - 1.0));
-        draw_text_c(&mut c, lbl, 4.0, lbl_y, ml - 10.0, 9.0, false, pal.muted, TextAlign::Right);
+        draw_text_role_c(&mut c, lbl, 4.0, lbl_y, ml - 10.0, 8.8, false, FontRole::Mono, pal.muted, 255, TextAlign::Right);
     }
 
     for (k, pt) in hist.iter().enumerate() {

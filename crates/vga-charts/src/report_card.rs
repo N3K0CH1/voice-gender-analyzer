@@ -7,7 +7,7 @@ use vga_core::{
     U_AX_SOFT, U_AX_VOWEL, U_AX_VTL, U_DET_SEC1, U_FEMALE_LIKELIHOOD, U_FEMALE_W, U_GAUGE_L,
     U_GAUGE_M, U_GAUGE_R, U_MALE_LIKELIHOOD, U_MALE_W, U_NA, U_NEUTRAL_W, U_NOT_MEASURED,
     U_RPT_DATE, U_RPT_FOOTER,
-    U_SUMMARY_TITLE, U_VOICED_WORD, VGA_APP_VERSION, X_AND_METRIC_JITTER_FRY,
+    U_SUMMARY_TITLE, U_VOICED_WORD, VGA_APP_VERSION, X_AND_METRIC_JITTER_FRY, X_PEAK_RMS_LBL,
 };
 use vga_icon::render_studio_icon_rgba;
 
@@ -105,15 +105,17 @@ pub fn render_report_card_png(
         TextAlign::Left,
     );
     if !date_str.is_empty() {
-        draw_text_c(
+        draw_text_role_c(
             &mut c,
             &format!("{}: {date_str}", ui_str(li, U_RPT_DATE)),
             mx + 700.0,
             y + 16.0,
             mw - 716.0,
-            12.0,
+            11.5,
             true,
+            FontRole::Mono,
             pal.mint,
+            255,
             TextAlign::Right,
         );
     }
@@ -121,7 +123,7 @@ pub fn render_report_card_png(
     let an_dur = r.analyzed_duration_s;
     let v_dur = r.voiced_duration_s;
     let snr = r.snr_db;
-    draw_text_c(
+    draw_text_role_c(
         &mut c,
         &format!(
             "{an_dur:.1}s ({} {v_dur:.1}s) | {} Hz | SNR {snr:.1} dB",
@@ -131,9 +133,11 @@ pub fn render_report_card_png(
         mx + 700.0,
         y + 42.0,
         mw - 716.0,
-        11.5,
+        11.0,
         false,
+        FontRole::Mono,
         pal.muted,
+        255,
         TextAlign::Right,
     );
     y += 86.0;
@@ -221,7 +225,7 @@ pub fn render_report_card_png(
     let rw = 340.0f32;
     let sum_h = 128.0f32;
     c.draw_studio_card(pal, mx, y, lw, sum_h, 7.0, pal.sum_bg, pal.sum_border);
-    draw_text_c(&mut c, ui_str(li, U_SUMMARY_TITLE), mx + 16.0, y + 12.0, lw - 32.0, 13.0, true, pal.text, TextAlign::Left);
+    draw_text_role_c(&mut c, ui_str(li, U_SUMMARY_TITLE), mx + 16.0, y + 12.0, lw - 32.0, 13.0, true, FontRole::Display, pal.text, 255, TextAlign::Left);
     let bsum = build_beginner_summary(res, lang);
     draw_text_wrapped(c.pm, &bsum, mx + 16.0, y + 36.0, lw - 32.0, sum_h - 44.0, 11.5, false, pal.text);
 
@@ -241,7 +245,7 @@ pub fn render_report_card_png(
             pt.measured_summary.as_str()
         };
         draw_text_c(&mut c, &pt.short_name, mx + 16.0, ry + 7.0, 165.0, 11.5, true, pal.text, TextAlign::Left);
-        draw_text_c(&mut c, summary_str, mx + 188.0, ry + 7.0, 445.0, 11.0, false, pal.muted, TextAlign::Left);
+        draw_text_role_c(&mut c, summary_str, mx + 188.0, ry + 7.0, 445.0, 10.5, false, FontRole::Mono, pal.muted, 255, TextAlign::Left);
         let bx = mx + 644.0;
         let by = ry + 11.0;
         let bw = 180.0f32;
@@ -255,21 +259,23 @@ pub fn render_report_card_png(
                 1 => ((1.0 - p) * 100.0, ui_str(li, U_MALE_W), pal.male),
                 _ => ((1.0 - (p - 0.5).abs() * 2.0) * 100.0, ui_str(li, U_NEUTRAL_W), pal.purple_txt),
             };
-            draw_text_c(
+            draw_text_role_c(
                 &mut c,
                 &format!("{disp_v:.0}% {disp_lbl}"),
                 bx + bw + 14.0,
                 ry + 7.0,
                 134.0,
-                11.0,
+                10.5,
                 true,
+                FontRole::Mono,
                 col,
+                255,
                 TextAlign::Left,
             );
         } else {
             c.fill_round_rect(bx, by, bw, 8.0, 4.0, pal.chart_bg.opaque());
             c.stroke_round_rect(bx, by, bw, 8.0, 4.0, pal.grid.opaque(), 1.0);
-            draw_text_c(&mut c, ui_str(li, U_NA), bx + bw + 14.0, ry + 7.0, 134.0, 11.0, false, pal.muted, TextAlign::Left);
+            draw_text_role_c(&mut c, ui_str(li, U_NA), bx + bw + 14.0, ry + 7.0, 134.0, 10.5, false, FontRole::Mono, pal.muted, 255, TextAlign::Left);
         }
     }
 
@@ -367,7 +373,12 @@ pub fn render_report_card_png(
                 format!("{} / {} · {} Hz", res.format_name, res.codec, res.orig_sr),
                 format!("{an_dur:.2}s ({} {v_dur:.2}s)", ui_str(li, U_VOICED_WORD)),
                 format!("SNR / BW: {snr:.1} dB | ~{} Hz", r.effective_bandwidth_hz),
-                format!("Peak / RMS: {:.1} / {:.1} dBFS", r.orig_peak_dbfs, r.orig_rms_dbfs),
+                format!(
+                    "{}: {:.1} / {:.1} dBFS",
+                    ext_str(li, X_PEAK_RMS_LBL),
+                    r.orig_peak_dbfs,
+                    r.orig_rms_dbfs
+                ),
             ],
         ),
     ];
@@ -376,9 +387,9 @@ pub fn render_report_card_png(
         let cx = mx + i as f32 * (cw4 + 16.0);
         c.draw_studio_card(pal, cx, y, cw4, bot_h, 6.0, pal.card_bg, pal.card_border);
         c.fill_round_rect(cx + 2.0, y + 1.0, cw4 - 4.0, 3.0, 1.5, accent.opaque());
-        draw_text_c(&mut c, title, cx + 14.0, y + 14.0, cw4 - 28.0, 12.0, true, pal.text, TextAlign::Left);
+        draw_text_role_c(&mut c, title, cx + 14.0, y + 14.0, cw4 - 28.0, 12.0, true, FontRole::Display, pal.text, 255, TextAlign::Left);
         for (j, line) in lines.iter().enumerate() {
-            draw_text_c(&mut c, line, cx + 14.0, y + 40.0 + j as f32 * 24.0, cw4 - 28.0, 11.0, false, pal.muted, TextAlign::Left);
+            draw_text_role_c(&mut c, line, cx + 14.0, y + 40.0 + j as f32 * 24.0, cw4 - 28.0, 10.5, false, FontRole::Mono, pal.muted, 255, TextAlign::Left);
         }
     }
 
@@ -386,15 +397,17 @@ pub fn render_report_card_png(
     let fy = y + bot_h + 14.0;
     draw_text_c(&mut c, ui_str(li, U_RPT_FOOTER), mx, fy, mw * 0.64, 11.0, true, pal.muted, TextAlign::Left);
     if !date_str.is_empty() {
-        draw_text_c(
+        draw_text_role_c(
             &mut c,
             &format!("{}: {date_str}", ui_str(li, U_RPT_DATE)),
             mx + mw * 0.66,
             fy,
             mw * 0.34,
-            11.0,
+            10.5,
             false,
+            FontRole::Mono,
             pal.muted,
+            255,
             TextAlign::Right,
         );
     }

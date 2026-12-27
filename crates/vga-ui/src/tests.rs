@@ -19,7 +19,10 @@ use vga_app::LIVE_SR;
 use vga_core::{analyze_audio, prepare_audio_from_pcm, VgaResult};
 
 use crate::chart_cache::{ChartCache, CommonChartKey};
-use crate::controller::{bind_ui_callbacks, is_supported_native_header, StudioController};
+use crate::controller::{
+    bind_ui_callbacks, is_supported_native_header, probe_native_header, NativeHeaderProbe,
+    StudioController,
+};
 use crate::host::{ExportKind, HostEvent, MockHost, PlatformHost};
 use crate::shortcuts::{route_shortcut, ShortcutAction, ShortcutContext};
 use crate::ui_model::{build_takes_model, build_ui_strings, UiPlatformProfile};
@@ -27,9 +30,9 @@ use crate::{AppActions, AppWindow, LayoutState, ModalState, PrefsState, ResultSt
 
 #[test]
 fn test_native_fd_magic_header_probe() {
-    // Accepted native formats (WAV, RF64, FLAC, Ogg/Vorbis, Ogg/FLAC, ID3v2, raw MP3)
+    // Accepted native formats (RIFF/WAVE, FLAC, Ogg/Vorbis, Ogg/FLAC, ID3v2, raw MP3)
     assert!(is_supported_native_header(b"RIFF\x24\x00\x00\x00WAVEfmt "));
-    assert!(is_supported_native_header(b"RF64\xff\xff\xff\xffWAVEds64"));
+    assert!(!is_supported_native_header(b"RF64\xff\xff\xff\xffWAVEds64"));
     assert!(is_supported_native_header(b"fLaC\x00\x00\x00\x22"));
 
     // Valid Ogg page-0 BOS headers: Vorbis (\x01vorbis) and Ogg-FLAC (\x7fFLAC) accepted; Opus rejected
@@ -63,6 +66,36 @@ fn test_native_fd_magic_header_probe() {
     assert!(!is_supported_native_header(&[0xFF, 0xF1, 0x50, 0x80, 0x02, 0x1F, 0xFC])); // ADTS AAC
     assert!(!is_supported_native_header(b"#!AMR\n\x00\x00"));
     assert!(!is_supported_native_header(b""));
+    // Free-format MPEG (br_idx == 0) must not be treated as supported native MP3
+    assert_eq!(
+        probe_native_header(&[0xFF, 0xFB, 0x00, 0x00, 0x00]),
+        NativeHeaderProbe::FallbackMediaCodec
+    );
+    // Unmistakable non-audio files fail-fast as RejectMalformed (skip 128 MB slurp & MediaCodec!)
+    assert_eq!(
+        probe_native_header(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"),
+        NativeHeaderProbe::RejectMalformed
+    );
+    assert_eq!(
+        probe_native_header(&[0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]),
+        NativeHeaderProbe::RejectMalformed
+    );
+    assert_eq!(
+        probe_native_header(b"%PDF-1.7\n"),
+        NativeHeaderProbe::RejectMalformed
+    );
+    assert_eq!(
+        probe_native_header(b"PK\x03\x04\x14\x00\x00\x00"),
+        NativeHeaderProbe::RejectMalformed
+    );
+    assert_eq!(
+        probe_native_header(b"GIF89a\x01\x00\x01\x00"),
+        NativeHeaderProbe::RejectMalformed
+    );
+    assert_eq!(
+        probe_native_header(b"RIFF\x24\x00\x00\x00WEBPVP8 "),
+        NativeHeaderProbe::RejectMalformed
+    );
 }
 
 fn sample_result(f0_base: f64, name: &str) -> Arc<VgaResult> {
@@ -139,6 +172,12 @@ fn test_shortcut_router_full_matrix() {
     };
     assert_eq!(route_shortcut(&focus_ctx, "e", true), ShortcutAction::None);
 
+    // Regression: 1-6 tab shortcuts must NOT jump out of Settings (mode == 3) or Focus Mode!
+    assert_eq!(route_shortcut(&settings, "1", false), ShortcutAction::None);
+    assert_eq!(route_shortcut(&settings, "6", false), ShortcutAction::None);
+    assert_eq!(route_shortcut(&focus_ctx, "1", false), ShortcutAction::None);
+    assert_eq!(route_shortcut(&focus_ctx, "2", false), ShortcutAction::None);
+
     let mut res_ctx = ShortcutContext {
         mode: 1,
         has_result: true,
@@ -172,6 +211,7 @@ fn test_granular_chart_cache_invalidation() {
         res_gen: 1,
         dark: true,
         high_contrast: false,
+        accent_idx: 0,
         li: 0,
         scale_bits: 100,
     };
@@ -236,7 +276,7 @@ fn test_ui_model_profiles_and_nonbinary_vtl_takes() {
             sr: LIVE_SR,
         });
     }
-    let nb_takes = build_takes_model(&ring, "nonbinary");
+    let nb_takes = build_takes_model(&ring, "nonbinary", None);
     assert_eq!(nb_takes.row_count(), 2);
     let row1 = nb_takes.row_data(1).unwrap();
     assert!(row1.selected);
@@ -247,28 +287,35 @@ fn test_ui_model_profiles_and_nonbinary_vtl_takes() {
     );
 }
 
-/// Ensures Slint's global software platform is installed at most once per test binary process.
-fn init_test_platform() -> Rc<MinimalSoftwareWindow> {
-    struct TestPlatform(Rc<MinimalSoftwareWindow>);
+/// Installs a thread-safe Slint software test platform once per process and creates an isolated
+/// `(MinimalSoftwareWindow, AppWindow)` pair for each test thread so parallel tests never collide.
+fn create_test_window() -> (Rc<MinimalSoftwareWindow>, AppWindow) {
+    thread_local! {
+        static NEXT_WIN: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
+    }
+    struct TestPlatform;
     impl Platform for TestPlatform {
         fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-            Ok(self.0.clone())
+            let w = NEXT_WIN
+                .with(|cell| cell.borrow_mut().take())
+                .unwrap_or_else(|| MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer));
+            Ok(w)
         }
     }
-    // MinimalSoftwareWindow is !Send, so use a thread_local + OnceLock guard on the single UI thread
     static INSTALLED: OnceLock<()> = OnceLock::new();
+    let _ = INSTALLED.set(()).map(|()| {
+        let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    });
     let win = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    if INSTALLED.set(()).is_ok() {
-        let _ = slint::platform::set_platform(Box::new(TestPlatform(win.clone())));
-    }
-    win
+    NEXT_WIN.with(|cell| *cell.borrow_mut() = Some(win.clone()));
+    let ui = AppWindow::new().expect("AppWindow::new failed");
+    (win, ui)
 }
 
 #[test]
 fn test_studio_controller_end_to_end_with_mock_host_and_software_render() {
-    let win = init_test_platform();
+    let (win, ui) = create_test_window();
     win.set_size(PhysicalSize::new(1220, 880));
-    let ui = AppWindow::new().expect("AppWindow::new failed");
 
     let host = MockHost::new(UiPlatformProfile::Desktop);
     let prefs = AppPrefs {
@@ -643,6 +690,9 @@ fn test_studio_controller_end_to_end_with_mock_host_and_software_render() {
     assert!(ctrl.borrow().is_capturing_effective());
     ui.global::<AppActions>().invoke_cancel_live();
     assert!(!ctrl.borrow().is_capturing_effective());
+
+    // Run Wave 2D onboarding skip, Observatory Sky hit-testing & async worker checks on the same Slint UI thread
+    verify_onboarding_skip_observatory_hit_test_and_async_workers();
 }
 
 #[test]
@@ -718,6 +768,24 @@ fn test_motion_engine_physics_fx_and_idle_freeze() {
         m.step(1.0 / 60.0);
     }
     assert!(!m.is_active(), "MotionEngine must return to 0 Hz idle freeze after 3s calm");
+
+    // Cycle 2 regression: HC & Glow=None must preserve 0 Hz idle freeze on Observatory/Focus!
+    m.sync_theme(true, "prism", true, "vivid");
+    m.scene.starmap_active = true;
+    m.scene.focus_mode = true;
+    m.snap_settled();
+    assert!(
+        !m.is_active(),
+        "High Contrast must stay at 0 Hz idle freeze even with starmap/focus active"
+    );
+    m.sync_theme(true, "prism", false, "none");
+    m.snap_settled();
+    assert!(
+        !m.is_active(),
+        "Glow=None must stay at 0 Hz idle freeze even with starmap/focus active"
+    );
+    m.scene.starmap_active = false;
+    m.scene.focus_mode = false;
 
     // Semantic goal helpers
     assert!(is_female_pct_in_goal(85.0, 1));
@@ -801,25 +869,268 @@ fn test_command_palette_search_and_filtering() {
     use crate::ui_model::build_command_items;
     use slint::Model;
 
-    let all = build_command_items("", "en", true, true, false, true, false);
+    let all = build_command_items("", "en", true, true, false, true, true, false);
     assert!(all.row_count() >= 10);
 
-    let filtered = build_command_items("velvet", "en", true, true, false, true, false);
+    let filtered = build_command_items("velvet", "en", true, true, false, true, true, false);
     assert!(filtered.row_count() >= 1);
     assert!(filtered.row_data(0).unwrap().id.as_str() == "atmo:velvet");
 
     // Non-ASCII case-insensitive search (German "Übersicht")
-    let de_match = build_command_items("übersicht", "de", true, true, false, true, false);
+    let de_match = build_command_items("übersicht", "de", true, true, false, true, true, false);
     assert!(de_match.row_count() >= 1);
 
+    // Narrow viewport (<1120px) keeps hero collapse while omitting dead inspector toggle
+    let narrow_items = build_command_items("", "en", true, true, false, true, false, false);
+    let narrow_ids: Vec<String> = (0..narrow_items.row_count())
+        .map(|i| narrow_items.row_data(i).unwrap().id.to_string())
+        .collect();
+    assert!(narrow_ids.contains(&"hero".to_string()));
+    assert!(!narrow_ids.contains(&"inspector".to_string()));
+
     // While capturing, export:png and inspector/hero are omitted
-    let cap_items = build_command_items("", "en", true, true, false, false, true);
+    let cap_items = build_command_items("", "en", true, true, false, false, false, true);
     let ids: Vec<String> = (0..cap_items.row_count())
         .map(|i| cap_items.row_data(i).unwrap().id.to_string())
         .collect();
     assert!(!ids.contains(&"export:png".to_string()));
     assert!(!ids.contains(&"inspector".to_string()));
 
-    let empty_match = build_command_items("zzzz_nonexistent_xyz", "en", true, true, false, true, false);
+    let empty_match = build_command_items("zzzz_nonexistent_xyz", "en", true, true, false, true, true, false);
     assert_eq!(empty_match.row_count(), 0);
+
+    // Multi-token fuzzy matching: "exp png" -> export:png, "atmo velv" -> atmo:velvet
+    let multi = build_command_items("exp png", "en", true, true, false, true, true, false);
+    assert!(
+        (0..multi.row_count()).any(|i| multi.row_data(i).unwrap().id.as_str() == "export:png"),
+        "Multi-token query 'exp png' must match export:png"
+    );
+    let multi2 = build_command_items("atmo velv", "en", true, true, false, true, true, false);
+    assert!(
+        (0..multi2.row_count()).any(|i| multi2.row_data(i).unwrap().id.as_str() == "atmo:velvet"),
+        "Multi-token query 'atmo velv' must match atmo:velvet"
+    );
+}
+
+#[test]
+fn test_format_primary_pct_and_all_16_locales_kpi_localization() {
+    use crate::ui_model::{build_pitch_kpis, build_res_kpis, format_primary_pct};
+    use slint::Model;
+    use vga_core::VGA_LANG_CODES;
+
+    // BUG-1 regression lock: Male voice MUST report "% M" (kind=2), Female "% F" (kind=1)
+    assert_eq!(format_primary_pct(11.5, 88.5, 0), ("88.5% M".to_string(), 88.5, 2));
+    assert_eq!(format_primary_pct(11.5, 88.5, 2), ("88.5% M".to_string(), 88.5, 2));
+    assert_eq!(format_primary_pct(85.2, 14.8, 1), ("85.2% F".to_string(), 85.2, 1));
+    assert_eq!(format_primary_pct(52.0, 48.0, 1), ("52.0% F".to_string(), 52.0, 1));
+    assert_eq!(format_primary_pct(48.0, 52.0, 2), ("52.0% M".to_string(), 52.0, 2));
+    assert_eq!(format_primary_pct(51.0, 49.0, 0), ("51.0% F".to_string(), 51.0, 3));
+    assert_eq!(format_primary_pct(49.0, 51.0, 3), ("49.0% F".to_string(), 49.0, 3));
+
+    // All 16 languages must have localized non-empty KPI tooltips (no accidental English leak!)
+    let res = sample_result(205.0, "i18n_kpi.wav");
+    let en_p = build_pitch_kpis(&res, "en");
+    let en_r = build_res_kpis(&res, "en");
+    let en_p0 = en_p.row_data(0).unwrap().tooltip.to_string();
+    let en_r0 = en_r.row_data(0).unwrap().tooltip.to_string();
+    for code in VGA_LANG_CODES {
+        let pk = build_pitch_kpis(&res, code);
+        let rk = build_res_kpis(&res, code);
+        assert_eq!(pk.row_count(), 4);
+        assert_eq!(rk.row_count(), 4);
+        for i in 0..4 {
+            assert!(!pk.row_data(i).unwrap().tooltip.is_empty(), "{code} pitch tip {i}");
+            assert!(!rk.row_data(i).unwrap().tooltip.is_empty(), "{code} res tip {i}");
+        }
+        if code != "en" {
+            assert_ne!(
+                pk.row_data(0).unwrap().tooltip.as_str(),
+                en_p0.as_str(),
+                "{code} pitch KPI tooltip leaked English"
+            );
+            assert_ne!(
+                rk.row_data(0).unwrap().tooltip.as_str(),
+                en_r0.as_str(),
+                "{code} resonance KPI tooltip leaked English"
+            );
+        }
+    }
+}
+
+fn verify_onboarding_skip_observatory_hit_test_and_async_workers() {
+    let (win, ui) = create_test_window();
+    win.set_size(PhysicalSize::new(1280, 860));
+
+    let mut host = MockHost::new(UiPlatformProfile::Desktop);
+    host.async_workers = true;
+    let prefs = AppPrefs {
+        identity: String::new(),
+        identity_confirmed: false,
+        ..AppPrefs::default()
+    };
+    let ctrl = Rc::new(RefCell::new(StudioController::new(host, prefs)));
+    ctrl.borrow_mut().init_ui(&ui);
+    bind_ui_callbacks(&ui, Rc::clone(&ctrl));
+
+    // 1. Neutral Onboarding Skip ("") confirms onboarding cleanly without selecting a gender goal
+    assert!(ui.global::<ModalState>().get_show_onboarding());
+    ui.global::<AppActions>().invoke_pick_onboarding("".into());
+    assert!(!ui.global::<ModalState>().get_show_onboarding());
+    assert!(ctrl.borrow().prefs.identity_confirmed);
+    assert!(ctrl.borrow().prefs.identity.is_empty());
+
+    // 2. Push 6 takes to verify 5-take ring eviction + pinned baseline index clamping + Observatory hit-test
+    let r_male = sample_result(112.0, "male_voice.wav");
+    {
+        let mut c = ctrl.borrow_mut();
+        for i in 0..5 {
+            c.take_ring.push_take(SessionTake {
+                res: sample_result(140.0 + i as f64 * 18.0, &format!("t{i}.wav")),
+                proc_ms: 10.0,
+                analysis_date: String::new(),
+                analysis_stamp: String::new(),
+                cached_audio: None,
+                pcm_raw: Some(Arc::new(vec![1000i16; 44100])),
+                pcm_boost: Some(Arc::new(vec![2000i16; 44100])),
+                sr: LIVE_SR,
+            });
+        }
+        c.baseline_take_idx = Some(2);
+        // Simulate eviction shifting baseline index down by 1 (matching workers.rs logic)
+        if c.take_ring.len() >= vga_core::VGA_MAX_SESSION_TAKES {
+            c.baseline_take_idx = c.baseline_take_idx.and_then(|bi| bi.checked_sub(1));
+        }
+        c.take_ring.push_take(SessionTake {
+            res: Arc::clone(&r_male),
+            proc_ms: 10.0,
+            analysis_date: String::new(),
+            analysis_stamp: String::new(),
+            cached_audio: None,
+            pcm_raw: Some(Arc::new(vec![1000i16; 44100])),
+            pcm_boost: Some(Arc::new(vec![2000i16; 44100])),
+            sr: LIVE_SR,
+        });
+        assert_eq!(c.take_ring.len(), 5);
+        assert_eq!(c.baseline_take_idx, Some(1));
+        c.set_result_arc(Arc::clone(&r_male));
+        c.pcm_raw = Some(Arc::new(vec![1000i16; 44100]));
+        c.pcm_boost = Some(Arc::new(vec![2000i16; 44100]));
+        c.mode = crate::StudioMode::Result;
+        c.active_tab = crate::ResultTab::Journey;
+        c.sync_all_to_ui(&ui);
+    }
+
+    // Verify primary-pct, Journey rows & Takes popover all report Male voice as "% M" in Neutral mode!
+    assert!(
+        ui.global::<ResultState>().get_primary_pct_str().ends_with("% M"),
+        "Male voice must display % M, got: {}",
+        ui.global::<ResultState>().get_primary_pct_str()
+    );
+    assert_eq!(ui.global::<ResultState>().get_primary_pct_kind(), 2);
+    {
+        let j_takes = ui.global::<ResultState>().get_journey_takes();
+        let last_j = j_takes.row_data(j_takes.row_count() - 1).unwrap();
+        assert!(
+            last_j.pct_label.ends_with("% M"),
+            "Neutral-mode Journey row must report Male take as % M, got: {}",
+            last_j.pct_label
+        );
+        let t_rows = ui.global::<ResultState>().get_takes();
+        let last_t = t_rows.row_data(t_rows.row_count() - 1).unwrap();
+        assert!(
+            last_t.subtitle.contains("% M"),
+            "Neutral-mode Takes popover row must report Male take as % M, got: {}",
+            last_t.subtitle
+        );
+    }
+
+    // 3. Observatory Sky star hover & click selects that take!
+    let (s0_x, s0_y) = {
+        let c = ctrl.borrow();
+        let st = &c.motion.scene.stars[0];
+        (st.x, st.y)
+    };
+    ui.global::<AppActions>().invoke_journey_sky_hover(s0_x, s0_y, true);
+    assert_eq!(ctrl.borrow().hovered_journey_take, Some(0));
+    assert_eq!(ui.global::<ResultState>().get_hovered_journey_idx(), 0);
+    ui.global::<AppActions>().invoke_journey_sky_click(s0_x, s0_y);
+    assert_eq!(ctrl.borrow().take_ring.current, Some(0));
+
+    // 4. Async background PNG export worker disables Export while running, wakes even while occluded,
+    //    and re-enables cleanly on completion
+    ui.global::<AppActions>().invoke_export_png();
+    assert!(ctrl.borrow().export_rx.is_some());
+    assert!(
+        !ui.global::<ResultState>().get_can_export(),
+        "can_export must be false while async export is in flight"
+    );
+    ctrl.borrow_mut().host.occluded = true;
+    assert!(
+        ctrl.borrow().needs_20ms_timer(&ui),
+        "Active export worker must still wake 20ms timer while occluded"
+    );
+    ctrl.borrow_mut().host.occluded = false;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while ctrl.borrow().export_rx.is_some() && std::time::Instant::now() < deadline {
+        ctrl.borrow_mut().poll_export_worker(&ui);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(ctrl.borrow().export_rx.is_none());
+    assert!(ui.global::<ResultState>().get_can_export());
+    assert_eq!(ctrl.borrow().host.exports.len(), 1);
+    assert_eq!(ctrl.borrow().host.exports[0].kind, ExportKind::Png);
+
+    // 5. Async background Live-DSP worker completes, cancels pending export_rx, AND preserves live
+    //    ResultState hero readouts when cycling theme/goal mid-recording (Cycle 2 P1 lock!)
+    ui.global::<AppActions>().invoke_export_png();
+    assert!(ctrl.borrow().export_rx.is_some());
+    ui.global::<AppActions>().invoke_start_live();
+    assert!(
+        ctrl.borrow().export_rx.is_none(),
+        "Starting Live recording must cancel stale in-flight export_rx"
+    );
+    let n = 4410;
+    let tone: Vec<f32> = (0..n)
+        .map(|i| 0.25 * (2.0 * PI * 210.0 * i as f64 / LIVE_SR as f64).sin() as f32)
+        .collect();
+    ctrl.borrow().host.capture_shared().push_block(&tone, LIVE_SR);
+    ctrl.borrow_mut().tick_100ms(&ui);
+    let deadline2 = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while ctrl.borrow().live_dsp_rx.is_some() && std::time::Instant::now() < deadline2 {
+        ctrl.borrow_mut().poll_live_dsp_worker(&ui);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(ctrl.borrow().live_hist.len(), 1);
+    let live_f0_before = ui.global::<ResultState>().get_f0_hero_str().to_string();
+    // Flip theme during active Live capture -> must NOT overwrite live F0 with previous Male take (~112 Hz)!
+    ui.global::<AppActions>().invoke_set_theme(false);
+    let live_f0_after = ui.global::<ResultState>().get_f0_hero_str().to_string();
+    assert_eq!(
+        live_f0_after, live_f0_before,
+        "Theme toggle during Live capture must preserve live hero F0 instead of old Result F0"
+    );
+    ui.global::<AppActions>().invoke_cancel_live();
+
+    // 6. Multi-file drop queue caps at 4 queued when already analyzing & clears on LifecyclePause
+    {
+        let mut c = ctrl.borrow_mut();
+        c.analyzing = true;
+        let tmp_f = std::env::temp_dir().join(format!("vga_drop_cap_{}.wav", std::process::id()));
+        std::fs::write(&tmp_f, b"RIFF").unwrap();
+        let batch = vec![tmp_f.clone(); 8];
+        c.enqueue_drop_paths(batch, &ui);
+        assert_eq!(
+            c.drop_queue.len(),
+            vga_core::VGA_MAX_SESSION_TAKES - 1,
+            "While analyzing, drop_queue must cap at MAX-1 (4) so total takes never overflow 5"
+        );
+        c.host.queued_events.push(HostEvent::LifecyclePause);
+        c.drain_host_events(&ui);
+        assert!(
+            c.drop_queue.is_empty(),
+            "LifecyclePause must clear pending drop_queue"
+        );
+        c.analyzing = false;
+        let _ = std::fs::remove_file(&tmp_f);
+    }
 }

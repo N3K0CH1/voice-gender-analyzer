@@ -170,6 +170,7 @@ fn main() {
         ("mint-swatch-a", "palette.mint.a_dark"),
         ("mint-swatch-b", "palette.mint.b_dark"),
         ("mono-swatch-a", "palette.mono.a_dark"),
+        ("mono-swatch-a-light", "palette.mono.a_light"),
         ("mono-swatch-b", "palette.mono.c_light"),
     ] {
         let raw = get(key);

@@ -1,14 +1,17 @@
 //! Vowel Clarity Map (F1 x F2 formant vowel space) renderer.
 
-use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke};
+use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke};
 use vga_core::{
     desk_str, fmt_c_template, lang_idx, ui_str, FmtArg, VgaResult, DS_OPEN_F1_FMT,
     DS_VOWEL_F1_FMT, DS_VOWEL_F2_FMT, U_CHART_VOWEL, U_F2_AXIS, U_NOT_MEASURED, U_TYP_FEMALE,
     U_TYP_MALE,
 };
 use crate::palette::{Canvas, Rgb, ThemePalette};
-use crate::text::{draw_pill_badge_c, draw_text_c, draw_tooltip_c, measure_text_width, TextAlign};
-use super::{fin_hover, new_scaled_pixmap, RenderedImage};
+use crate::text::{
+    draw_pill_badge_c, draw_text_c, draw_text_role_c, draw_tooltip_c, measure_text_width,
+    measure_text_width_role, FontRole, TextAlign,
+};
+use super::{fin_hover, new_scaled_pixmap_rgba, RenderedImage};
 
 /// Cached Vowel Clarity Map static base.
 #[derive(Clone)]
@@ -46,7 +49,7 @@ fn draw_vowel_space_static(
     let title = ui_str(li, U_CHART_VOWEL);
     let lf = ui_str(li, U_TYP_FEMALE);
     let lm = ui_str(li, U_TYP_MALE);
-    let title_w = measure_text_width(title, 12.5, true);
+    let title_w = measure_text_width_role(title, 12.5, true, FontRole::Display);
     let wf_l = measure_text_width(lf, 10.0, true);
     let wm_l = measure_text_width(lm, 10.0, true);
     let leg_top_w = wf_l + 22.0 + wm_l + 14.0;
@@ -56,13 +59,13 @@ fn draw_vowel_space_static(
         let rx = x + w - 14.0;
         let mx_l = rx - wf_l - 22.0 - wm_l;
         let title_max = (mx_l - 18.0 - (x + 14.0)).max(80.0);
-        draw_text_c(c, title, x + 14.0, y + 9.0, title_max, 12.5, true, pal.text, TextAlign::Left);
+        draw_text_role_c(c, title, x + 14.0, y + 9.0, title_max, 12.5, true, FontRole::Display, pal.text, 255, TextAlign::Left);
         draw_text_c(c, lf, rx - wf_l, y + 10.0, wf_l + 4.0, 10.0, true, pal.female, TextAlign::Left);
         c.fill_circle(rx - wf_l - 7.0, y + 16.0, 3.5, pal.female.opaque());
         draw_text_c(c, lm, mx_l, y + 10.0, wm_l + 4.0, 10.0, true, pal.male, TextAlign::Left);
         c.fill_circle(mx_l - 7.0, y + 16.0, 3.5, pal.male.opaque());
     } else {
-        draw_text_c(c, title, x + 14.0, y + 9.0, (w - 28.0).max(80.0), 12.5, true, pal.text, TextAlign::Left);
+        draw_text_role_c(c, title, x + 14.0, y + 9.0, (w - 28.0).max(80.0), 12.5, true, FontRole::Display, pal.text, 255, TextAlign::Left);
     }
 
     c.fill_round_rect(px0, py0, pw, ph, 5.0, pal.chart_bg.opaque());
@@ -74,12 +77,12 @@ fn draw_vowel_space_static(
     for f1 in [300, 500, 700, 900] {
         let gy = y_of(f1 as f64);
         c.draw_line(px0 + 1.0, gy, px0 + pw - 1.0, gy, pal.grid.color(115), 1.0);
-        draw_text_c(c, &format!("{f1}"), x + 4.0, gy - 6.0, ml - 10.0, 10.0, false, pal.muted, TextAlign::Right);
+        draw_text_role_c(c, &format!("{f1}"), x + 4.0, gy - 6.0, ml - 10.0, 9.5, false, FontRole::Mono, pal.muted, 255, TextAlign::Right);
     }
     for f2 in [2500, 2200, 1800, 1400, 1000] {
         let gx = x_of(f2 as f64);
         c.draw_line(gx, py0 + 1.0, gx, py0 + ph - 1.0, pal.grid.color(115), 1.0);
-        draw_text_c(c, &format!("{f2}"), gx - 20.0, py0 + ph + 4.0, 40.0, 10.0, false, pal.muted, TextAlign::Center);
+        draw_text_role_c(c, &format!("{f2}"), gx - 22.0, py0 + ph + 4.0, 44.0, 9.5, false, FontRole::Mono, pal.muted, 255, TextAlign::Center);
     }
     draw_text_c(c, ui_str(li, U_F2_AXIS), px0, py0 + ph + 19.0, pw, 10.0, false, pal.muted, TextAlign::Center);
 
@@ -202,7 +205,8 @@ pub fn render_vowel_space_base(
     draw_card_frame: bool,
 ) -> VowelSpaceBase {
     let pal = ThemePalette::for_mode(dark);
-    let (mut pm, wf, hf, s) = new_scaled_pixmap(w, h, scale, pal.card_bg);
+    let bg = if draw_card_frame { pal.card_bg.opaque() } else { Color::TRANSPARENT };
+    let (mut pm, wf, hf, s) = new_scaled_pixmap_rgba(w, h, scale, bg);
     let mut c = Canvas::new(&mut pm, s);
     if draw_card_frame {
         c.draw_studio_card(pal, 0.0, 0.0, wf, hf, 6.0, pal.card_bg, pal.card_border);

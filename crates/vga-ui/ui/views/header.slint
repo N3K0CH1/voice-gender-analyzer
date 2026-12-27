@@ -22,7 +22,7 @@ export component HeaderBar inherits Rectangle {
     property <length> row1-h: is-mobile ? 56px : (rail-mode ? 46px : 52px * hdr-scale);
     property <length> row2-h: (!is-mobile && !rail-mode && compact && has-result) ? 38px * Theme.scale : 0px;
 
-    background: rail-mode ? transparent : Theme.header-bg;
+    background: rail-mode ? transparent : Theme.chrome-grad;
     backdrop-blur: rail-mode ? 0px : Theme.blur-chrome;
     height: LayoutState.eff-safe-top + row1-h + row2-h;
 
@@ -37,12 +37,12 @@ export component HeaderBar inherits Rectangle {
         spacing: 8px;
         alignment: space-between;
 
-        // Left: Primary Studio Actions + Active Takes Switcher
+        // Left: Primary Studio Actions + Active Takes Switcher (hidden on serene Welcome mode == 0)
         HorizontalLayout {
             spacing: 7px;
             alignment: start;
 
-            VerticalLayout {
+            if mode != 0: VerticalLayout {
                 alignment: center;
                 StudioButton {
                     icon-kind: "open";
@@ -61,17 +61,14 @@ export component HeaderBar inherits Rectangle {
                 }
             }
 
-            VerticalLayout {
+            if mode != 0: VerticalLayout {
                 alignment: center;
                 StudioButton {
                     icon-kind: live-active ? "rec-dot" : "mic";
                     icon-sz: 14px;
                     label: I18n.s.live-record;
                     shrinkable: true;
-                    bg: live-active ? Theme.coral-btn : (mode == 2 ? Theme.card-selected : Theme.sec-bg);
-                    hov-bg: live-active ? Theme.coral-btn.darker(0.10) : Theme.sec-hov;
-                    fg: live-active ? Theme.white : Theme.text;
-                    bdr: live-active ? Theme.coral-btn : (mode == 2 ? Theme.accent-a : Theme.card-border);
+                    tone: live-active ? 2 : (mode == 2 ? 7 : 0);
                     min-height: 32px;
                     pad-x: rail-ultra-tight ? 9px : 12px;
                     radius: 10px;
@@ -87,7 +84,7 @@ export component HeaderBar inherits Rectangle {
                 alignment: center;
                 HorizontalLayout {
                     spacing: 3px;
-                    StudioButton { label: "<"; a11y-label: I18n.s.takes-title + " <"; enabled: ResultState.can-prev-take; min-width: 26px; min-height: 30px; pad-x: 4px; font-sz: 11px; clicked => { AppActions.prev-take(); } }
+                    StudioButton { icon-kind: "chevron-left"; icon-sz: 12px; a11y-label: I18n.s.takes-title + " <"; enabled: ResultState.can-prev-take; min-width: 28px; min-height: 30px; pad-x: 4px; clicked => { AppActions.prev-take(); } }
                     StudioButton {
                         label: ResultState.take-chip-label; has-chevron: true; min-height: 30px; font-sz: 11px; pad-x: 10px;
                         clicked => {
@@ -96,25 +93,27 @@ export component HeaderBar inherits Rectangle {
                             ModalState.show-takes-menu = next;
                         }
                     }
-                    StudioButton { label: ">"; a11y-label: I18n.s.takes-title + " >"; enabled: ResultState.can-next-take; min-width: 26px; min-height: 30px; pad-x: 4px; font-sz: 11px; clicked => { AppActions.next-take(); } }
+                    StudioButton { icon-kind: "chevron-right"; icon-sz: 12px; a11y-label: I18n.s.takes-title + " >"; enabled: ResultState.can-next-take; min-width: 28px; min-height: 30px; pad-x: 4px; clicked => { AppActions.next-take(); } }
                 }
             }
         }
 
-        // Right: Command Palette Trigger + Focus Mirror + Export + Language + Inspector
+        // Right: Native-Frame Ctrl+K + Focus Mirror + Export + Language + Inspector
         HorizontalLayout {
             spacing: 6px;
             alignment: end;
 
-            VerticalLayout {
+            if !LayoutState.frameless-desktop: VerticalLayout {
                 alignment: center;
                 Rectangle {
                     height: 30px;
                     width: cmd-row.preferred-width + 18px;
                     border-radius: 9px;
-                    background: cmd-ta.has-hover ? Theme.pill-hover : Theme.floating-pill-bg;
-                    border-width: 1px;
-                    border-color: cmd-ta.has-hover ? Theme.border-strong : Theme.border-card;
+                    transform-scale: (cmd-ta.pressed && Theme.motion-enabled) ? 0.96 : 1.0;
+                    background: cmd-ta.pressed ? Theme.btn-glass-pressed-grad : (cmd-ta.has-hover ? Theme.btn-glass-hover-grad : Theme.inset-grad);
+                    border-width: Theme.high-contrast ? 1.5px : 1px;
+                    border-color: cmd-ta.has-hover ? Theme.rim-glass-hover : Theme.rim-recessed;
+                    animate transform-scale { duration: Theme.motion-enabled ? 130ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
                     accessible-role: button;
                     accessible-label: I18n.s.cmd-title + " (Ctrl+K)";
                     accessible-action-default => { AppActions.open-cmd-palette(); }
@@ -137,7 +136,7 @@ export component HeaderBar inherits Rectangle {
                 }
             }
 
-            VerticalLayout {
+            if mode != 0: VerticalLayout {
                 alignment: center;
                 StudioButton {
                     icon-kind: "focus";
@@ -152,7 +151,7 @@ export component HeaderBar inherits Rectangle {
                 }
             }
 
-            VerticalLayout {
+            if mode != 0: VerticalLayout {
                 alignment: center;
                 StudioButton {
                     icon-kind: "export";
@@ -163,8 +162,7 @@ export component HeaderBar inherits Rectangle {
                     shrinkable: true;
                     has-chevron: !rail-ultra-tight;
                     enabled: ResultState.can-export;
-                    bg: ModalState.show-export-menu ? Theme.card-selected : Theme.sec-bg;
-                    bdr: ModalState.show-export-menu ? Theme.accent-a : Theme.card-border;
+                    tone: ModalState.show-export-menu ? 7 : 0;
                     min-height: 30px;
                     pad-x: rail-ultra-tight ? 8px : 10px;
                     font-sz: 11px;
@@ -184,8 +182,7 @@ export component HeaderBar inherits Rectangle {
                     label: I18n.lang-code-upper;
                     a11y-label: I18n.s.lang-title;
                     has-chevron: true;
-                    bg: ModalState.show-lang-menu ? Theme.card-selected : Theme.sec-bg;
-                    bdr: ModalState.show-lang-menu ? Theme.accent-a : Theme.card-border;
+                    tone: ModalState.show-lang-menu ? 7 : 0;
                     min-height: 30px;
                     pad-x: 8px;
                     font-sz: 11px;
@@ -212,7 +209,7 @@ export component HeaderBar inherits Rectangle {
                 }
             }
 
-            if !LayoutState.frameless-desktop: VerticalLayout {
+            VerticalLayout {
                 alignment: center;
                 StudioButton {
                     icon-kind: "help";
@@ -236,9 +233,8 @@ export component HeaderBar inherits Rectangle {
                     icon-sz: 14px;
                     a11y-label: I18n.s.inspector-open;
                     tooltip: I18n.s.inspector-open + " (I)";
-                    bg: PrefsState.inspector-open ? Theme.card-selected : Theme.sec-bg;
+                    tone: PrefsState.inspector-open ? 7 : 0;
                     fg: PrefsState.inspector-open ? Theme.accent-a : Theme.text;
-                    bdr: PrefsState.inspector-open ? Theme.accent-a : Theme.card-border;
                     min-width: 32px;
                     min-height: 30px;
                     pad-x: 4px;
@@ -272,13 +268,17 @@ export component HeaderBar inherits Rectangle {
                     width: narrow-mobile ? 32px : (is-mobile ? 38px : 34px * hdr-scale);
                     height: is-mobile ? 40px : 34px * hdr-scale;
                     border-radius: 9px;
-                    background: icon-ta.has-hover ? Theme.pill-hover : transparent;
+                    transform-scale: (icon-ta.pressed && Theme.motion-enabled) ? 0.92 : 1.0;
+                    background: icon-ta.pressed ? Theme.btn-glass-pressed-grad : (icon-ta.has-hover ? Theme.btn-glass-hover-grad : transparent);
+                    border-width: icon-ta.has-hover ? 1px : 0px;
+                    border-color: Theme.rim-glass-hover;
                     accessible-role: button;
                     accessible-label: I18n.s.help-title;
                     accessible-action-default => {
                         ModalState.close-popovers();
                         ModalState.show-help = true;
                     }
+                    animate transform-scale { duration: Theme.motion-enabled ? 130ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
                     Image {
                         source: app-icon;
                         width: narrow-mobile ? 28px : (is-mobile ? 30px : 30px * hdr-scale);
@@ -316,10 +316,7 @@ export component HeaderBar inherits Rectangle {
                     icon-sz: 14px * hdr-scale;
                     label: icon-only ? "" : I18n.s.live-record;
                     a11y-label: I18n.s.live-record;
-                    bg: live-active ? Theme.coral-btn : (mode == 2 ? Theme.card-selected : Theme.sec-bg);
-                    hov-bg: live-active ? Theme.coral-btn.darker(0.10) : Theme.sec-hov;
-                    fg: live-active ? Theme.white : Theme.text;
-                    bdr: mode == 2 ? Theme.accent-a : Theme.card-border;
+                    tone: live-active ? 2 : (mode == 2 ? 7 : 0);
                     min-height: is-mobile ? 40px : 32px * hdr-scale;
                     min-btn-width: narrow-mobile ? 34px : (is-mobile ? 38px : (icon-only ? 34px * hdr-scale : 0px));
                     pad-x: narrow-mobile ? 4px : (is-mobile ? 6px : (icon-only ? 6px : (compact ? 9px : 12px)));
@@ -362,8 +359,7 @@ export component HeaderBar inherits Rectangle {
                     a11y-label: I18n.s.export-btn;
                     has-chevron: !icon-only;
                     enabled: ResultState.can-export;
-                    bg: ModalState.show-export-menu ? Theme.card-selected : Theme.sec-bg;
-                    bdr: ModalState.show-export-menu ? Theme.accent-a : Theme.card-border;
+                    tone: ModalState.show-export-menu ? 7 : 0;
                     min-height: is-mobile ? 40px : 32px * hdr-scale;
                     min-btn-width: narrow-mobile ? 34px : (is-mobile ? 38px : (icon-only ? 34px * hdr-scale : 0px));
                     pad-x: narrow-mobile ? 4px : (is-mobile ? 6px : (icon-only ? 6px : (compact ? 8px : 11px)));
@@ -381,8 +377,7 @@ export component HeaderBar inherits Rectangle {
                     label: I18n.lang-code-upper;
                     a11y-label: I18n.s.lang-title;
                     has-chevron: !icon-only;
-                    bg: ModalState.show-lang-menu ? Theme.card-selected : Theme.sec-bg;
-                    bdr: ModalState.show-lang-menu ? Theme.accent-a : Theme.card-border;
+                    tone: ModalState.show-lang-menu ? 7 : 0;
                     min-height: is-mobile ? 40px : 32px * hdr-scale;
                     min-btn-width: narrow-mobile ? 34px : 0px;
                     font-sz: 11px * hdr-scale;
@@ -413,9 +408,8 @@ export component HeaderBar inherits Rectangle {
                     min-width: narrow-mobile ? 34px : (is-mobile ? 38px : 32px * hdr-scale);
                     min-height: is-mobile ? 40px : 32px * hdr-scale;
                     pad-x: 4px;
-                    bg: root.mode == 3 ? Theme.card-selected : Theme.sec-bg;
+                    tone: root.mode == 3 ? 7 : 0;
                     fg: root.mode == 3 ? Theme.accent-a : Theme.text-secondary;
-                    bdr: root.mode == 3 ? Theme.accent-a : Theme.card-border;
                     clicked => {
                         ModalState.close-popovers();
                         AppActions.open-settings-view();
@@ -445,7 +439,7 @@ export component MobileBottomNav inherits Rectangle {
     in property <int> mode;
     in property <int> active-tab;
 
-    background: Theme.chrome-bg;
+    background: Theme.chrome-grad;
     backdrop-blur: Theme.blur-chrome;
     height: 62px + LayoutState.eff-safe-bottom;
 

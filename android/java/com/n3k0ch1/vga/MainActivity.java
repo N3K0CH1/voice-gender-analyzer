@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.view.View;
 import android.view.WindowManager;
 
 import java.util.Locale;
@@ -157,6 +158,77 @@ public class MainActivity extends NativeActivity {
                 }
             }
         });
+    }
+
+    private volatile boolean lastSystemBarsDark = true;
+
+    @Override
+    public void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        applySystemBarsNow(lastSystemBarsDark);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applySystemBarsNow(lastSystemBarsDark);
+        }
+    }
+
+    /** Synchronizes Android status & navigation bar icon contrast with Studio Dark / Porcelain Light. */
+    public void setSystemBarsTheme(final boolean dark) {
+        lastSystemBarsDark = dark;
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                applySystemBarsNow(dark);
+            }
+        });
+    }
+
+    private void applySystemBarsNow(boolean dark) {
+        if (isFinishing() || isDestroyed()) return;
+        if (Build.VERSION.SDK_INT >= 30) {
+            Api30SystemBarsHelper.apply(MainActivity.this, dark);
+        } else {
+            applyLegacySystemBars(dark);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyLegacySystemBars(boolean dark) {
+        try {
+            View decor = getWindow().getDecorView();
+            int flags = decor.getSystemUiVisibility();
+            int lightFlags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 26) {
+                lightFlags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            } else {
+                // API 24-25 lack LIGHT_NAVIGATION_BAR; add dark scrim in Light mode so white nav icons stay readable
+                getWindow().setNavigationBarColor(dark ? android.graphics.Color.TRANSPARENT : 0xB3000000);
+            }
+            if (dark) {
+                flags &= ~lightFlags;
+            } else {
+                flags |= lightFlags;
+            }
+            decor.setSystemUiVisibility(flags);
+        } catch (Throwable ignored) {}
+    }
+
+    /** Isolated API 30+ helper so API 24-29 ART never resolves WindowInsetsController. */
+    private static final class Api30SystemBarsHelper {
+        static void apply(final MainActivity act, final boolean dark) {
+            try {
+                // Ensure DecorView exists before requesting WindowInsetsController on cold start
+                act.getWindow().getDecorView();
+                android.view.WindowInsetsController ctrl = act.getWindow().getInsetsController();
+                if (ctrl == null) return;
+                int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                ctrl.setSystemBarsAppearance(dark ? 0 : mask, mask);
+            } catch (Throwable ignored) {}
+        }
     }
 
     @Override

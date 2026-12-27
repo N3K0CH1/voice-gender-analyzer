@@ -1,6 +1,8 @@
 //! YIN pitch tracker, shared adaptive voicing gate, and octave-glitch despiker.
 
-use super::denoise::frame_diff_ratio_f64;
+use realfft::num_complex::Complex;
+
+use super::denoise::{cached_real_fft_plans, frame_diff_ratio_f64};
 use super::math::{clamp_f64, percentile_sorted, sort_f64_asc};
 use super::{VGA_GATE_NOISY, VGA_GATE_QUIET};
 
@@ -49,6 +51,36 @@ pub fn yin_pitch_track(
     let mut d = vec![0.0f64; tau_max + 1];
     let mut cmndf = vec![1.0f64; tau_max + 1];
 
+    // FFT-accelerated YIN cross-correlation (cached 512/1024-pt real FFT plans):
+    // d[tau] = E_0 + E_tau - 2 * r[tau], reducing O(w_len * tau_max) -> O(N log N) per frame
+    // while keeping exact scalar fallback for extreme amplitudes (> 1e100) or non-standard windows.
+    let seg_len = w_len + tau_max;
+    let use_fft_plan = tau_max >= 32 && seg_len <= 1024;
+    let fft_n = if seg_len <= 512 { 512 } else { 1024 };
+    let fft_bins = fft_n / 2 + 1;
+    let inv_fft_n = 1.0 / (fft_n as f64);
+    let fft_plans = if use_fft_plan {
+        Some(cached_real_fft_plans(fft_n))
+    } else {
+        None
+    };
+    let mut fft_a = if use_fft_plan { vec![0.0f64; fft_n] } else { Vec::new() };
+    let mut fft_b = if use_fft_plan { vec![0.0f64; fft_n] } else { Vec::new() };
+    let mut spec_a = if use_fft_plan {
+        vec![Complex::new(0.0f64, 0.0f64); fft_bins]
+    } else {
+        Vec::new()
+    };
+    let mut spec_b = if use_fft_plan {
+        vec![Complex::new(0.0f64, 0.0f64); fft_bins]
+    } else {
+        Vec::new()
+    };
+    let mut corr_out = if use_fft_plan { vec![0.0f64; fft_n] } else { Vec::new() };
+    let mut r2c_scratch = fft_plans.map(|(r2c, _)| r2c.make_scratch_vec()).unwrap_or_default();
+    let mut c2r_scratch = fft_plans.map(|(_, c2r)| c2r.make_scratch_vec()).unwrap_or_default();
+    let mut sq_pref = if use_fft_plan { vec![0.0f64; seg_len + 1] } else { Vec::new() };
+
     for f in 0..n_frames {
         let valid_end = f
             .checked_mul(hop)
@@ -77,31 +109,98 @@ pub fn yin_pitch_track(
         out_rms[f] = if rms.is_finite() { rms } else { 0.0 };
         out_zcr[f] = zcr;
 
-        if !rms.is_finite()
-            || rms < 0.004
-            || x[start..start + w_len + tau_max].iter().any(|v| !v.is_finite())
-        {
+        let seg = &x[start..start + seg_len];
+        let mut max_abs = 0.0f64;
+        let mut seg_sum = 0.0f64;
+        let mut has_non_finite = false;
+        for &v in seg {
+            if !v.is_finite() {
+                has_non_finite = true;
+                break;
+            }
+            seg_sum += v;
+            let av = v.abs();
+            if av > max_abs {
+                max_abs = av;
+            }
+        }
+        if !rms.is_finite() || rms < 0.004 || has_non_finite {
             out_f0[f] = -1.0;
             out_ap[f] = 1.0;
             out_hnr[f] = -10.0;
             continue;
         }
 
+        let seg_mean = seg_sum / (seg_len as f64);
         d[0] = 0.0;
-        let base = &x[start..start + w_len];
         let mut overflowed = false;
-        for tau in 1..=tau_max {
-            let lagged = &x[start + tau..start + tau + w_len];
-            let mut s = 0.0f64;
-            for j in 0..w_len {
-                let diff = base[j] - lagged[j];
-                s += diff * diff;
+        if let Some((r2c, c2r)) = fft_plans.filter(|_| max_abs <= 1e100) {
+            sq_pref[0] = 0.0;
+            for (i, &v) in seg.iter().enumerate() {
+                let zm = v - seg_mean;
+                sq_pref[i + 1] = sq_pref[i] + zm * zm;
+                if i < w_len {
+                    fft_a[i] = zm;
+                }
+                fft_b[i] = zm;
             }
-            if !s.is_finite() {
+            if !sq_pref[seg_len].is_finite()
+                || sq_pref[seg_len] <= 1e-24 * max_abs * max_abs
+            {
+                out_f0[f] = -1.0;
+                out_ap[f] = 1.0;
+                out_hnr[f] = -10.0;
+                continue;
+            }
+            fft_a[w_len..].fill(0.0);
+            fft_b[seg_len..].fill(0.0);
+
+            if r2c.process_with_scratch(&mut fft_a, &mut spec_a, &mut r2c_scratch).is_ok()
+                && r2c.process_with_scratch(&mut fft_b, &mut spec_b, &mut r2c_scratch).is_ok()
+            {
+                for k in 0..fft_bins {
+                    let a = spec_a[k];
+                    let b = spec_b[k];
+                    // conj(A[k]) * B[k] -> inverse FFT at tau yields N * sum_{m=0..w_len} a[m] * b[m + tau]
+                    spec_a[k] = Complex::new(a.re * b.re + a.im * b.im, a.re * b.im - a.im * b.re);
+                }
+                // Enforce purely real DC and Nyquist bins required by realfft's ComplexToReal
+                spec_a[0].im = 0.0;
+                spec_a[fft_bins - 1].im = 0.0;
+                if c2r.process_with_scratch(&mut spec_a, &mut corr_out, &mut c2r_scratch).is_ok() {
+                    let e0 = sq_pref[w_len];
+                    for tau in 1..=tau_max {
+                        let e_tau = sq_pref[tau + w_len] - sq_pref[tau];
+                        let r_tau = corr_out[tau] * inv_fft_n;
+                        let e_sum = e0 + e_tau;
+                        let val = e_sum - 2.0 * r_tau;
+                        if !val.is_finite() {
+                            overflowed = true;
+                            break;
+                        }
+                        d[tau] = if val <= 1e-12 * e_sum { 0.0 } else { val };
+                    }
+                } else {
+                    overflowed = true;
+                }
+            } else {
                 overflowed = true;
-                break;
             }
-            d[tau] = s;
+        } else {
+            let base = &x[start..start + w_len];
+            for tau in 1..=tau_max {
+                let lagged = &x[start + tau..start + tau + w_len];
+                let mut s = 0.0f64;
+                for j in 0..w_len {
+                    let diff = base[j] - lagged[j];
+                    s += diff * diff;
+                }
+                if !s.is_finite() {
+                    overflowed = true;
+                    break;
+                }
+                d[tau] = s;
+            }
         }
         if overflowed {
             out_f0[f] = -1.0;

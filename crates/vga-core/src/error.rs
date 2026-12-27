@@ -10,6 +10,9 @@ pub enum VgaError {
     /// Container or codec is not supported by the compiled pure-Rust decoder set
     /// (callers may safely fall back to platform decoders such as Android MediaCodec or offline FFmpeg).
     UnsupportedFormat,
+    /// Recognized audio container failed structural or security pre-validation
+    /// (must not be forwarded to external decoders such as FFmpeg or Android MediaCodec).
+    MalformedContainer,
     /// Decoded audio is invalid or uses an unsupported sample rate.
     UnsupportedSampleRate,
     /// Decoded audio is shorter than the minimum 0.25 s analysis window.
@@ -39,6 +42,9 @@ impl fmt::Display for VgaError {
             Self::EmptyInput => f.write_str("Empty audio file."),
             Self::UnsupportedFormat => {
                 f.write_str("Unsupported audio format (use WAV, MP3, FLAC, OGG, M4A/AAC, or AIFF).")
+            }
+            Self::MalformedContainer => {
+                f.write_str("Malformed or corrupt audio container rejected by validator.")
             }
             Self::UnsupportedSampleRate => {
                 f.write_str("Audio decode failed or unsupported sample rate.")

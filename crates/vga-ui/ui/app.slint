@@ -83,6 +83,12 @@ export component AppWindow inherits Window {
     private property <bool> _focus-open: PrefsState.focus-mode;
     private property <bool> _any-modal: ModalState.any-modal;
     private property <bool> _any-popover: ModalState.any-popover;
+    private property <length> anim-inspector-w: LayoutState.show-inspector-pane ? 296px : 0px;
+    animate anim-inspector-w { duration: Theme.motion-enabled ? 220ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    private property <length> live-stage-width: min(
+        max(1px, LayoutState.inner-width - LayoutState.rail-w - root.anim-inspector-w - (LayoutState.mobile-layout ? 20px : 32px)),
+        1220px * Theme.scale
+    );
 
     changed _cmd-open => {
         TooltipState.hide();
@@ -157,13 +163,15 @@ export component AppWindow inherits Window {
         PrefsState.focus-mode ? (focus-view.orb-abs-x / max(1px, root.width)) :
         mode == 0 ? (welcome-view.orb-abs-x / max(1px, root.width)) :
         mode == 2 ? (live-view.orb-abs-x / max(1px, root.width)) :
-        (mode == 1 && LayoutState.pin-verdict && pinned-horizon.orb-visible) ? (pinned-horizon.orb-abs-x / max(1px, root.width)) :
+        (mode == 1 && active-tab != 5 && LayoutState.pin-verdict && pinned-horizon.orb-visible) ? (pinned-horizon.orb-abs-x / max(1px, root.width)) :
+        (mode == 1 && active-tab != 5 && !LayoutState.pin-verdict && scroll-horizon.orb-visible) ? (scroll-horizon.orb-abs-x / max(1px, root.width)) :
         LayoutState.show-desktop-rail ? (rail.mini-orb-abs-x / max(1px, root.width)) : 0.5;
     out property <float> orb-center-y:
         PrefsState.focus-mode ? (focus-view.orb-abs-y / max(1px, root.height)) :
         mode == 0 ? (welcome-view.orb-abs-y / max(1px, root.height)) :
         mode == 2 ? (live-view.orb-abs-y / max(1px, root.height)) :
-        (mode == 1 && LayoutState.pin-verdict && pinned-horizon.orb-visible) ? (pinned-horizon.orb-abs-y / max(1px, root.height)) :
+        (mode == 1 && active-tab != 5 && LayoutState.pin-verdict && pinned-horizon.orb-visible) ? (pinned-horizon.orb-abs-y / max(1px, root.height)) :
+        (mode == 1 && active-tab != 5 && !LayoutState.pin-verdict && scroll-horizon.orb-visible) ? (scroll-horizon.orb-abs-y / max(1px, root.height)) :
         LayoutState.show-desktop-rail ? (rail.mini-orb-abs-y / max(1px, root.height)) : 0.35;
     out property <float> rail-journey-x: LayoutState.show-desktop-rail ? (rail.journey-abs-x / max(1px, root.width)) : 0.04;
     out property <float> rail-journey-y: LayoutState.show-desktop-rail ? (rail.journey-abs-y / max(1px, root.height)) : 0.42;
@@ -360,7 +368,9 @@ export component AppWindow inherits Window {
                             padding-bottom: 6px;
                             HorizontalLayout {
                                 alignment: center;
-                                pinned-horizon := VerdictTransportCard { width: LayoutState.stage-width; }
+                                pinned-horizon := VerdictTransportCard {
+                                    width: root.live-stage-width;
+                                }
                             }
                         }
                     }
@@ -386,7 +396,7 @@ export component AppWindow inherits Window {
                             HorizontalLayout {
                                 alignment: center;
                                 VerticalLayout {
-                                    width: LayoutState.stage-width;
+                                    width: root.live-stage-width;
                                     spacing: 0px;
 
                                     welcome-view := WelcomeView {
@@ -395,10 +405,21 @@ export component AppWindow inherits Window {
                                         wave-image: root.welcome-wave-image;
                                     }
 
+                                    // Unconditionally named unpinned Horizon so orb-center-x/y stays <0.5px exact!
+                                    Rectangle {
+                                        visible: mode == 1 && active-tab != 5 && !LayoutState.pin-verdict;
+                                        height: self.visible ? (scroll-horizon.preferred-height + Theme.card-gap) : 0px;
+                                        background: transparent;
+                                        scroll-horizon := VerdictTransportCard {
+                                            x: 0px;
+                                            y: 0px;
+                                            width: parent.width;
+                                            height: self.preferred-height;
+                                        }
+                                    }
+
                                     if mode == 1 && active-tab != 5: VerticalLayout {
                                         spacing: Theme.card-gap;
-
-                                        if !LayoutState.pin-verdict: VerdictTransportCard {}
 
                                         if active-tab == 0: OverviewTab {
                                             quality-warning: root.quality-warning;
@@ -476,10 +497,14 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                // Toggleable Right-Hand Frosted Acoustic Inspector Drawer (Desktop)
-                if LayoutState.show-inspector-pane: Rectangle {
-                    width: 296px;
+                // Smoothly Sliding Right-Hand Frosted Acoustic Inspector Drawer (Desktop)
+                if LayoutState.show-desktop-rail: Rectangle {
+                    width: root.anim-inspector-w;
+                    opacity: LayoutState.show-inspector-pane ? 1.0 : 0.0;
+                    visible: self.width > 1px;
+                    clip: true;
                     background: transparent;
+                    animate opacity { duration: Theme.motion-enabled ? 220ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
                     AcousticInspectorDrawer {
                         x: 0px;
@@ -566,6 +591,7 @@ export component AppWindow inherits Window {
             prompt-title: root.prompt-title;
             prompt-body: root.prompt-body;
             live-female-str: root.live-female-str;
+            live-male-str: root.live-male-str;
             live-elapsed-line: root.live-elapsed-line;
             live-goal-pill: root.live-goal-pill;
         }
@@ -582,6 +608,7 @@ export component AppWindow inherits Window {
         if drop-hover && !is-analyzing: DropHoverOverlay {
             width: 100%; height: 100%;
             label: I18n.s.open-audio;
+            filename: ModalState.drop-filename;
         }
 
         if is-analyzing: AnalyzingOverlay {

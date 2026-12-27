@@ -6,6 +6,8 @@ import { I18n, LayoutState, ModalState, AppActions } from "../globals.slint";
 import { GlassSurface, StudioIcon, KeyCap } from "../components.slint";
 
 export component CommandPaletteOverlay inherits Rectangle {
+    private property <float> c-scale: min(Theme.scale, 1.25);
+    private property <length> row-h: 42px * c-scale;
     background: Theme.scrim-bg;
     forward-focus: search-input;
 
@@ -14,8 +16,8 @@ export component CommandPaletteOverlay inherits Rectangle {
     }
 
     function ensure-selected-visible() {
-        let row-top = ModalState.cmd-selected-idx * 45px;
-        let row-bot = row-top + 42px;
+        let row-top = ModalState.cmd-selected-idx * (root.row-h + 3px);
+        let row-bot = row-top + root.row-h;
         let view-top = -cmd-flick.content-y;
         let view-bot = view-top + cmd-flick.height;
         if (row-top < view-top) {
@@ -32,8 +34,8 @@ export component CommandPaletteOverlay inherits Rectangle {
     GlassSurface {
         property <length> avail-w: max(280px, LayoutState.inner-width - 32px);
         property <length> avail-h: max(220px, parent.height - LayoutState.eff-safe-top - LayoutState.eff-safe-bottom - 48px);
-        width: min(avail-w, 560px);
-        height: min(avail-h, min(454px, 84px + min(8, max(1, ModalState.cmd-items.length)) * 45px));
+        width: min(avail-w, 560px * root.c-scale);
+        height: min(avail-h, min(464px * root.c-scale, 84px * root.c-scale + min(8, max(1, ModalState.cmd-items.length)) * (root.row-h + 3px)));
         x: LayoutState.eff-safe-left + (LayoutState.inner-width - self.width) / 2;
         y: clamp(
             LayoutState.eff-safe-top + avail-h * 0.12,
@@ -41,8 +43,8 @@ export component CommandPaletteOverlay inherits Rectangle {
             max(LayoutState.eff-safe-top + 16px, parent.height - LayoutState.eff-safe-bottom - self.height - 16px)
         );
         corner-radius: 18px;
-        surface-bg: Theme.dropdown-bg;
-        surface-border: Theme.border-strong;
+        surface-bg: Theme.dropdown-grad;
+        surface-border: Theme.rim-glass-hover;
         blur-amount: Theme.blur-overlay;
 
         TouchArea {}
@@ -51,13 +53,13 @@ export component CommandPaletteOverlay inherits Rectangle {
             padding: 12px;
             spacing: 8px;
 
-            // Search Input Bar
+            // Recessed Machined Search Input Bar
             Rectangle {
-                height: 44px;
+                height: 44px * root.c-scale;
                 border-radius: 12px;
-                background: Theme.input-bg;
-                border-width: 1px;
-                border-color: search-input.has-focus ? Theme.accent-a : Theme.border-card;
+                background: Theme.inset-grad;
+                border-width: Theme.high-contrast ? 1.5px : 1px;
+                border-color: search-input.has-focus ? Theme.accent-a : Theme.rim-recessed;
 
                 HorizontalLayout {
                     padding-left: 12px;
@@ -146,13 +148,26 @@ export component CommandPaletteOverlay inherits Rectangle {
                     width: parent.width;
                     spacing: 3px;
 
+                    if ModalState.cmd-items.length == 0: HorizontalLayout {
+                        height: 44px;
+                        alignment: center;
+                        spacing: 8px;
+                        VerticalLayout { alignment: center; StudioIcon { kind: "search"; size: 14px; tint: Theme.muted; } }
+                        Text {
+                            text: I18n.s.cmd-empty != "" ? I18n.s.cmd-empty : "No matching commands";
+                            color: Theme.muted;
+                            font-size: 12.5px;
+                            vertical-alignment: center;
+                        }
+                    }
+
                     for item[idx] in ModalState.cmd-items: Rectangle {
                         property <bool> is-sel: idx == ModalState.cmd-selected-idx || ci-ta.has-hover;
-                        height: 42px;
+                        height: root.row-h;
                         border-radius: 10px;
-                        background: is-sel ? Theme.card-selected : transparent;
-                        border-width: idx == ModalState.cmd-selected-idx ? 1px : 0px;
-                        border-color: Theme.accent-a.with-alpha(0.45);
+                        background: ci-ta.pressed ? Theme.btn-glass-pressed-grad : (is-sel ? Theme.card-selected-grad : transparent);
+                        border-width: idx == ModalState.cmd-selected-idx ? (Theme.high-contrast ? 1.5px : 1px) : 0px;
+                        border-color: Theme.high-contrast ? Theme.border-strong : Theme.accent-a.with-alpha(0.55);
                         accessible-role: button;
                         accessible-label: item.subtitle != "" ? (item.label + ". " + item.subtitle) : item.label;
                         accessible-checked: idx == ModalState.cmd-selected-idx;
@@ -182,14 +197,14 @@ export component CommandPaletteOverlay inherits Rectangle {
                                 spacing: 1px;
                                 Text {
                                     text: item.label;
-                                    font-size: 12.5px;
+                                    font-size: 12.5px * root.c-scale;
                                     font-weight: is-sel ? 700 : 600;
                                     color: Theme.text;
                                     overflow: elide;
                                 }
                                 if item.subtitle != "": Text {
                                     text: item.subtitle;
-                                    font-size: 10.5px;
+                                    font-size: 10.5px * root.c-scale;
                                     color: Theme.muted;
                                     overflow: elide;
                                 }

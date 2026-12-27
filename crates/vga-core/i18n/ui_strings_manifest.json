@@ -686,5 +686,65 @@
   {
     "field": "collapse_hero",
     "source": "x:X_COLLAPSE_HERO"
+  },
+  {
+    "field": "win_minimize",
+    "source": "x:X_WIN_MINIMIZE"
+  },
+  {
+    "field": "win_maximize",
+    "source": "x:X_WIN_MAXIMIZE"
+  },
+  {
+    "field": "win_restore",
+    "source": "x:X_WIN_RESTORE"
+  },
+  {
+    "field": "onb_skip",
+    "source": "x:X_ONB_SKIP"
+  },
+  {
+    "field": "cmd_empty",
+    "source": "x:X_CMD_EMPTY"
+  },
+  {
+    "field": "help_license_k",
+    "source": "x:X_HELP_LICENSE_K"
+  },
+  {
+    "field": "help_fonts_k",
+    "source": "x:X_HELP_FONTS_K"
+  },
+  {
+    "field": "insp_hide",
+    "source": "x:X_INSP_HIDE"
+  },
+  {
+    "field": "session_lbl",
+    "source": "x:X_SESSION_LBL"
+  },
+  {
+    "field": "drop_hint",
+    "source": "x:X_DROP_HINT"
+  },
+  {
+    "field": "exp_f0_med",
+    "source": "x:X_EXP_F0_MED"
+  },
+  {
+    "field": "exp_est_vtl",
+    "source": "x:X_EXP_EST_VTL"
+  },
+  {
+    "field": "exp_sig_snr",
+    "source": "x:X_EXP_SIG_SNR"
+  },
+  {
+    "field": "exp_verdict",
+    "source": "x:X_EXP_VERDICT"
+  },
+  {
+    "field": "base_short",
+    "source": "x:X_BASE_SHORT"
   }
 ]

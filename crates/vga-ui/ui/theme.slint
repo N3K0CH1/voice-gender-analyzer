@@ -47,6 +47,7 @@ export global Theme {
     in-out property <color> overlap-bg: #332515;
     in-out property <color> green:      #34d399;
     in-out property <color> green-bg:   #122d26;
+    in-out property <color> green-btn:  #047857;
     in-out property <color> mint:       #4edeba;
     in-out property <color> coral:      #fb7185;
     in-out property <color> coral-bg:   #391823;
@@ -131,6 +132,58 @@ export global Theme {
     in-out property <color> aurora-b:        #6366f1;
     in-out property <color> aurora-c:        #e879f9;
 
+    // ── Zero-Flat 3D Optical Glass: Machined Rims & Surface Bevel Stops ───
+    in-out property <color> rim-glass-top:     rgba(255, 255, 255, 0.22);
+    in-out property <color> rim-glass-bot:     rgba(255, 255, 255, 0.05);
+    in-out property <color> rim-glass-hov-top: rgba(255, 255, 255, 0.36);
+    in-out property <color> rim-glass-hov-bot: rgba(255, 255, 255, 0.11);
+    in-out property <color> rim-cta-top:       rgba(255, 255, 255, 0.38);
+    in-out property <color> rim-cta-bot:       rgba(0, 0, 0, 0.28);
+    in-out property <color> rim-recessed-top:  rgba(0, 0, 0, 0.50);
+    in-out property <color> rim-recessed-bot:  rgba(255, 255, 255, 0.13);
+    in-out property <color> keycap-rim-top:    rgba(255, 255, 255, 0.28);
+    in-out property <color> keycap-rim-bot:    rgba(0, 0, 0, 0.52);
+    in-out property <color> card-grad-0:       #171b28;
+    in-out property <color> card-grad-1:       #10131c;
+    in-out property <color> card-hov-0:        #1b2030;
+    in-out property <color> card-hov-1:        #141824;
+    in-out property <color> card-sel-0:        rgba(99, 102, 241, 0.20);
+    in-out property <color> card-sel-1:        rgba(99, 102, 241, 0.10);
+    in-out property <color> inset-grad-0:      rgba(4, 5, 9, 0.45);
+    in-out property <color> inset-grad-1:      rgba(255, 255, 255, 0.043);
+    in-out property <color> glass-grad-0:      rgba(20, 23, 34, 0.80);
+    in-out property <color> glass-grad-1:      rgba(14, 16, 23, 0.80);
+    in-out property <color> chrome-grad-0:     rgba(18, 21, 30, 0.74);
+    in-out property <color> chrome-grad-1:     rgba(12, 14, 20, 0.74);
+    in-out property <color> dropdown-grad-0:   rgba(19, 22, 33, 0.95);
+    in-out property <color> dropdown-grad-1:   rgba(13, 15, 22, 0.95);
+    in-out property <color> pill-grad-0:       rgba(255, 255, 255, 0.094);
+    in-out property <color> pill-grad-1:       rgba(255, 255, 255, 0.043);
+    in-out property <color> keycap-grad-0:     #24293a;
+    in-out property <color> keycap-grad-1:     #131722;
+    in-out property <color> thumb-grad-0:      #ffffff;
+    in-out property <color> thumb-grad-1:      #dce2ee;
+
+    out property <brush> rim-glass:       @linear-gradient(180deg, rim-glass-top 0%, rim-glass-bot 100%);
+    out property <brush> rim-glass-hover: @linear-gradient(180deg, rim-glass-hov-top 0%, rim-glass-hov-bot 100%);
+    out property <brush> rim-cta:         @linear-gradient(180deg, rim-cta-top 0%, rim-cta-bot 100%);
+    out property <brush> rim-recessed:    @linear-gradient(180deg, rim-recessed-top 0%, rim-recessed-bot 100%);
+    out property <brush> keycap-rim:      @linear-gradient(180deg, keycap-rim-top 0%, keycap-rim-bot 100%);
+
+    out property <brush> card-grad:          @linear-gradient(180deg, card-grad-0 0%, card-grad-1 100%);
+    out property <brush> card-hover-grad:    @linear-gradient(180deg, card-hov-0 0%, card-hov-1 100%);
+    out property <brush> card-selected-grad: @linear-gradient(180deg, card-sel-0 0%, card-sel-1 100%);
+    out property <brush> inset-grad:         @linear-gradient(180deg, inset-grad-0 0%, inset-grad-1 100%);
+    out property <brush> glass-grad:         @linear-gradient(180deg, glass-grad-0 0%, glass-grad-1 100%);
+    out property <brush> chrome-grad:        @linear-gradient(180deg, chrome-grad-0 0%, chrome-grad-1 100%);
+    out property <brush> dropdown-grad:      @linear-gradient(180deg, dropdown-grad-0 0%, dropdown-grad-1 100%);
+    out property <brush> pill-grad:          @linear-gradient(180deg, pill-grad-0 0%, pill-grad-1 100%);
+    out property <brush> keycap-grad:        @linear-gradient(180deg, keycap-grad-0 0%, keycap-grad-1 100%);
+    out property <brush> thumb-grad:         @linear-gradient(180deg, thumb-grad-0 0%, thumb-grad-1 100%);
+    out property <brush> gold-pill-grad:     high-contrast
+        ? gold-bg
+        : @linear-gradient(135deg, gold-bg 0%, gold.with-alpha(dark ? 0.30 : 0.24) 50%, gold-bg 100%);
+
     out property <brush> base-grad: @linear-gradient(165deg, base-grad-0 0%, base-grad-1 55%, base-grad-2 100%);
     out property <brush> btn-glass-grad: @linear-gradient(180deg, btn-glass-0 0%, btn-glass-1 100%);
     out property <brush> btn-glass-hover-grad: @linear-gradient(180deg, btn-glass-hov-0 0%, btn-glass-hov-1 100%);
@@ -138,6 +191,27 @@ export global Theme {
     out property <brush> cta-gradient: @linear-gradient(122deg, cta-start 0%, cta-mid 54%, cta-end 100%);
     out property <brush> cta-hover-grad: @linear-gradient(122deg, cta-hov-start 0%, cta-hov-mid 54%, cta-hov-end 100%);
     out property <brush> cta-pressed-grad: @linear-gradient(122deg, cta-prs-start 0%, cta-prs-mid 54%, cta-prs-end 100%);
+
+    // Tactile Semantic Button Bevels (zero flat solid buttons; solid in High Contrast, WCAG AA >= 4.7:1)
+    out property <brush> btn-coral-grad:         high-contrast ? coral-btn  : @linear-gradient(180deg, coral-btn.brighter(0.06) 0%, coral-btn.darker(0.22) 100%);
+    out property <brush> btn-coral-hover-grad:   high-contrast ? coral-btn.brighter(0.08) : @linear-gradient(180deg, coral-btn.brighter(0.10) 0%, coral-btn.darker(0.12) 100%);
+    out property <brush> btn-coral-pressed-grad: high-contrast ? coral-btn.darker(0.18)   : @linear-gradient(180deg, coral-btn.darker(0.26) 0%, coral-btn.darker(0.08) 100%);
+    out property <brush> btn-female-grad:        high-contrast ? female-btn : @linear-gradient(180deg, female-btn.brighter(0.06) 0%, female-btn.darker(0.22) 100%);
+    out property <brush> btn-female-hover-grad:  high-contrast ? female-btn.brighter(0.08) : @linear-gradient(180deg, female-btn.brighter(0.10) 0%, female-btn.darker(0.12) 100%);
+    out property <brush> btn-female-pressed-grad: high-contrast ? female-btn.darker(0.18)  : @linear-gradient(180deg, female-btn.darker(0.26) 0%, female-btn.darker(0.08) 100%);
+    out property <brush> btn-male-grad:          high-contrast ? male-btn   : @linear-gradient(180deg, male-btn.brighter(0.06) 0%, male-btn.darker(0.22) 100%);
+    out property <brush> btn-male-hover-grad:    high-contrast ? male-btn.brighter(0.08)  : @linear-gradient(180deg, male-btn.brighter(0.10) 0%, male-btn.darker(0.12) 100%);
+    out property <brush> btn-male-pressed-grad:  high-contrast ? male-btn.darker(0.18)    : @linear-gradient(180deg, male-btn.darker(0.26) 0%, male-btn.darker(0.08) 100%);
+    out property <brush> btn-nb-grad:            high-contrast ? nb-btn     : @linear-gradient(180deg, nb-btn.brighter(0.06) 0%, nb-btn.darker(0.22) 100%);
+    out property <brush> btn-nb-hover-grad:      high-contrast ? nb-btn.brighter(0.08)    : @linear-gradient(180deg, nb-btn.brighter(0.10) 0%, nb-btn.darker(0.12) 100%);
+    out property <brush> btn-nb-pressed-grad:    high-contrast ? nb-btn.darker(0.18)      : @linear-gradient(180deg, nb-btn.darker(0.26) 0%, nb-btn.darker(0.08) 100%);
+    out property <brush> btn-green-grad:         high-contrast ? green-btn  : @linear-gradient(180deg, green-btn.brighter(0.06) 0%, green-btn.darker(0.22) 100%);
+    out property <brush> btn-green-hover-grad:   high-contrast ? green-btn.brighter(0.08) : @linear-gradient(180deg, green-btn.brighter(0.10) 0%, green-btn.darker(0.12) 100%);
+    out property <brush> btn-green-pressed-grad: high-contrast ? green-btn.darker(0.18)   : @linear-gradient(180deg, green-btn.darker(0.26) 0%, green-btn.darker(0.08) 100%);
+    out property <brush> btn-selected-grad:         card-selected-grad;
+    out property <brush> btn-selected-hover-grad:   high-contrast ? btn-glass-hover-grad : @linear-gradient(180deg, accent-b.with-alpha(dark ? 0.28 : 0.18) 0%, accent-b.with-alpha(dark ? 0.14 : 0.09) 100%);
+    out property <brush> btn-selected-pressed-grad: high-contrast ? btn-glass-pressed-grad : @linear-gradient(180deg, accent-b.with-alpha(dark ? 0.12 : 0.08) 0%, accent-b.with-alpha(dark ? 0.22 : 0.14) 100%);
+
     out property <brush> aurora-grad: @linear-gradient(120deg, aurora-a 0%, aurora-b 52%, aurora-c 100%);
     out property <brush> gold-record-grad: @linear-gradient(115deg, gold 0%, gold-hi 52%, gold 100%);
     out property <brush> switch-checked-grad: @linear-gradient(90deg, cta-start 0%, cta-mid 58%, cta-end 100%);
@@ -145,9 +219,9 @@ export global Theme {
     // ── Elevation, Optical Blur & Shadows ─────────────────────────────────
     out property <length> blur-chrome:   (high-contrast || !gpu-atmosphere-active) ? 0px : Tokens.blur-chrome;
     out property <length> blur-overlay:  (high-contrast || !gpu-atmosphere-active) ? 0px : Tokens.blur-overlay;
-    out property <length> card-shadow-blur:     (dark || high-contrast) ? 0px : 18px;
-    out property <length> card-shadow-y:        (dark || high-contrast) ? 0px : 4px;
-    in-out property <color> card-shadow-color:    transparent;
+    out property <length> card-shadow-blur:     high-contrast ? 0px : (dark ? 14px : 18px);
+    out property <length> card-shadow-y:        high-contrast ? 0px : (dark ? 5px : 4px);
+    in-out property <color> card-shadow-color:    rgba(0, 0, 0, 0.38);
     out property <length> surface-shadow-blur:  high-contrast ? 0px : (dark ? 24px : 28px);
     in-out property <color> surface-shadow-color: rgba(0, 0, 0, 0.44);
     in-out property <color> shadow-deep:          rgba(0, 0, 0, 0.68);

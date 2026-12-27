@@ -101,6 +101,10 @@ mod android_app {
             self.jni.save_prefs_ini(&prefs.serialize_ini());
         }
 
+        fn on_theme_changed(&mut self, _ui: &AppWindow, dark: bool) {
+            self.jni.set_system_bars_theme(dark);
+        }
+
         fn devices(&self) -> &AudioDeviceList {
             &self.devices
         }

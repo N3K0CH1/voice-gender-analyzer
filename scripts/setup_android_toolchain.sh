@@ -47,7 +47,8 @@ for item in json.load(sys.stdin):
     local tmp_jdk="$TMP_WORK/jdk"
     mkdir -p "$tmp_jdk/unpack"
     echo "=== [JDK 17] Downloading $jdk_url ==="
-    curl -fSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 1 --connect-timeout 20 \
+    curl -fSL --http2 --proto '=https' --tlsv1.2 --retry 5 --retry-all-errors --retry-delay 2 \
+        --connect-timeout 20 --speed-time 30 --speed-limit 1024 -C - \
         -o "$tmp_jdk/jdk17.tar.gz" "$jdk_url"
 
     echo "=== [JDK 17] Verifying SHA-256 checksum ==="
@@ -108,7 +109,8 @@ if cands:
     local tmp_cmd="$TMP_WORK/cmdline"
     mkdir -p "$tmp_cmd/unpack"
     echo "=== [Cmdline-Tools] Downloading $cmdline_url ==="
-    curl -fSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 1 --connect-timeout 20 \
+    curl -fSL --http2 --proto '=https' --tlsv1.2 --retry 5 --retry-all-errors --retry-delay 2 \
+        --connect-timeout 20 --speed-time 30 --speed-limit 1024 -C - \
         -o "$tmp_cmd/cmdline.zip" "$cmdline_url"
 
     echo "=== [Cmdline-Tools] Verifying checksum ==="
@@ -201,8 +203,20 @@ else
     NDK_PKG="ndk;${NDK_VER}"
 
     echo "=== Installing SDK packages: platform-tools, platforms;android-35, build-tools;35.0.0, $NDK_PKG ==="
-    "$SDKMANAGER" --sdk_root="$SDK_DIR" --install \
-        "platform-tools" "platforms;android-35" "build-tools;35.0.0" "$NDK_PKG"
+    SDK_OK=0
+    for attempt in 1 2 3; do
+        if "$SDKMANAGER" --sdk_root="$SDK_DIR" --install \
+            "platform-tools" "platforms;android-35" "build-tools;35.0.0" "$NDK_PKG"; then
+            SDK_OK=1
+            break
+        fi
+        echo "WARNING: sdkmanager attempt ${attempt}/3 failed; retrying in 3s..." >&2
+        sleep 3
+    done
+    if [ "$SDK_OK" -ne 1 ]; then
+        echo "ERROR: sdkmanager failed after 3 attempts." >&2
+        exit 1
+    fi
 
     NDK_DIR="$PINNED_NDK"
     echo "$NDK_DIR" > "$TOOLCHAIN_ROOT/ndk_path.txt"

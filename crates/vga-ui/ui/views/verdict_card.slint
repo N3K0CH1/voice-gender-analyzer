@@ -1,13 +1,17 @@
 // Vocal Core v3 — Vocal Core Horizon (Pinned/Scrollable Verdict + Inline Vocal Resonance Core + Collapse H + Audio Transport)
 
 import { Theme } from "../theme.slint";
-import { I18n, LayoutState, PrefsState, ModalState, ResultState, AppActions } from "../globals.slint";
+import { I18n, LayoutState, PrefsState, ModalState, ResultState, TooltipState, AppActions } from "../globals.slint";
 import { StudioCard, StudioButton, PillBadge, F2MBar, WaveformScrubber, StudioIcon } from "../components.slint";
 
 export component VerdictTransportCard inherits StudioCard {
-    // Live DPI-exact center of the inline Vocal Resonance Core (for <0.5px GPU shockwaves & Supernova Comets!)
-    out property <length> orb-abs-x: self.absolute-position.x + (compact ? self.width / 2 : 59px);
-    out property <length> orb-abs-y: self.absolute-position.y + (compact ? 44px : 59px);
+    // Live DPI-exact center of the inline Vocal Resonance Core (bound to real core-box elements!)
+    out property <length> orb-abs-x: compact
+        ? (self.absolute-position.x + self.width / 2)
+        : (self.absolute-position.x + (Theme.compact-density ? 56px : 59px));
+    out property <length> orb-abs-y: compact
+        ? (self.absolute-position.y + 44px)
+        : (self.absolute-position.y + (Theme.compact-density ? 56px : 59px));
     out property <bool> orb-visible: !collapsed;
 
     private property <bool> compact: LayoutState.compact-layout;
@@ -16,6 +20,9 @@ export component VerdictTransportCard inherits StudioCard {
     private property <color> verdict-col: ResultState.verdict-kind == 1
         ? Theme.female
         : (ResultState.verdict-kind == 2 ? Theme.male : Theme.overlap);
+    private property <color> primary-pct-col: ResultState.primary-pct-kind == 1
+        ? Theme.female
+        : (ResultState.primary-pct-kind == 2 ? Theme.male : Theme.purple-txt);
     private property <color> verdict-bg: ResultState.verdict-kind == 1
         ? Theme.female-bg
         : (ResultState.verdict-kind == 2 ? Theme.male-bg : Theme.overlap-bg);
@@ -54,9 +61,9 @@ export component VerdictTransportCard inherits StudioCard {
             spacing: 8px;
             alignment: start;
             Text {
-                text: ResultState.female-pct-str;
+                text: ResultState.primary-pct-str;
                 font-family: Theme.font-display;
-                color: Theme.female;
+                color: root.primary-pct-col;
                 font-size: 20px;
                 font-weight: 700;
                 vertical-alignment: center;
@@ -88,10 +95,7 @@ export component VerdictTransportCard inherits StudioCard {
             icon-sz: 11px;
             label: ResultState.is-playing ? I18n.s.pause-btn : I18n.s.play-btn;
             enabled: ResultState.has-audio;
-            primary-cta: !ResultState.is-playing;
-            bg: ResultState.is-playing ? Theme.coral-btn : Theme.sec-bg;
-            hov-bg: ResultState.is-playing ? Theme.coral-btn.darker(0.10) : Theme.sec-hov;
-            fg: Theme.white;
+            tone: ResultState.is-playing ? 2 : 1;
             min-height: 28px;
             pad-x: 10px;
             font-sz: 11px;
@@ -144,11 +148,16 @@ export component VerdictTransportCard inherits StudioCard {
                 core-box := Rectangle {
                     width: 88px;
                     height: 88px;
+                    border-radius: self.width / 2;
                     background: transparent;
+                    border-width: vc-ta.has-hover ? 1.5px : 0px;
+                    border-color: Theme.accent-a.with-alpha(Theme.dark ? 0.55 : 0.45);
+                    transform-scale: Theme.motion-enabled ? (vc-ta.pressed ? 0.95 : (vc-ta.has-hover ? 1.05 : 1.0)) : 1.0;
                     clip: false;
                     accessible-role: button;
                     accessible-label: I18n.s.focus-open;
                     accessible-action-default => { AppActions.toggle-focus-mode(); }
+                    animate transform-scale { duration: Theme.motion-enabled ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
 
                     Image {
                         source: ResultState.core-image;
@@ -158,9 +167,19 @@ export component VerdictTransportCard inherits StudioCard {
                         accessible-role: none;
                     }
 
-                    TouchArea {
+                    vc-ta := TouchArea {
                         mouse-cursor: pointer;
-                        clicked => { AppActions.toggle-focus-mode(); }
+                        changed has-hover => {
+                            if (self.has-hover) {
+                                TooltipState.show(I18n.s.focus-open, self.absolute-position.x + self.width / 2, self.absolute-position.y, self.height);
+                            } else {
+                                TooltipState.hide-if(I18n.s.focus-open);
+                            }
+                        }
+                        clicked => {
+                            TooltipState.hide();
+                            AppActions.toggle-focus-mode();
+                        }
                     }
                 }
 
@@ -205,9 +224,8 @@ export component VerdictTransportCard inherits StudioCard {
                     if ResultState.goal-streak-active || ResultState.breakthrough-active: PillBadge {
                         label: "✦ " + (ResultState.goal-streak-badge != "" ? ResultState.goal-streak-badge : I18n.s.breakthrough-lbl);
                         mono: true;
-                        bg: Theme.gold-bg;
+                        gold-metallic: true;
                         fg: Theme.gold;
-                        bdr: Theme.gold;
                         font-sz: 10.5px;
                         pad-x: 10px;
                     }
@@ -286,12 +304,29 @@ export component VerdictTransportCard inherits StudioCard {
                     Text { text: I18n.s.female-likelihood; color: Theme.muted; font-size: 9.5px * hdr-scale; font-weight: 600; overflow: elide; }
                 }
                 Rectangle {
-                    width: 64px; height: 64px; background: transparent;
+                    width: 64px; height: 64px; border-radius: self.width / 2; background: transparent;
+                    border-width: vcc-ta.has-hover ? 1.5px : 0px;
+                    border-color: Theme.accent-a.with-alpha(Theme.dark ? 0.55 : 0.45);
+                    transform-scale: Theme.motion-enabled ? (vcc-ta.pressed ? 0.95 : (vcc-ta.has-hover ? 1.05 : 1.0)) : 1.0;
                     accessible-role: button;
                     accessible-label: I18n.s.focus-open;
                     accessible-action-default => { AppActions.toggle-focus-mode(); }
+                    animate transform-scale { duration: Theme.motion-enabled ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
                     Image { source: ResultState.core-image; width: 100%; height: 100%; image-fit: contain; accessible-role: none; }
-                    TouchArea { mouse-cursor: pointer; clicked => { AppActions.toggle-focus-mode(); } }
+                    vcc-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        changed has-hover => {
+                            if (self.has-hover) {
+                                TooltipState.show(I18n.s.focus-open, self.absolute-position.x + self.width / 2, self.absolute-position.y, self.height);
+                            } else {
+                                TooltipState.hide-if(I18n.s.focus-open);
+                            }
+                        }
+                        clicked => {
+                            TooltipState.hide();
+                            AppActions.toggle-focus-mode();
+                        }
+                    }
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;
@@ -310,7 +345,7 @@ export component VerdictTransportCard inherits StudioCard {
                 }
                 if ResultState.goal-streak-active || ResultState.breakthrough-active: PillBadge {
                     label: "✦ " + (ResultState.goal-streak-badge != "" ? ResultState.goal-streak-badge : I18n.s.breakthrough-lbl);
-                    mono: true; bg: Theme.gold-bg; fg: Theme.gold; bdr: Theme.gold;
+                    mono: true; gold-metallic: true; fg: Theme.gold;
                     font-sz: 10px; pad-x: 8px;
                 }
             }
@@ -326,7 +361,22 @@ export component VerdictTransportCard inherits StudioCard {
             HorizontalLayout {
                 spacing: 6px;
                 alignment: start;
-                Text { text: ResultState.vs-take-label; font-family: Theme.font-mono; color: Theme.muted; font-size: 11px * min(Theme.scale, 1.2); font-weight: 600; vertical-alignment: center; }
+                StudioButton {
+                    icon-kind: "pin";
+                    icon-sz: 11px;
+                    label: ResultState.vs-take-label;
+                    min-height: 24px;
+                    pad-x: 8px;
+                    radius: 12px;
+                    font-sz: 10.5px;
+                    fg: Theme.text-secondary;
+                    tooltip: I18n.s.takes-title;
+                    clicked => {
+                        let next = !ModalState.show-takes-menu;
+                        ModalState.close-popovers();
+                        ModalState.show-takes-menu = next;
+                    }
+                }
                 if ResultState.delta-pct-label != "": PillBadge {
                     label: ResultState.delta-pct-label; mono: true;
                     bg: ResultState.delta-pct-kind == 1 ? Theme.green-bg : (ResultState.delta-pct-kind == 2 ? Theme.coral-bg : Theme.sec-bg);
@@ -349,7 +399,7 @@ export component VerdictTransportCard inherits StudioCard {
 
             if !LayoutState.show-desktop-rail: HorizontalLayout {
                 spacing: 4px;
-                StudioButton { label: "<"; a11y-label: I18n.s.takes-title + " <"; enabled: ResultState.can-prev-take; min-width: 26px; min-height: 24px; pad-x: 4px; font-sz: 11px; clicked => { AppActions.prev-take(); } }
+                StudioButton { icon-kind: "chevron-left"; icon-sz: 11px; a11y-label: I18n.s.takes-title + " <"; enabled: ResultState.can-prev-take; min-width: 26px; min-height: 24px; pad-x: 4px; clicked => { AppActions.prev-take(); } }
                 StudioButton {
                     label: ResultState.take-chip-label; has-chevron: true; min-height: 24px; font-sz: 11px; bdr: Theme.card-border;
                     clicked => {
@@ -358,7 +408,7 @@ export component VerdictTransportCard inherits StudioCard {
                         ModalState.show-takes-menu = next;
                     }
                 }
-                StudioButton { label: ">"; a11y-label: I18n.s.takes-title + " >"; enabled: ResultState.can-next-take; min-width: 26px; min-height: 24px; pad-x: 4px; font-sz: 11px; clicked => { AppActions.next-take(); } }
+                StudioButton { icon-kind: "chevron-right"; icon-sz: 11px; a11y-label: I18n.s.takes-title + " >"; enabled: ResultState.can-next-take; min-width: 26px; min-height: 24px; pad-x: 4px; clicked => { AppActions.next-take(); } }
             }
         }
 
@@ -390,7 +440,7 @@ export component VerdictTransportCard inherits StudioCard {
             if !LayoutState.show-desktop-rail: HorizontalLayout {
                 alignment: end;
                 spacing: 4px;
-                StudioButton { label: "<"; a11y-label: I18n.s.takes-title + " <"; enabled: ResultState.can-prev-take; min-width: LayoutState.mobile-layout ? 38px : 30px; min-height: LayoutState.mobile-layout ? 36px : 28px; pad-x: 4px; font-sz: 11px; clicked => { AppActions.prev-take(); } }
+                StudioButton { icon-kind: "chevron-left"; icon-sz: 12px; a11y-label: I18n.s.takes-title + " <"; enabled: ResultState.can-prev-take; min-width: LayoutState.mobile-layout ? 38px : 30px; min-height: LayoutState.mobile-layout ? 36px : 28px; pad-x: 4px; clicked => { AppActions.prev-take(); } }
                 StudioButton {
                     label: ResultState.take-chip-label; has-chevron: true; min-height: LayoutState.mobile-layout ? 36px : 28px; font-sz: 11px; bdr: Theme.card-border;
                     clicked => {
@@ -399,7 +449,7 @@ export component VerdictTransportCard inherits StudioCard {
                         ModalState.show-takes-menu = next;
                     }
                 }
-                StudioButton { label: ">"; a11y-label: I18n.s.takes-title + " >"; enabled: ResultState.can-next-take; min-width: LayoutState.mobile-layout ? 38px : 30px; min-height: LayoutState.mobile-layout ? 36px : 28px; pad-x: 4px; font-sz: 11px; clicked => { AppActions.next-take(); } }
+                StudioButton { icon-kind: "chevron-right"; icon-sz: 12px; a11y-label: I18n.s.takes-title + " >"; enabled: ResultState.can-next-take; min-width: LayoutState.mobile-layout ? 38px : 30px; min-height: LayoutState.mobile-layout ? 36px : 28px; pad-x: 4px; clicked => { AppActions.next-take(); } }
             }
         }
 
@@ -431,10 +481,7 @@ export component VerdictTransportCard inherits StudioCard {
                 label: ResultState.is-playing ? I18n.s.pause-btn : I18n.s.play-btn;
                 font-sz: 12px * min(Theme.scale, 1.15);
                 enabled: ResultState.has-audio;
-                primary-cta: !ResultState.is-playing;
-                bg: ResultState.is-playing ? Theme.coral-btn : Theme.sec-bg;
-                hov-bg: ResultState.is-playing ? Theme.coral-btn.darker(0.10) : Theme.sec-hov;
-                fg: Theme.white;
+                tone: ResultState.is-playing ? 2 : 1;
                 min-btn-width: 78px;
                 min-height: 30px;
                 clicked => { AppActions.play-toggle(); }
@@ -459,9 +506,9 @@ export component VerdictTransportCard inherits StudioCard {
                 spacing: 3px;
                 Text { text: I18n.s.goal-short + ":"; color: Theme.muted; font-size: 10.5px; vertical-alignment: center; }
                 for item in [
-                    { id: "female",    lbl: I18n.s.onb-female, col: Theme.female-btn },
-                    { id: "male",      lbl: I18n.s.onb-male,   col: Theme.male-btn },
-                    { id: "nonbinary", lbl: I18n.s.onb-nb,     col: Theme.nb-btn },
+                    { id: "female",    lbl: I18n.s.onb-female, tone: 3 },
+                    { id: "male",      lbl: I18n.s.onb-male,   tone: 4 },
+                    { id: "nonbinary", lbl: I18n.s.onb-nb,     tone: 5 },
                 ]: StudioButton {
                     label: item.lbl;
                     shrinkable: true;
@@ -469,10 +516,8 @@ export component VerdictTransportCard inherits StudioCard {
                     pad-x: 8px;
                     radius: 7px;
                     font-sz: 10.5px;
-                    bg: PrefsState.identity == item.id ? item.col : Theme.sec-bg;
-                    hov-bg: PrefsState.identity == item.id ? item.col.darker(0.08) : Theme.sec-hov;
+                    tone: PrefsState.identity == item.id ? item.tone : 0;
                     fg: PrefsState.identity == item.id ? Theme.white : Theme.muted;
-                    bdr: PrefsState.identity == item.id ? item.col : Theme.card-border;
                     clicked => { AppActions.set-identity(item.id); }
                 }
             }
@@ -484,7 +529,6 @@ export component VerdictTransportCard inherits StudioCard {
                 pad-x: 10px;
                 font-sz: 10.5px;
                 bg: PrefsState.auto-boost ? Theme.green-bg : Theme.sec-bg;
-                hov-bg: Theme.sec-hov;
                 fg: PrefsState.auto-boost ? Theme.green : Theme.muted;
                 bdr: PrefsState.auto-boost ? Theme.green.with-alpha(0.55) : Theme.card-border;
                 clicked => { AppActions.toggle-boost(); }
@@ -500,10 +544,7 @@ export component VerdictTransportCard inherits StudioCard {
                     icon-sz: 12px * hdr-scale;
                     label: ResultState.is-playing ? I18n.s.pause-btn : I18n.s.play-btn;
                     enabled: ResultState.has-audio;
-                    primary-cta: !ResultState.is-playing;
-                    bg: ResultState.is-playing ? Theme.coral-btn : Theme.sec-bg;
-                    hov-bg: ResultState.is-playing ? Theme.coral-btn.darker(0.10) : Theme.sec-hov;
-                    fg: Theme.white;
+                    tone: ResultState.is-playing ? 2 : 1;
                     font-sz: 11px * hdr-scale;
                     pad-x: 8px;
                     min-btn-width: 72px * hdr-scale;
@@ -525,9 +566,9 @@ export component VerdictTransportCard inherits StudioCard {
                 spacing: 4px;
                 Text { text: I18n.s.goal-short + ":"; color: Theme.muted; font-size: 10.5px * hdr-scale; vertical-alignment: center; }
                 for item in [
-                    { id: "female",    lbl: I18n.s.onb-female, col: Theme.female-btn },
-                    { id: "male",      lbl: I18n.s.onb-male,   col: Theme.male-btn },
-                    { id: "nonbinary", lbl: I18n.s.onb-nb,     col: Theme.nb-btn },
+                    { id: "female",    lbl: I18n.s.onb-female, tone: 3 },
+                    { id: "male",      lbl: I18n.s.onb-male,   tone: 4 },
+                    { id: "nonbinary", lbl: I18n.s.onb-nb,     tone: 5 },
                 ]: StudioButton {
                     horizontal-stretch: 1;
                     min-width: 0px;
@@ -537,8 +578,7 @@ export component VerdictTransportCard inherits StudioCard {
                     pad-x: 4px;
                     radius: 8px;
                     font-sz: 10.5px * hdr-scale;
-                    bg: PrefsState.identity == item.id ? item.col : Theme.sec-bg;
-                    hov-bg: PrefsState.identity == item.id ? item.col.darker(0.08) : Theme.sec-hov;
+                    tone: PrefsState.identity == item.id ? item.tone : 0;
                     fg: PrefsState.identity == item.id ? Theme.white : Theme.muted;
                     clicked => { AppActions.set-identity(item.id); }
                 }
@@ -552,7 +592,6 @@ export component VerdictTransportCard inherits StudioCard {
                     pad-x: 12px;
                     font-sz: 10.5px * hdr-scale;
                     bg: PrefsState.auto-boost ? Theme.green-bg : Theme.sec-bg;
-                    hov-bg: Theme.sec-hov;
                     fg: PrefsState.auto-boost ? Theme.green : Theme.muted;
                     bdr: PrefsState.auto-boost ? Theme.green : Theme.card-border;
                     clicked => { AppActions.toggle-boost(); }

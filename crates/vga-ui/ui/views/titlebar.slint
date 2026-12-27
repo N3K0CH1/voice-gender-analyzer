@@ -1,13 +1,20 @@
 // Vocal Core v3 — Custom 44px Frameless Optical Glass TitleBar (Desktop)
+// Deduplicated Studio Chrome: Brand left | Centered Recessed Ctrl+K Spotlight Pill | Right Telemetry, Theme & Window Controls.
 
 import { Theme } from "../theme.slint";
 import { I18n, LayoutState, ModalState, ResultState, TooltipState, AppActions } from "../globals.slint";
-import { StudioIcon, StudioButton } from "../components.slint";
+import { StudioIcon, KeyCap } from "../components.slint";
 
 export component TitleBar inherits Rectangle {
     in property <image> app-icon;
     in property <bool> has-result;
     in property <bool> live-active;
+
+    private property <color> tele-dot-col: live-active
+        ? Theme.coral
+        : (has-result
+            ? (ResultState.primary-pct-kind == 1 ? Theme.female : (ResultState.primary-pct-kind == 2 ? Theme.male : Theme.accent-a))
+            : Theme.muted);
 
     height: 44px;
     background: transparent;
@@ -33,10 +40,10 @@ export component TitleBar inherits Rectangle {
         spacing: 10px;
         alignment: stretch;
 
-        // Left: Optical Harmonic Prism Icon + Brand Title + Quick Actions
+        // Left: Optical Harmonic Prism Icon + Brand Title + Quick Help Trigger
         HorizontalLayout {
             horizontal-stretch: 0;
-            spacing: 10px;
+            spacing: 9px;
             alignment: start;
 
             Rectangle {
@@ -44,7 +51,11 @@ export component TitleBar inherits Rectangle {
                 height: 26px;
                 y: (parent.height - self.height) / 2;
                 border-radius: 7px;
-                background: logo-ta.has-hover ? Theme.pill-bg : transparent;
+                transform-scale: (logo-ta.pressed && Theme.motion-enabled) ? 0.91 : 1.0;
+                background: logo-ta.pressed ? Theme.btn-glass-pressed-grad : (logo-ta.has-hover ? Theme.btn-glass-hover-grad : transparent);
+                border-width: logo-ta.has-hover ? 1px : 0px;
+                border-color: Theme.rim-glass-hover;
+                animate transform-scale { duration: Theme.motion-enabled ? 130ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
                 accessible-role: button;
                 accessible-label: I18n.s.help-title;
                 accessible-action-default => {
@@ -62,7 +73,16 @@ export component TitleBar inherits Rectangle {
                 }
                 logo-ta := TouchArea {
                     mouse-cursor: pointer;
+                    changed has-hover => {
+                        let tip = I18n.s.help-title + " (F1)";
+                        if (self.has-hover) {
+                            TooltipState.show(tip, self.absolute-position.x + self.width / 2, self.absolute-position.y, self.height);
+                        } else {
+                            TooltipState.hide-if(tip);
+                        }
+                    }
                     clicked => {
+                        TooltipState.hide();
                         ModalState.close-popovers();
                         ModalState.show-help = true;
                     }
@@ -78,143 +98,112 @@ export component TitleBar inherits Rectangle {
                 color: Theme.text;
                 vertical-alignment: center;
             }
-
-            // Quiet menu triggers (collapse below 1180px so verbose locales never push window controls)
-            if LayoutState.inner-width >= 1180px: HorizontalLayout {
-                spacing: 2px;
-                alignment: start;
-
-                for m in [
-                    { id: "open",   lbl: I18n.s.open-audio },
-                    { id: "live",   lbl: I18n.s.live-record },
-                    { id: "export", lbl: I18n.s.export-btn },
-                    { id: "help",   lbl: I18n.s.help-title },
-                ]: Rectangle {
-                    property <bool> is-enabled: m.id != "export" || ResultState.can-export;
-                    height: 26px;
-                    y: (parent.height - self.height) / 2;
-                    width: m-txt.preferred-width + 14px;
-                    border-radius: 7px;
-                    opacity: self.is-enabled ? 1.0 : 0.42;
-                    background: (self.is-enabled && m-ta.has-hover) ? Theme.pill-bg : transparent;
-                    accessible-role: button;
-                    accessible-label: m.lbl;
-                    accessible-enabled: self.is-enabled;
-                    accessible-action-default => {
-                        if (m.id == "open") {
-                            ModalState.close-popovers();
-                            AppActions.open-audio();
-                        } else if (m.id == "live") {
-                            ModalState.close-popovers();
-                            AppActions.go-live();
-                        } else if (m.id == "export") {
-                            if (ResultState.can-export) {
-                                let next = !ModalState.show-export-menu;
-                                ModalState.close-popovers();
-                                ModalState.show-export-menu = next;
-                            }
-                        } else if (m.id == "help") {
-                            ModalState.close-popovers();
-                            ModalState.show-help = true;
-                        }
-                    }
-                    m-txt := Text {
-                        text: m.lbl;
-                        font-size: 12px;
-                        font-weight: 500;
-                        color: (parent.is-enabled && m-ta.has-hover) ? Theme.text : Theme.text-secondary;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    m-ta := TouchArea {
-                        enabled: parent.is-enabled;
-                        mouse-cursor: parent.is-enabled ? pointer : default;
-                        clicked => {
-                            if (m.id == "open") {
-                                ModalState.close-popovers();
-                                AppActions.open-audio();
-                            } else if (m.id == "live") {
-                                ModalState.close-popovers();
-                                AppActions.go-live();
-                            } else if (m.id == "export") {
-                                if (ResultState.can-export) {
-                                    let next = !ModalState.show-export-menu;
-                                    ModalState.close-popovers();
-                                    ModalState.show-export-menu = next;
-                                }
-                            } else if (m.id == "help") {
-                                ModalState.close-popovers();
-                                ModalState.show-help = true;
-                            }
-                        }
-                    }
-                }
-            }
         }
 
-        // Center draggable dead-space
+        // Left flexible drag space
         Rectangle {
             horizontal-stretch: 1;
             min-width: 12px;
             background: transparent;
         }
 
-        // Right: Offline Privacy Shield Pill + Live Telemetry Pill + Theme + Window Controls
+        // Center: Recessed Spotlight Command Palette Pill (Ctrl+K)
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            Rectangle {
+                height: 28px;
+                width: LayoutState.inner-width >= 1020px
+                    ? clamp(cmd-row.preferred-width + 26px, 210px, 310px)
+                    : (cmd-row.preferred-width + 18px);
+                border-radius: 14px;
+                background: cmd-ta.pressed
+                    ? Theme.btn-glass-pressed-grad
+                    : (cmd-ta.has-hover ? Theme.btn-glass-hover-grad : Theme.inset-grad);
+                border-width: Theme.high-contrast ? 1.5px : 1px;
+                border-color: cmd-ta.has-hover ? Theme.rim-glass-hover : Theme.rim-recessed;
+                accessible-role: button;
+                accessible-label: I18n.s.cmd-title + " (Ctrl+K)";
+                accessible-action-default => { AppActions.open-cmd-palette(); }
+
+                cmd-row := HorizontalLayout {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    height: parent.height;
+                    spacing: 8px;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        spacing: 7px;
+                        alignment: start;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        VerticalLayout {
+                            alignment: center;
+                            StudioIcon {
+                                kind: "search";
+                                size: 12.5px;
+                                tint: cmd-ta.has-hover ? Theme.accent-a : Theme.muted;
+                            }
+                        }
+                        if LayoutState.inner-width >= 880px: Text {
+                            text: I18n.s.cmd-title;
+                            font-size: 11px;
+                            font-weight: 500;
+                            color: cmd-ta.has-hover ? Theme.text : Theme.muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        KeyCap { text: "Ctrl+K"; }
+                    }
+                }
+
+                cmd-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        TooltipState.hide();
+                        AppActions.open-cmd-palette();
+                    }
+                }
+            }
+        }
+
+        // Right flexible drag space
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 12px;
+            background: transparent;
+        }
+
+        // Right: Live Acoustic Telemetry Pill + Quick Theme Toggle + Window Controls
         HorizontalLayout {
             horizontal-stretch: 0;
             spacing: 7px;
             alignment: end;
 
-            // Offline Privacy Shield Pill (hides below 920px; still shown in Bottom Telemetry Floor)
-            if LayoutState.inner-width >= 920px: VerticalLayout {
-                alignment: center;
-                Rectangle {
-                    height: 26px;
-                    width: shield-row.preferred-width + 16px;
-                    border-radius: Theme.radius-pill;
-                    background: Theme.high-contrast ? Theme.green-bg : Theme.green.with-alpha(Theme.dark ? 0.14 : 0.10);
-                    border-width: 1px;
-                    border-color: Theme.high-contrast ? Theme.green : Theme.green.with-alpha(Theme.dark ? 0.36 : 0.28);
-
-                    shield-row := HorizontalLayout {
-                        x: 8px;
-                        width: parent.width - 16px;
-                        height: parent.height;
-                        spacing: 5px;
-                        alignment: center;
-                        VerticalLayout {
-                            alignment: center;
-                            StudioIcon { kind: "shield"; size: 12px; tint: Theme.green; }
-                        }
-                        Text {
-                            text: I18n.s.offline-shield;
-                            font-family: Theme.font-mono;
-                            font-size: 10.5px;
-                            font-weight: 700;
-                            color: Theme.green;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
-            }
-
-            // Live Acoustic Telemetry Pill (click opens Focus Mirror!)
+            // Live Acoustic Telemetry Pill (goal/dominant-aligned readout -> opens Focus Mirror!)
             VerticalLayout {
                 alignment: center;
                 Rectangle {
-                    height: 26px;
+                    height: 27px;
                     width: min(LayoutState.inner-width < 960px ? 168px : 236px, tele-row.preferred-width + 18px);
                     border-radius: Theme.radius-pill;
+                    transform-scale: (tele-ta.pressed && Theme.motion-enabled) ? 0.96 : 1.0;
                     background: live-active
-                        ? (Theme.high-contrast ? Theme.coral-bg : Theme.coral.with-alpha(Theme.dark ? 0.18 : 0.12))
-                        : Theme.floating-pill-bg;
-                    border-width: 1px;
+                        ? (Theme.high-contrast ? Theme.coral-bg : @linear-gradient(180deg, Theme.coral.with-alpha(Theme.dark ? 0.24 : 0.16) 0%, Theme.coral.with-alpha(Theme.dark ? 0.14 : 0.09) 100%))
+                        : (tele-ta.pressed ? Theme.btn-glass-pressed-grad : (tele-ta.has-hover ? Theme.btn-glass-hover-grad : Theme.btn-glass-grad));
+                    border-width: Theme.high-contrast ? 1.5px : 1px;
                     border-color: live-active
                         ? Theme.coral
-                        : (tele-ta.has-hover ? Theme.border-strong : Theme.border-chrome);
+                        : (tele-ta.has-hover ? Theme.rim-glass-hover : Theme.rim-glass);
                     accessible-role: button;
                     accessible-label: I18n.s.focus-open;
                     accessible-action-default => { AppActions.toggle-focus-mode(); }
+                    animate transform-scale { duration: Theme.motion-enabled ? 130ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
 
                     tele-row := HorizontalLayout {
                         x: 9px;
@@ -228,7 +217,7 @@ export component TitleBar inherits Rectangle {
                                 width: 7px;
                                 height: 7px;
                                 border-radius: 3.5px;
-                                background: live-active ? Theme.coral : (has-result ? Theme.accent-a : Theme.muted);
+                                background: root.tele-dot-col;
                                 drop-shadow-blur: (live-active || has-result) ? 6px * Theme.halo-strength : 0px;
                                 drop-shadow-color: self.background;
                             }
@@ -237,7 +226,7 @@ export component TitleBar inherits Rectangle {
                             text: live-active
                                 ? (I18n.s.live-record + " · " + ResultState.f0-hero-str)
                                 : (has-result
-                                    ? (ResultState.female-pct-str + " F · " + ResultState.f0-hero-str)
+                                    ? (ResultState.primary-pct-str + " · " + ResultState.f0-hero-str)
                                     : I18n.s.focus-open);
                             font-family: Theme.font-mono;
                             font-size: 11px;
@@ -270,18 +259,18 @@ export component TitleBar inherits Rectangle {
                 alignment: center;
                 Rectangle {
                     width: 28px;
-                    height: 26px;
-                    border-radius: 13px;
+                    height: 27px;
+                    border-radius: 13.5px;
                     transform-scale: (th-ta.pressed && Theme.motion-enabled) ? 0.90 : 1.0;
-                    background: th-ta.has-hover ? Theme.pill-hover : Theme.floating-pill-bg;
-                    border-width: 1px;
-                    border-color: Theme.border-chrome;
+                    background: th-ta.pressed ? Theme.btn-glass-pressed-grad : (th-ta.has-hover ? Theme.btn-glass-hover-grad : Theme.btn-glass-grad);
+                    border-width: Theme.high-contrast ? 1.5px : 1px;
+                    border-color: th-ta.has-hover ? Theme.rim-glass-hover : Theme.rim-glass;
                     accessible-role: button;
                     accessible-label: I18n.s.set-theme;
                     accessible-action-default => { AppActions.set-theme(!Theme.dark); }
                     animate transform-scale { duration: Theme.motion-enabled ? 140ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
                     StudioIcon {
-                        x: 7px; y: 6px; size: 14px;
+                        x: 7px; y: 6.5px; size: 14px;
                         kind: Theme.dark ? "sun" : "moon";
                         tint: Theme.dark ? Theme.gold : Theme.accent-b;
                     }
@@ -303,15 +292,15 @@ export component TitleBar inherits Rectangle {
                 }
             }
 
-            // Rounded Frameless Window Controls Pill (—, □/❐, ×)
+            // Sculpted Frameless Window Controls Pill (—, □/❐, ×)
             if LayoutState.frameless-desktop: VerticalLayout {
                 alignment: center;
                 Rectangle {
                     height: 28px;
                     border-radius: Theme.radius-pill;
-                    background: Theme.floating-pill-bg;
-                    border-width: 1px;
-                    border-color: Theme.border-chrome;
+                    background: Theme.btn-glass-grad;
+                    border-width: Theme.high-contrast ? 1.5px : 1px;
+                    border-color: Theme.rim-glass;
 
                     HorizontalLayout {
                         padding-left: 3px;
@@ -322,31 +311,31 @@ export component TitleBar inherits Rectangle {
                         Rectangle {
                             width: 28px; height: 22px; y: 3px; border-radius: 11px;
                             transform-scale: (wmin-ta.pressed && Theme.motion-enabled) ? 0.90 : 1.0;
-                            background: wmin-ta.has-hover ? Theme.pill-hover : transparent;
+                            background: wmin-ta.pressed ? Theme.btn-glass-pressed-grad : (wmin-ta.has-hover ? Theme.btn-glass-hover-grad : transparent);
                             accessible-role: button;
-                            accessible-label: "Minimize";
+                            accessible-label: I18n.s.win-minimize != "" ? I18n.s.win-minimize : "Minimize";
                             accessible-action-default => { AppActions.minimize-window(); }
                             animate transform-scale { duration: Theme.motion-enabled ? 130ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
-                            StudioIcon { x: 8.5px; y: 5.5px; size: 11px; kind: "minimize"; tint: Theme.text-secondary; }
+                            StudioIcon { x: 8.5px; y: 5.5px; size: 11px; kind: "minimize"; tint: wmin-ta.has-hover ? Theme.text : Theme.text-secondary; }
                             wmin-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.minimize-window(); } }
                         }
 
                         Rectangle {
                             width: 28px; height: 22px; y: 3px; border-radius: 11px;
                             transform-scale: (wmax-ta.pressed && Theme.motion-enabled) ? 0.90 : 1.0;
-                            background: wmax-ta.has-hover ? Theme.pill-hover : transparent;
+                            background: wmax-ta.pressed ? Theme.btn-glass-pressed-grad : (wmax-ta.has-hover ? Theme.btn-glass-hover-grad : transparent);
                             accessible-role: button;
-                            accessible-label: Theme.is-maximized ? "Restore" : "Maximize";
+                            accessible-label: Theme.is-maximized ? (I18n.s.win-restore != "" ? I18n.s.win-restore : "Restore") : (I18n.s.win-maximize != "" ? I18n.s.win-maximize : "Maximize");
                             accessible-action-default => { AppActions.toggle-maximize(); }
                             animate transform-scale { duration: Theme.motion-enabled ? 130ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
-                            StudioIcon { x: 8.5px; y: 5.5px; size: 11px; kind: Theme.is-maximized ? "restore" : "maximize"; tint: Theme.text-secondary; }
+                            StudioIcon { x: 8.5px; y: 5.5px; size: 11px; kind: Theme.is-maximized ? "restore" : "maximize"; tint: wmax-ta.has-hover ? Theme.text : Theme.text-secondary; }
                             wmax-ta := TouchArea { mouse-cursor: pointer; clicked => { AppActions.toggle-maximize(); } }
                         }
 
                         Rectangle {
                             width: 28px; height: 22px; y: 3px; border-radius: 11px;
                             transform-scale: (wcls-ta.pressed && Theme.motion-enabled) ? 0.90 : 1.0;
-                            background: wcls-ta.has-hover ? Theme.coral-btn : transparent;
+                            background: wcls-ta.pressed ? Theme.btn-coral-pressed-grad : (wcls-ta.has-hover ? Theme.btn-coral-hover-grad : transparent);
                             accessible-role: button;
                             accessible-label: I18n.s.close-lbl;
                             accessible-action-default => { AppActions.close-window(); }

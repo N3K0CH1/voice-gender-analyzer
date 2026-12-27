@@ -565,8 +565,9 @@ public final class AudioMediaHelper {
     }
 
     /**
-     * Decodes container audio via Android MediaCodec at its native sample rate (no unfiltered
-     * boxcar decimation!) so Rust `vga-core` performs anti-aliased windowed-sinc resampling.
+     * Decodes container audio via Android MediaCodec, keeping <=48 kHz streams at native rate
+     * and boxcar pre-decimating >48 kHz hi-res streams (2x/4x/8x up to 384 kHz) on the fly so
+     * output stays <= 48 kHz before Rust `vga-core` performs anti-aliased windowed-sinc conditioning.
      */
     public static DecodedPcm decodeWithMediaCodec(Context ctx, Uri uri, String extHint) throws Exception {
         validateReadableUri(ctx, uri);
@@ -649,7 +650,7 @@ public final class AudioMediaHelper {
                     sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
                 }
             } catch (Throwable ignored) {}
-            sampleRate = Math.max(4000, Math.min(192000, sampleRate));
+            sampleRate = Math.max(4000, Math.min(384000, sampleRate));
             int channels = 1;
             try {
                 if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
@@ -675,9 +676,26 @@ public final class AudioMediaHelper {
             codec.configure(format, null, null, 0);
             codec.start();
 
-            int maxSamples = Math.max(44100, sampleRate * MAX_ANALYZE_SECONDS);
-            float[] out = new float[Math.min(maxSamples, Math.min(sampleRate * 16, 48000 * 16))];
+            // Decimate >48 kHz streams on the fly (2x for 88.2/96 kHz, 4x for 176.4/192 kHz,
+            // 8x for 352.8/384 kHz) so MediaCodec output stays <= 48 kHz (<= 17.3 MB peak heap).
+            int decimate = (sampleRate > 192000) ? 8 : ((sampleRate > 96000) ? 4 : ((sampleRate > 48000) ? 2 : 1));
+            int outSampleRate = (int) Math.round((double) sampleRate / decimate);
+            int maxSamples = Math.max(44100, outSampleRate * MAX_ANALYZE_SECONDS);
+            float[] out = new float[Math.min(maxSamples, Math.min(outSampleRate * 16, 48000 * 16))];
             int outLen = 0;
+            // Polarity-inverted stereo (R ~= -L) probe over the first ~2 s of active output samples
+            int stereoProbeLimit = outSampleRate * 2;
+            float[] stereoDiffBuf = (channels == 2) ? new float[Math.min(maxSamples, stereoProbeLimit)] : null;
+            int stereoDiffLen = 0;
+            boolean stereoProbeStarted = false;
+            int stereoProbeStart = 0;
+            boolean stereoDecided = (channels != 2);
+            boolean stereoFlipRight = false;
+            double stereoSumL2 = 0.0, stereoSumR2 = 0.0, stereoSumLR = 0.0, stereoSumSum2 = 0.0;
+            double decSumAcc = 0.0;
+            double decDiffAcc = 0.0;
+            int decCount = 0;
+
             int pcmEncoding = AudioFormat.ENCODING_PCM_16BIT;
             boolean sawInputEos = false;
             boolean sawOutputEos = false;
@@ -713,16 +731,45 @@ public final class AudioMediaHelper {
                 } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     idleIters = 0;
                     MediaFormat of = codec.getOutputFormat();
-                    if (outLen == 0 && of.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                    if (outLen == 0 && decCount == 0 && of.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                         try {
-                            sampleRate = Math.max(4000, Math.min(192000, of.getInteger(MediaFormat.KEY_SAMPLE_RATE)));
-                            maxSamples = Math.max(44100, sampleRate * MAX_ANALYZE_SECONDS);
+                            sampleRate = Math.max(4000, Math.min(384000, of.getInteger(MediaFormat.KEY_SAMPLE_RATE)));
+                            decimate = (sampleRate > 192000) ? 8 : ((sampleRate > 96000) ? 4 : ((sampleRate > 48000) ? 2 : 1));
+                            outSampleRate = (int) Math.round((double) sampleRate / decimate);
+                            maxSamples = Math.max(44100, outSampleRate * MAX_ANALYZE_SECONDS);
+                            stereoProbeLimit = outSampleRate * 2;
                         } catch (Throwable ignored) {}
                     }
                     if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                         try {
-                            channels = Math.max(1, Math.min(32, of.getInteger(MediaFormat.KEY_CHANNEL_COUNT)));
+                            int nextChannels = Math.max(1, Math.min(32, of.getInteger(MediaFormat.KEY_CHANNEL_COUNT)));
+                            if (nextChannels != 2 && !stereoDecided && outLen > 0) {
+                                // Finalize any collected stereo probe span before switching to non-stereo
+                                stereoDecided = true;
+                                if (stereoProbeStarted && stereoDiffBuf != null && stereoDiffLen > 0) {
+                                    double maxE = Math.max(stereoSumL2, stereoSumR2);
+                                    if (maxE > 1e-6
+                                            && stereoSumSum2 < 0.04 * maxE
+                                            && stereoSumLR < -0.70 * Math.sqrt(stereoSumL2 * stereoSumR2)) {
+                                        int patchN = Math.min(stereoDiffLen, Math.max(0, outLen - stereoProbeStart));
+                                        if (patchN > 0) {
+                                            System.arraycopy(stereoDiffBuf, 0, out, stereoProbeStart, patchN);
+                                        }
+                                    }
+                                }
+                                stereoDiffBuf = null;
+                            }
+                            channels = nextChannels;
                         } catch (Throwable ignored) {}
+                    }
+                    if (outLen == 0 && decCount == 0) {
+                        stereoDecided = (channels != 2);
+                        stereoFlipRight = false;
+                        stereoProbeStarted = false;
+                        stereoProbeStart = 0;
+                        stereoDiffLen = 0;
+                        stereoDiffBuf = (channels == 2)
+                            ? new float[Math.min(maxSamples, stereoProbeLimit)] : null;
                     }
                     if (Build.VERSION.SDK_INT >= 24 && of.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
                         try {
@@ -758,33 +805,69 @@ public final class AudioMediaHelper {
                         }
                         int frameBytes = bytesPerSample * ch;
                         int frames = dup.remaining() / frameBytes;
-                        int toEmit = Math.min(frames, maxSamples - outLen);
-                        if (toEmit > 0 && outLen + toEmit > out.length) {
-                            int newCap = Math.min(maxSamples, Math.max(outLen + toEmit, out.length * 2));
-                            out = Arrays.copyOf(out, Math.max(newCap, outLen + toEmit));
+                        int maxOutAdd = (decCount + frames) / decimate;
+                        int toEmitOut = Math.min(maxOutAdd, maxSamples - outLen);
+                        if (toEmitOut > 0 && outLen + toEmitOut > out.length) {
+                            int newCap = Math.min(maxSamples, Math.max(outLen + toEmitOut, out.length * 2));
+                            out = Arrays.copyOf(out, Math.max(newCap, outLen + toEmitOut));
                         }
-                        for (int f = 0; f < toEmit; ++f) {
+                        for (int f = 0; f < frames && outLen < maxSamples; ++f) {
                             if (dup.remaining() < frameBytes) break;
-                            double acc = 0.0;
-                            for (int c = 0; c < ch; ++c) {
-                                if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
-                                    float fv = dup.getFloat();
-                                    acc += Float.isFinite(fv) ? fv : 0.0;
-                                } else if (pcmEncoding == AudioFormat.ENCODING_PCM_8BIT) {
-                                    acc += ((dup.get() & 0xFF) - 128) / 128.0;
-                                } else if (pcmEncoding == PCM_24BIT_PACKED) {
-                                    int b0 = dup.get() & 0xFF;
-                                    int b1 = dup.get() & 0xFF;
-                                    int b2 = dup.get();
-                                    int v = b0 | (b1 << 8) | (b2 << 16);
-                                    acc += v / 8388608.0;
-                                } else if (pcmEncoding == PCM_32BIT) {
-                                    acc += dup.getInt() / 2147483648.0;
-                                } else {
-                                    acc += dup.getShort() / 32768.0;
+                            double monoFrame;
+                            double diffFrame = 0.0;
+                            if (ch == 2) {
+                                double l = readPcmSample(dup, pcmEncoding);
+                                double r = readPcmSample(dup, pcmEncoding);
+                                if (!stereoDecided) {
+                                    if (!stereoProbeStarted && (l * l + r * r) > 1e-6) {
+                                        stereoProbeStarted = true;
+                                        stereoProbeStart = outLen;
+                                    }
+                                    if (stereoProbeStarted) {
+                                        stereoSumL2 += l * l;
+                                        stereoSumR2 += r * r;
+                                        stereoSumLR += l * r;
+                                        double s = l + r;
+                                        stereoSumSum2 += s * s;
+                                        diffFrame = 0.5 * (l - r);
+                                    }
                                 }
+                                monoFrame = stereoFlipRight ? (0.5 * (l - r)) : (0.5 * (l + r));
+                            } else {
+                                double acc = 0.0;
+                                for (int c = 0; c < ch; ++c) {
+                                    acc += readPcmSample(dup, pcmEncoding);
+                                }
+                                monoFrame = acc / ch;
                             }
-                            out[outLen++] = (float) (acc / ch);
+                            decSumAcc += monoFrame;
+                            if (!stereoDecided && ch == 2 && stereoProbeStarted) {
+                                decDiffAcc += diffFrame;
+                            }
+                            decCount++;
+                            if (decCount >= decimate) {
+                                out[outLen++] = (float) (decSumAcc / decimate);
+                                if (!stereoDecided && stereoProbeStarted && stereoDiffBuf != null && stereoDiffLen < stereoDiffBuf.length) {
+                                    stereoDiffBuf[stereoDiffLen++] = (float) (decDiffAcc / decimate);
+                                    if (stereoDiffLen >= stereoDiffBuf.length) {
+                                        stereoDecided = true;
+                                        double maxE = Math.max(stereoSumL2, stereoSumR2);
+                                        if (maxE > 1e-6
+                                                && stereoSumSum2 < 0.04 * maxE
+                                                && stereoSumLR < -0.70 * Math.sqrt(stereoSumL2 * stereoSumR2)) {
+                                            stereoFlipRight = true;
+                                            int patchN = Math.min(stereoDiffLen, Math.max(0, outLen - stereoProbeStart));
+                                            if (patchN > 0) {
+                                                System.arraycopy(stereoDiffBuf, 0, out, stereoProbeStart, patchN);
+                                            }
+                                        }
+                                        stereoDiffBuf = null;
+                                    }
+                                }
+                                decSumAcc = 0.0;
+                                decDiffAcc = 0.0;
+                                decCount = 0;
+                            }
                         }
                     }
                     codec.releaseOutputBuffer(outIdx, false);
@@ -794,14 +877,27 @@ public final class AudioMediaHelper {
                 }
             }
 
-            if (outLen < sampleRate / 4) {
+            if (!stereoDecided && stereoProbeStarted && stereoDiffBuf != null && stereoDiffLen > 0) {
+                double maxE = Math.max(stereoSumL2, stereoSumR2);
+                if (maxE > 1e-6
+                        && stereoSumSum2 < 0.04 * maxE
+                        && stereoSumLR < -0.70 * Math.sqrt(stereoSumL2 * stereoSumR2)) {
+                    int patchN = Math.min(stereoDiffLen, Math.max(0, outLen - stereoProbeStart));
+                    if (patchN > 0) {
+                        System.arraycopy(stereoDiffBuf, 0, out, stereoProbeStart, patchN);
+                    }
+                }
+                stereoDiffBuf = null;
+            }
+
+            if (outLen < outSampleRate / 4) {
                 throw new ShortDecodeException("Audio clip is too short or silent to decode.");
             }
             String fmtName = (extHint != null && !extHint.isEmpty()) ? extHint : codecName;
-            double durOut = (totalDurS > 0.0) ? totalDurS : ((double) outLen / (double) sampleRate);
+            double durOut = (totalDurS > 0.0) ? totalDurS : ((double) outLen / (double) outSampleRate);
             float[] finalPcm = (outLen == out.length) ? out : Arrays.copyOf(out, outLen);
             return new DecodedPcm(
-                finalPcm, sampleRate, channels, bitRate, durOut, fmtName, codecName
+                finalPcm, outSampleRate, channels, bitRate, durOut, fmtName, codecName
             );
         } finally {
             if (codec != null) {
@@ -817,5 +913,26 @@ public final class AudioMediaHelper {
                 try { tempSpool.delete(); } catch (Throwable ignored) {}
             }
         }
+    }
+
+    private static double readPcmSample(ByteBuffer dup, int pcmEncoding) {
+        double v;
+        if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
+            float fv = dup.getFloat();
+            v = Float.isFinite(fv) ? fv : 0.0;
+        } else if (pcmEncoding == AudioFormat.ENCODING_PCM_8BIT) {
+            v = ((dup.get() & 0xFF) - 128) / 128.0;
+        } else if (pcmEncoding == PCM_24BIT_PACKED) {
+            int b0 = dup.get() & 0xFF;
+            int b1 = dup.get() & 0xFF;
+            int b2 = dup.get();
+            int iv = b0 | (b1 << 8) | (b2 << 16);
+            v = iv / 8388608.0;
+        } else if (pcmEncoding == PCM_32BIT) {
+            v = dup.getInt() / 2147483648.0;
+        } else {
+            v = dup.getShort() / 32768.0;
+        }
+        return Math.max(-1.0, Math.min(1.0, v));
     }
 }

@@ -12,10 +12,11 @@ uniform vec3 u_atmo_b;
 uniform float u_energy;
 uniform float u_record;
 uniform float u_alert;
+uniform float u_goal_mode; // 0=none, 1=female, 2=male, 3=nonbinary
 uniform vec2 u_goal_band;
 uniform vec2 u_parallax;
 uniform int u_star_count;
-uniform vec4 u_star_pos[16]; // xy = pos, z = size, w = in_goal (>0.5)
+uniform vec4 u_star_pos[16]; // xy = pos, z = size, w = bitflags (1=in_goal, 2=is_baseline)
 uniform vec4 u_star_col[16]; // rgb = color, w = brightness (>1.2 hovered/active sonar)
 
 float sq(float x) { return x * x; }
@@ -176,14 +177,25 @@ void main() {
     if (u_goal_band.y > u_goal_band.x + 0.02) {
         float gLo = 0.16 + u_goal_band.x * 0.68;
         float gHi = 0.16 + u_goal_band.y * 0.68;
-        vec3 gTint = gold;
+        vec3 gTint = isHc
+            ? mix(vec3(0.357, 0.129, 0.714), vec3(0.796, 0.698, 1.0), dMix)
+            : mix(vec3(0.486, 0.227, 0.929), vec3(0.655, 0.545, 0.980), dMix);
+        if (u_goal_mode > 0.5 && u_goal_mode < 1.5) {
+            gTint = isHc
+                ? mix(vec3(0.514, 0.094, 0.263), vec3(1.0, 0.580, 0.808), dMix)
+                : mix(vec3(0.745, 0.094, 0.392), vec3(0.957, 0.447, 0.714), dMix);
+        } else if (u_goal_mode > 1.5 && u_goal_mode < 2.5) {
+            gTint = isHc
+                ? mix(vec3(0.114, 0.251, 0.686), vec3(0.502, 0.800, 1.0), dMix)
+                : mix(vec3(0.114, 0.361, 0.839), vec3(0.376, 0.647, 0.980), dMix);
+        }
         if (uv.y >= gLo && uv.y <= gHi) {
-            col = mix(col, gTint, isHc ? 0.10 : mix(0.045, 0.055, dMix));
+            col = mix(col, gTint, isHc ? 0.13 : mix(0.065, 0.085, dMix));
         }
         float gd = step(0.45, fract(uv.x * 58.0));
         float gl = max(invStep((isHc ? 1.5 : 1.0) * px, 0.15 * px, abs(uv.y - gLo)),
                        invStep((isHc ? 1.5 : 1.0) * px, 0.15 * px, abs(uv.y - gHi))) * gd;
-        col = mix(col, gTint, gl * (isHc ? 0.72 : mix(0.24, 0.28, dMix)));
+        col = mix(col, gTint, gl * (isHc ? 0.76 : mix(0.30, 0.34, dMix)));
     }
 
     // 2. Razor-Sharp 1px Celestial Reticle + Counter-Rotating Astrolabe Rings + Sweeping Radar Beam
@@ -293,7 +305,9 @@ void main() {
         float dist = length(d);
 
         float bright = sc.w;
-        bool inGoal = sp.w > 0.5;
+        float spFlags = floor(sp.w + 0.5);
+        bool inGoal = mod(spFlags, 2.0) >= 0.5;
+        bool isBaseline = spFlags >= 1.5;
         float boost = bright > 1.2 ? 1.28 : 1.0;
         float rCore = (2.10 + sp.z * 2.60) * px * boost;
 
@@ -310,6 +324,11 @@ void main() {
                 float ringR = rDisc + 4.5 * px;
                 float ring = invStep(1.8 * px, 0.3 * px, abs(dist - ringR));
                 col = mix(col, inGoal ? gold : hcInk, ring);
+            }
+            if (isBaseline) {
+                float dR = rDisc + 6.5 * px;
+                float diam = invStep(1.8 * px, 0.3 * px, abs(abs(d.x) + abs(d.y) - dR));
+                col = mix(col, hcInk, diam);
             }
         } else {
             float twinkle = 0.84 + 0.16 * sin(u_time * (2.8 + mod(float(i), 5.0) * 0.65) + float(i) * 2.17);
@@ -343,6 +362,13 @@ void main() {
             if (inGoal) {
                 float gRing = invStep(1.25 * px, 0.2 * px, abs(dist - rCore * 2.55));
                 col = mix(mix(col, gold, clamp(gRing * 0.82, 0.0, 1.0)), col + goldHi * gRing * 0.92, dMix);
+            }
+
+            // Pinned A/B Baseline diamond reticle (parity with tiny-skia Observatory Sky!)
+            if (isBaseline) {
+                float dR = rCore + 6.5 * px;
+                float diam = invStep(1.40 * px, 0.25 * px, abs(abs(d.x) + abs(d.y) - dR));
+                col = mix(mix(col, nebA, clamp(diam * 0.86, 0.0, 1.0)), col + mix(nebA, vec3(1.0), 0.35) * diam * 0.92, dMix);
             }
 
             // Concentric true-circle sonar ping ripples on active/hovered take star

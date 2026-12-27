@@ -5,7 +5,6 @@ mod mkv;
 #[cfg(feature = "full-codecs")]
 mod mp4;
 mod ogg_vorbis;
-#[cfg(feature = "full-codecs")]
 mod riff_aiff;
 
 use std::borrow::Cow;
@@ -14,9 +13,10 @@ use std::borrow::Cow;
 use mkv::validate_ebml_stream;
 #[cfg(feature = "full-codecs")]
 use mp4::{validate_mp4_boxes_ex, Mp4Limits, Mp4Parent};
-use ogg_vorbis::validate_ogg_stream;
+use ogg_vorbis::{validate_ogg_stream, OggStreamCheck};
 #[cfg(feature = "full-codecs")]
-use riff_aiff::{validate_adpcm_wav, validate_aiff_chunks};
+use riff_aiff::validate_aiff_chunks;
+use riff_aiff::{validate_adpcm_wav, AdpcmWavCheck};
 
 #[cfg(all(test, feature = "full-codecs"))]
 pub(crate) use mkv::test_validate_ebml_stream;
@@ -73,17 +73,29 @@ pub(crate) enum SymphContainer {
     WavAdpcm,
 }
 
+#[derive(Debug)]
+pub(crate) enum SanitizeDecision {
+    Accepted(Vec<u8>, usize, SymphContainer),
+    /// Legitimate container/codec outside the compiled pure-Rust decoder set (safe to hand off to
+    /// offline FFmpeg or Android MediaCodec).
+    Unsupported,
+    /// Recognized container or non-audio payload that failed structural/security validation
+    /// (must NEVER be handed off to external decoders).
+    Malformed,
+}
+
 /// Pre-validate, classify, and sanitize untrusted container headers at offset 0 before instantiating
 /// the exact Symphonia 0.5.5 `FormatReader` directly (bypassing Symphonia's 1 MiB `Probe` scanner
 /// and `Id3v2Reader` completely). Reuses owned `Vec<u8>` in place whenever possible (zero extra copy!).
-pub(crate) fn sanitize_for_symphonia(raw: Cow<'_, [u8]>) -> Option<(Vec<u8>, usize, SymphContainer)> {
+pub(crate) fn sanitize_for_symphonia(raw: Cow<'_, [u8]>) -> SanitizeDecision {
     let id3_skip = skip_id3v2_all(&raw);
     let slice_len = raw.len().saturating_sub(id3_skip);
     if slice_len < 16 {
-        return None;
+        return SanitizeDecision::Unsupported;
     }
     if raw[id3_skip..].starts_with(b"ID3") {
-        return None;
+        // Leftover ID3 header after skipping up to 8 valid tags means corrupt/oversized ID3v2 header.
+        return SanitizeDecision::Malformed;
     }
 
     let take_subslice = |raw: Cow<'_, [u8]>, start: usize, end: usize| -> Vec<u8> {
@@ -99,15 +111,26 @@ pub(crate) fn sanitize_for_symphonia(raw: Cow<'_, [u8]>) -> Option<(Vec<u8>, usi
 
     // 1b. ADPCM RIFF/WAVE (`0x0002` MS ADPCM / `0x0011` IMA ADPCM) routed safely to WavReader
     if raw[id3_skip..].starts_with(b"RIFF") {
-        #[cfg(feature = "full-codecs")]
-        {
-            if id3_skip == 0 {
-                if let Some(valid_end) = validate_adpcm_wav(&raw) {
-                    return Some((take_subslice(raw, 0, valid_end), 0, SymphContainer::WavAdpcm));
-                }
-            }
+        let is_wave = slice_len >= 12 && &raw[id3_skip + 8..id3_skip + 12] == b"WAVE";
+        if !is_wave {
+            // Non-WAVE RIFF (e.g. AVI): safe to fall back to external decoders
+            return SanitizeDecision::Unsupported;
         }
-        return None;
+        if id3_skip != 0 {
+            return SanitizeDecision::Malformed;
+        }
+        return match validate_adpcm_wav(&raw) {
+            #[cfg(feature = "full-codecs")]
+            AdpcmWavCheck::Valid(valid_end) => SanitizeDecision::Accepted(
+                take_subslice(raw, 0, valid_end),
+                0,
+                SymphContainer::WavAdpcm,
+            ),
+            #[cfg(not(feature = "full-codecs"))]
+            AdpcmWavCheck::Valid(_) => SanitizeDecision::Unsupported,
+            AdpcmWavCheck::UnsupportedCodec => SanitizeDecision::Unsupported,
+            AdpcmWavCheck::Malformed => SanitizeDecision::Malformed,
+        };
     }
 
     // 2. FLAC (`fLaC`): require StreamInfo + is_last within 256 blocks, rewrite VorbisComment(4)/Picture(6) -> Padding(1)
@@ -127,11 +150,11 @@ pub(crate) fn sanitize_for_symphonia(raw: Cow<'_, [u8]>) -> Option<(Vec<u8>, usi
                 | (out[pos + 3] as usize);
             pos += 4;
             if blen > out.len().saturating_sub(pos) {
-                return None;
+                return SanitizeDecision::Malformed;
             }
             if blocks == 0 {
                 if btype != 0 || blen != 34 {
-                    return None;
+                    return SanitizeDecision::Malformed;
                 }
                 saw_streaminfo = true;
             }
@@ -146,9 +169,9 @@ pub(crate) fn sanitize_for_symphonia(raw: Cow<'_, [u8]>) -> Option<(Vec<u8>, usi
             }
         }
         if !saw_streaminfo || !saw_last {
-            return None;
+            return SanitizeDecision::Malformed;
         }
-        return Some((out, id3_skip, SymphContainer::Flac));
+        return SanitizeDecision::Accepted(out, id3_skip, SymphContainer::Flac);
     }
 
     // 3. MP4 / M4A (`ftyp`): deep box-tree validation (allows 1..=7 trailing zero-padding bytes at root only).
@@ -168,14 +191,16 @@ pub(crate) fn sanitize_for_symphonia(raw: Cow<'_, [u8]>) -> Option<(Vec<u8>, usi
                 &mut limits,
                 Some(&mut valid_end),
             ) {
-                return Some((
+                return SanitizeDecision::Accepted(
                     take_subslice(raw, id3_skip, id3_skip + valid_end),
                     id3_skip,
                     SymphContainer::Mp4,
-                ));
+                );
             }
+            return SanitizeDecision::Malformed;
         }
-        return None;
+        #[cfg(not(feature = "full-codecs"))]
+        return SanitizeDecision::Unsupported;
     }
 
     // 4. MKV / WebM EBML (`\x1A\x45\xDF\xA3`): iterative structure, TimestampScale, lacing & CodecPrivate validation
@@ -184,20 +209,29 @@ pub(crate) fn sanitize_for_symphonia(raw: Cow<'_, [u8]>) -> Option<(Vec<u8>, usi
         {
             if validate_ebml_stream(&raw[id3_skip..]) {
                 let end = raw.len();
-                return Some((take_subslice(raw, id3_skip, end), id3_skip, SymphContainer::Mkv));
+                return SanitizeDecision::Accepted(
+                    take_subslice(raw, id3_skip, end),
+                    id3_skip,
+                    SymphContainer::Mkv,
+                );
             }
+            return SanitizeDecision::Malformed;
         }
-        return None;
+        #[cfg(not(feature = "full-codecs"))]
+        return SanitizeDecision::Unsupported;
     }
 
     // 5. OGG (`OggS`): per-serial-number BOS/Vorbis/FLAC header & codebook validation; safely strips benign trailing padding/ID3v1
     if raw[id3_skip..].starts_with(b"OggS") {
-        let valid_end = validate_ogg_stream(&raw[id3_skip..])?;
-        return Some((
-            take_subslice(raw, id3_skip, id3_skip + valid_end),
-            id3_skip,
-            SymphContainer::Ogg,
-        ));
+        return match validate_ogg_stream(&raw[id3_skip..]) {
+            OggStreamCheck::Valid(valid_end) => SanitizeDecision::Accepted(
+                take_subslice(raw, id3_skip, id3_skip + valid_end),
+                id3_skip,
+                SymphContainer::Ogg,
+            ),
+            OggStreamCheck::UnsupportedCodec => SanitizeDecision::Unsupported,
+            OggStreamCheck::Malformed => SanitizeDecision::Malformed,
+        };
     }
 
     // 6. AIFF / AIFC (`FORM....AIFF` / `FORM....AIFC`): chunk length bounds check
@@ -209,37 +243,41 @@ pub(crate) fn sanitize_for_symphonia(raw: Cow<'_, [u8]>) -> Option<(Vec<u8>, usi
         #[cfg(feature = "full-codecs")]
         {
             if let Some(valid_end) = validate_aiff_chunks(&raw[id3_skip..]) {
-                return Some((
+                return SanitizeDecision::Accepted(
                     take_subslice(raw, id3_skip, id3_skip + valid_end),
                     id3_skip,
                     SymphContainer::Aiff,
-                ));
+                );
             }
+            return SanitizeDecision::Malformed;
         }
-        return None;
+        #[cfg(not(feature = "full-codecs"))]
+        return SanitizeDecision::Unsupported;
     }
 
-    // 6b. Explicitly reject known non-MPEG container & non-audio magics before raw MPEG/ADTS scanning
-    //     so embedded MP3/ADTS frames or incidental 0xFF 0xE0+ bytes (e.g. JPEG 0xFF 0xFE, QuickTime
-    //     wide/mdat, RF64, CAF, W64, ASF, AMR) never smuggle into MpaReader/AdtsReader.
+    // 6b. Explicitly handle known non-MPEG audio containers (allow external decoder fallback)
+    //     vs non-audio file formats (hard-reject without spawning external decoders).
     let slice = &raw[id3_skip..];
     if slice.starts_with(b"RF64")
         || slice.starts_with(b"caff")
         || slice.starts_with(b"#!AMR")
         || slice.starts_with(&[0x72, 0x69, 0x66, 0x66, 0x2E, 0x91, 0xCF, 0x11]) // Sony Wave64 GUID
         || slice.starts_with(&[0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11]) // ASF/WMA GUID
-        || slice.starts_with(b"\x89PNG\r\n\x1a\n")
-        || slice.starts_with(&[0xFF, 0xD8, 0xFF]) // JPEG
-        || slice.starts_with(b"%PDF-")
-        || slice.starts_with(b"PK\x03\x04")
-        || slice.starts_with(b"GIF8")
         || (slice.len() >= 8
             && matches!(
                 &slice[4..8],
                 b"moov" | b"mdat" | b"wide" | b"free" | b"skip"
             ))
     {
-        return None;
+        return SanitizeDecision::Unsupported;
+    }
+    if slice.starts_with(b"\x89PNG\r\n\x1a\n")
+        || slice.starts_with(&[0xFF, 0xD8, 0xFF]) // JPEG
+        || slice.starts_with(b"%PDF-")
+        || slice.starts_with(b"PK\x03\x04")
+        || slice.starts_with(b"GIF8")
+    {
+        return SanitizeDecision::Malformed;
     }
 
     // 7. Raw MPEG Audio (MP3/MP2/MP1) or raw ADTS AAC: find frame sync within first 4096 bytes
@@ -271,15 +309,17 @@ pub(crate) fn sanitize_for_symphonia(raw: Cow<'_, [u8]>) -> Option<(Vec<u8>, usi
                         #[cfg(feature = "full-codecs")]
                         if b1 == 0xF1 && num_aac_frames == 0 {
                             let end = raw.len();
-                            return Some((
+                            return SanitizeDecision::Accepted(
                                 take_subslice(raw, id3_skip + off, end),
                                 id3_skip + off,
                                 SymphContainer::Adts,
-                            ));
+                            );
                         }
                         let _ = num_aac_frames;
-                        return None;
+                        return SanitizeDecision::Unsupported;
                     }
+                } else if off == 0 {
+                    return SanitizeDecision::Malformed;
                 }
             }
             // Check MPEG Audio sync + verify consecutive frame header at exact frame stride
@@ -299,17 +339,17 @@ pub(crate) fn sanitize_for_symphonia(raw: Cow<'_, [u8]>) -> Option<(Vec<u8>, usi
                 };
                 if has_valid_follow {
                     let end = raw.len();
-                    return Some((
+                    return SanitizeDecision::Accepted(
                         take_subslice(raw, id3_skip + off, end),
                         id3_skip + off,
                         SymphContainer::Mpa,
-                    ));
+                    );
                 }
             }
         }
     }
 
-    None
+    SanitizeDecision::Unsupported
 }
 
 /// Compute ISO 11172-3 / 13818-3 / MPEG-2.5 audio frame byte length from a 4-byte header,

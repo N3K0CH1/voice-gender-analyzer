@@ -40,6 +40,6 @@ pub use theme_sync::{set_theme_alert_blend, set_theme_gpu_atmosphere, sync_resol
 pub use ui_model::{
     build_coaching_model, build_command_items, build_details_models, build_journey_models,
     build_lang_model, build_pillars_model, build_pitch_kpis, build_prompt_model, build_res_kpis,
-    build_satellite_pills, build_takes_model, build_ui_strings, rendered_to_slint_image,
-    studio_icon_image, UiPlatformProfile,
+    build_satellite_pills, build_takes_model, build_ui_strings, format_primary_pct,
+    rendered_to_slint_image, studio_icon_image, UiPlatformProfile,
 };

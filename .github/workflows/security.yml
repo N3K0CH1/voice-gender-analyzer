@@ -59,7 +59,7 @@ jobs:
       - name: Install prebuilt cargo-audit
         uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
-          tool: cargo-audit
+          tool: cargo-audit@0.23.0
 
       - name: Audit Cargo.lock against RustSec advisory database
         run: cargo-audit audit --deny yanked --deny unsound
@@ -81,7 +81,7 @@ jobs:
       - name: Install prebuilt cargo-deny
         uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
-          tool: cargo-deny
+          tool: cargo-deny@0.22.3
 
       - name: Verify SPDX licenses, crate bans, sources & advisories
         run: cargo deny check

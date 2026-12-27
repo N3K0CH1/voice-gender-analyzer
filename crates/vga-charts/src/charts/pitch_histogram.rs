@@ -1,13 +1,15 @@
 //! Pitch Distribution Histogram chart (cached static base + hover tooltip overlay).
 
-use tiny_skia::{Paint, PathBuilder, Pixmap, Stroke};
+use tiny_skia::{Color, Paint, PathBuilder, Pixmap, Stroke};
 use vga_core::{
     desk_str, fmt_c_template, hz_to_note, lang_idx, ui_str, FmtArg, VgaResult, DS_HIST_FRAMES_FMT,
     U_CHART_HIST, U_TYP_FEMALE, U_TYP_MALE,
 };
 use crate::palette::{Canvas, Rgb, ThemePalette};
-use crate::text::{draw_text_c, draw_tooltip_c, measure_text_width, TextAlign};
-use super::{fin_hover, new_scaled_pixmap, RenderedImage};
+use crate::text::{
+    draw_text_c, draw_text_role_c, draw_tooltip_c, measure_text_width_role, FontRole, TextAlign,
+};
+use super::{fin_hover, new_scaled_pixmap_rgba, RenderedImage};
 
 #[derive(Clone)]
 pub struct PitchHistogramBase {
@@ -48,15 +50,15 @@ fn draw_pitch_histogram_static(
     let p10 = if res.f0_p10.is_finite() { res.f0_p10 } else { 0.0 };
     let p90 = if res.f0_p90.is_finite() { res.f0_p90 } else { 0.0 };
     let p10_90 = format!("P10–P90: {p10:.0}–{p90:.0} Hz");
-    let p10_w = measure_text_width(&p10_90, 10.5, false);
+    let p10_w = measure_text_width_role(&p10_90, 10.0, false, FontRole::Mono);
     let title_max = (w - 28.0 - p10_w - 12.0).max(80.0);
-    let title_fs = if measure_text_width(title, 12.5, true) > title_max {
-        if measure_text_width(title, 11.0, true) > title_max { 10.0 } else { 11.0 }
+    let title_fs = if measure_text_width_role(title, 12.5, true, FontRole::Display) > title_max {
+        if measure_text_width_role(title, 11.0, true, FontRole::Display) > title_max { 10.0 } else { 11.0 }
     } else {
         12.5
     };
-    draw_text_c(c, title, x + 14.0, y + 8.0, title_max, title_fs, true, pal.text, TextAlign::Left);
-    draw_text_c(c, &p10_90, x + 14.0, y + 9.0, (w - 28.0).max(40.0), 10.5, false, pal.muted, TextAlign::Right);
+    draw_text_role_c(c, title, x + 14.0, y + 8.0, title_max, title_fs, true, FontRole::Display, pal.text, 255, TextAlign::Left);
+    draw_text_role_c(c, &p10_90, x + 14.0, y + 9.0, (w - 28.0).max(40.0), 10.0, false, FontRole::Mono, pal.muted, 255, TextAlign::Right);
 
     c.fill_round_rect(px0, py0, pw, ph, 5.0, pal.chart_bg.opaque());
     c.stroke_round_rect(px0, py0, pw, ph, 5.0, pal.grid.opaque(), 1.0);
@@ -70,7 +72,7 @@ fn draw_pitch_histogram_static(
     for hz in [80, 120, 160, 200, 240, 280, 320] {
         let gx = x_of(hz as f64);
         c.draw_line(gx, py0 + 1.0, gx, py0 + ph - 1.0, pal.grid.color(110), 1.0);
-        draw_text_c(c, &format!("{hz}"), gx - 16.0, py0 + ph + 5.0, 32.0, 10.0, false, pal.muted, TextAlign::Center);
+        draw_text_role_c(c, &format!("{hz}"), gx - 18.0, py0 + ph + 5.0, 36.0, 9.5, false, FontRole::Mono, pal.muted, 255, TextAlign::Center);
     }
 
     const N_BINS: usize = 32;
@@ -172,7 +174,8 @@ pub fn render_pitch_histogram_base(
     draw_card_frame: bool,
 ) -> PitchHistogramBase {
     let pal = ThemePalette::for_mode(dark);
-    let (mut pm, wf, hf, s) = new_scaled_pixmap(w, h, scale, pal.card_bg);
+    let bg = if draw_card_frame { pal.card_bg.opaque() } else { Color::TRANSPARENT };
+    let (mut pm, wf, hf, s) = new_scaled_pixmap_rgba(w, h, scale, bg);
     let mut c = Canvas::new(&mut pm, s);
     if draw_card_frame {
         c.draw_studio_card(pal, 0.0, 0.0, wf, hf, 6.0, pal.card_bg, pal.card_border);
