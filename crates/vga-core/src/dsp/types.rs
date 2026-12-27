@@ -404,6 +404,8 @@ impl VgaSummary {
             )
         };
         let mut scores = self.scores;
+        scores.female_pct = fin_round(scores.female_pct, 1).clamp(0.0, 100.0);
+        scores.male_pct = fin_round(scores.male_pct, 1).clamp(0.0, 100.0);
         for i in 0..5 {
             if !scores.probs[i].is_finite() {
                 scores.has_prob[i] = false;

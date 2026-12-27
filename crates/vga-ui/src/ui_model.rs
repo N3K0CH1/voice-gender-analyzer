@@ -133,12 +133,10 @@ pub fn build_takes_model(
             };
             let dlt_s = if i > 0 {
                 let pr = &take_ring.takes[i - 1].res;
-                if goal_mode == 3 {
-                    format!("  (Δ {:+.1}% F)", snap_zero(tr.female_pct - pr.female_pct, 0.05))
-                } else if use_male_delta {
-                    format!("  (Δ {:+.1}%)", snap_zero(tr.male_pct - pr.male_pct, 0.05))
+                if use_male_delta && goal_mode == 2 {
+                    format!("  (Δ {:+.1}% M)", snap_zero(tr.male_pct - pr.male_pct, 0.05))
                 } else {
-                    format!("  (Δ {:+.1}%)", snap_zero(tr.female_pct - pr.female_pct, 0.05))
+                    format!("  (Δ {:+.1}% F)", snap_zero(tr.female_pct - pr.female_pct, 0.05))
                 }
             } else {
                 String::new()
@@ -323,7 +321,7 @@ pub fn build_satellite_pills(
     for i in 0..5 {
         let (has_prob, fp, val_str) = if live_active && live_snap.voiced_count > 0 {
             let f_est = live_snap.overall_female_pct as f32;
-            let v = match i {
+            match i {
                 0 => {
                     let f0 = if live_snap.cur_f0 > 0.0 {
                         live_snap.cur_f0
@@ -331,21 +329,28 @@ pub fn build_satellite_pills(
                         live_snap.f0_median
                     };
                     if f0 > 0.0 {
-                        format!("{f0:.0} Hz")
+                        (true, f_est, format!("{f0:.0} Hz"))
                     } else {
-                        "--".to_string()
+                        (false, 50.0, "--".to_string())
                     }
                 }
                 1 => {
                     if live_snap.vtl_cm > 0.0 {
-                        format!("{:.1} cm", live_snap.vtl_cm)
+                        (true, f_est, format!("{:.1} cm", live_snap.vtl_cm))
                     } else {
-                        "--".to_string()
+                        (false, 50.0, "--".to_string())
                     }
                 }
-                _ => format!("{f_est:.0}%"),
-            };
-            (true, f_est, v)
+                2 => {
+                    if live_snap.f1 > 0.0 && live_snap.f2 > 0.0 {
+                        (true, f_est, format!("{:.0}/{:.0}", live_snap.f1, live_snap.f2))
+                    } else {
+                        (false, 50.0, "--".to_string())
+                    }
+                }
+                // Live capture does not estimate H1-H2 softness or /s/ sibilance; dim honestly.
+                _ => (false, 50.0, "--".to_string()),
+            }
         } else if let Some(r) = res {
             let has = r.scores.has_prob[i];
             let fp_val = (r.scores.probs[i] * 100.0).clamp(0.0, 100.0) as f32;
@@ -415,18 +420,27 @@ pub fn build_satellite_pills(
     (ModelRc::new(VecModel::from(pills)), sats)
 }
 
+/// Actionability context for `build_command_items` so the Command Palette only exposes
+/// commands that are genuinely executable in the current studio state.
+#[derive(Clone, Copy, Debug)]
+pub struct CommandPaletteContext {
+    pub has_result: bool,
+    pub has_audio: bool,
+    pub can_prev_take: bool,
+    pub can_next_take: bool,
+    pub dark: bool,
+    pub inspector_open: bool,
+    pub can_toggle_hero: bool,
+    pub can_toggle_inspector: bool,
+    pub busy_or_capturing: bool,
+}
+
 /// Builds multi-token fuzzy-filtered `Ctrl+K` Command Palette items across actions, views,
 /// exports, themes, atmospheres & studio toggles!
-#[allow(clippy::too_many_arguments)]
 pub fn build_command_items(
     query: &str,
     lang: &str,
-    has_result: bool,
-    dark: bool,
-    inspector_open: bool,
-    can_toggle_hero: bool,
-    can_toggle_inspector: bool,
-    busy_or_capturing: bool,
+    ctx: CommandPaletteContext,
 ) -> ModelRc<CommandItem> {
     let li = lang_idx(lang);
     let u = |k: usize| ui_str(li, k);
@@ -439,10 +453,10 @@ pub fn build_command_items(
         ("focus", x(X_FOCUS_TITLE), x(X_FOCUS_OPEN), "F", "focus"),
         (
             "theme",
-            if dark { x(X_THEME_PORCELAIN) } else { x(X_THEME_OBSIDIAN) },
+            if ctx.dark { x(X_THEME_PORCELAIN) } else { x(X_THEME_OBSIDIAN) },
             u(U_SET_THEME),
             "",
-            if dark { "sun" } else { "moon" },
+            if ctx.dark { "sun" } else { "moon" },
         ),
         ("settings", u(U_SET_TITLE), x(X_SET_ATMOSPHERE), "Ctrl+,", "gear"),
         ("help", u(U_HELP_TITLE), u(U_HELP_GUIDE), "F1", "help"),
@@ -458,7 +472,7 @@ pub fn build_command_items(
         ("goal:cycle", d(DS_GOAL_SHORT), u(U_COACH_TITLE), "", "cycle"),
     ];
 
-    if has_result {
+    if ctx.has_result {
         let mut res_cmds = vec![
             ("tab:0", u(U_TAB_OVERVIEW), u(U_SUMMARY_TITLE), "1", "overview"),
             ("tab:1", u(U_TAB_COACHING), u(U_COACH_TITLE), "2", "coaching"),
@@ -467,26 +481,34 @@ pub fn build_command_items(
             ("tab:4", u(U_TAB_DETAILS), u(U_DET_SEC3), "5", "details"),
             ("tab:5", x(X_TAB_JOURNEY), x(X_JOURNEY_SUBTITLE), "6", "journey"),
         ];
-        if !busy_or_capturing {
-            res_cmds.push(("play", d(DS_PLAY_BTN), u(U_TAB_OVERVIEW), "Space", "play"));
-            res_cmds.push(("take:prev", d(DS_TAKES_TITLE), x(X_TAKE_PREV), "[", "chevron-left"));
-            res_cmds.push(("take:next", d(DS_TAKES_TITLE), x(X_TAKE_NEXT), "]", "chevron-right"));
+        if !ctx.busy_or_capturing {
+            if ctx.has_audio {
+                res_cmds.push(("play", d(DS_PLAY_BTN), u(U_TAB_OVERVIEW), "Space", "play"));
+            }
+            if ctx.can_prev_take {
+                res_cmds.push(("take:prev", x(X_TAKE_PREV), d(DS_TAKES_TITLE), "[", "chevron-left"));
+            }
+            if ctx.can_next_take {
+                res_cmds.push(("take:next", x(X_TAKE_NEXT), d(DS_TAKES_TITLE), "]", "chevron-right"));
+            }
         }
-        if can_toggle_inspector {
+        if ctx.can_toggle_inspector {
             res_cmds.push((
                 "inspector",
                 x(X_INSPECTOR_OPEN),
-                if inspector_open { x(X_INSP_HIDE) } else { x(X_INSPECTOR_TITLE) },
+                if ctx.inspector_open { x(X_INSP_HIDE) } else { x(X_INSPECTOR_TITLE) },
                 "I",
                 "inspector",
             ));
         }
-        if can_toggle_hero {
+        if ctx.can_toggle_hero {
             res_cmds.push(("hero", x(X_COLLAPSE_HERO), u(U_TAB_OVERVIEW), "H", "collapse"));
         }
-        if !busy_or_capturing {
+        if !ctx.busy_or_capturing {
             res_cmds.push(("export:png", u(U_EXP_IMG_T), u(U_EXP_IMG_S), "", "export"));
-            res_cmds.push(("export:wav", u(U_EXP_AUDIO_T), u(U_EXP_AUDIO_S), "", "export"));
+            if ctx.has_audio {
+                res_cmds.push(("export:wav", u(U_EXP_AUDIO_T), u(U_EXP_AUDIO_S), "", "export"));
+            }
             res_cmds.push(("export:md", u(U_EXP_TXT_T), u(U_EXP_TXT_S), "", "export"));
             res_cmds.push(("export:json", u(U_EXP_JSON_T), u(U_EXP_JSON_S), "", "export"));
         }

@@ -686,7 +686,7 @@ public final class AudioEngine {
                                 }
 
                                 if (off >= pcmLen) {
-                                    long drainStartMs = System.currentTimeMillis();
+                                    long drainStartMs = android.os.SystemClock.elapsedRealtime();
                                     boolean seekedDuringDrain = false;
                                     while (playing.get() && mySession == sessionSeq.get()) {
                                         if (pendingSeekSample.get() >= 0) {
@@ -697,7 +697,7 @@ public final class AudioEngine {
                                         try { head = track.getPlaybackHeadPosition() & 0xFFFFFFFFL; } catch (Exception ignored) {}
                                         long played = (long) anchorSample + Math.max(0L, head - headBaseFrames);
                                         if (played >= pcmLen) break;
-                                        if (System.currentTimeMillis() - drainStartMs >= maxDrainMs) break;
+                                        if (android.os.SystemClock.elapsedRealtime() - drainStartMs >= maxDrainMs) break;
                                         synchronized (trackLock) {
                                             if (!playing.get() || mySession != sessionSeq.get() || pendingSeekSample.get() >= 0) continue;
                                             try { trackLock.wait(15L); } catch (InterruptedException ie) { break; }

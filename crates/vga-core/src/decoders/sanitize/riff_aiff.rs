@@ -1,6 +1,6 @@
 //! Defensive RIFF/ADPCM WAV and AIFF/AIFC container pre-validators for Symphonia 0.5.5.
 
-use crate::decoders::wav::{rd_u16le, rd_u32le};
+use crate::decoders::wav::{rd_u16le, rd_u32le, KS_GUID_TAIL};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AdpcmWavCheck {
@@ -8,10 +8,6 @@ pub(super) enum AdpcmWavCheck {
     UnsupportedCodec,
     Malformed,
 }
-
-const KS_GUID_TAIL: [u8; 14] = [
-    0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71, 0x00, 0x00,
-];
 
 pub(super) fn validate_adpcm_wav(buf: &[u8]) -> AdpcmWavCheck {
     if buf.len() < 44 || &buf[0..4] != b"RIFF" || &buf[8..12] != b"WAVE" {
@@ -83,7 +79,7 @@ pub(super) fn validate_adpcm_wav(buf: &[u8]) -> AdpcmWavCheck {
                 return AdpcmWavCheck::Malformed;
             }
         } else if cid == b"fmt " {
-            if csz < 16 {
+            if saw_adpcm_fmt || saw_other_fmt || csz < 16 {
                 return AdpcmWavCheck::Malformed;
             }
             let fmt_tag = rd_u16le(&buf[pos..pos + 2]);
@@ -98,7 +94,7 @@ pub(super) fn validate_adpcm_wav(buf: &[u8]) -> AdpcmWavCheck {
                 let is_native_tag = matches!(fmt_tag, 1 | 3 | 6 | 7)
                     || (fmt_tag == 0xFFFE
                         && csz >= 40
-                        && buf[pos + 26..pos + 38] == KS_GUID_TAIL[..12]
+                        && buf[pos + 26..pos + 40] == KS_GUID_TAIL
                         && matches!(rd_u16le(&buf[pos + 24..pos + 26]), 1 | 3 | 6 | 7));
                 if is_native_tag {
                     return AdpcmWavCheck::Malformed;
@@ -140,8 +136,15 @@ pub(super) fn validate_adpcm_wav(buf: &[u8]) -> AdpcmWavCheck {
                 }
                 saw_adpcm_fmt = true;
             }
-        } else if cid == b"data" && csz > 0 {
-            saw_data = true;
+        } else if cid == b"data" {
+            // Symphonia WavReader::try_new stops scanning headers upon hitting `data`;
+            // a `data` chunk preceding `fmt ` yields CODEC_TYPE_NULL and must be rejected as malformed.
+            if !saw_adpcm_fmt && !saw_other_fmt {
+                return AdpcmWavCheck::Malformed;
+            }
+            if csz > 0 {
+                saw_data = true;
+            }
         }
         let adv = csz.saturating_add(csz & 1);
         if adv > end.saturating_sub(pos) {
@@ -201,6 +204,7 @@ pub(super) fn validate_aiff_chunks(buf: &[u8]) -> Option<usize> {
     }
     let mut pos = 12usize;
     let mut saw_comm = false;
+    let mut saw_ssnd = false;
     let mut chunks = 0usize;
     while pos + 8 <= end {
         chunks += 1;
@@ -214,6 +218,9 @@ pub(super) fn validate_aiff_chunks(buf: &[u8]) -> Option<usize> {
             return None;
         }
         if cid == b"COMM" {
+            if saw_comm {
+                return None;
+            }
             if is_aifc {
                 if csz < 23 {
                     return None;
@@ -233,15 +240,19 @@ pub(super) fn validate_aiff_chunks(buf: &[u8]) -> Option<usize> {
             }
             decode_ieee80_be_sr(&buf[pos + 8..pos + 18])?;
             saw_comm = true;
-        } else if cid == b"SSND" && csz < 8 {
-            return None;
+        } else if cid == b"SSND" {
+            // Symphonia AiffReader::try_new returns on SSND; reject SSND before COMM or truncated SSND
+            if !saw_comm || csz < 8 {
+                return None;
+            }
+            saw_ssnd = true;
         }
         pos += csz;
         if (csz & 1) != 0 && pos < end {
             pos += 1;
         }
     }
-    if saw_comm {
+    if saw_comm && saw_ssnd {
         Some(end)
     } else {
         None

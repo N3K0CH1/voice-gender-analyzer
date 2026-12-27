@@ -145,25 +145,34 @@ pub fn render_report_card_png(
     // 2. Verdict Hero Card (h = 136px) — strictly clipped interior radial glows (no bleed over header!)
     c.draw_studio_card(pal, mx, y, mw, 136.0, 8.0, pal.card_bg, pal.card_border);
     if !pal.high_contrast {
-        if let Some(mut mask) = tiny_skia::Mask::new(W, H) {
-            if let Some(clip_path) = crate::palette::rounded_rect_path(mx + 1.0, y + 1.0, mw - 2.0, 134.0, 7.0) {
-                mask.fill_path(&clip_path, tiny_skia::FillRule::Winding, true, tiny_skia::Transform::identity());
-                for (gx, gc) in [(mx + 130.0, pal.female_glow), (mx + mw - 130.0, pal.male_glow)] {
-                    if let Some(sh) = tiny_skia::RadialGradient::new(
-                        tiny_skia::Point::from_xy(gx, y + 48.0),
-                        0.0,
-                        tiny_skia::Point::from_xy(gx, y + 48.0),
-                        200.0,
-                        vec![
-                            tiny_skia::GradientStop::new(0.0, gc.color(if pal.dark { 34 } else { 22 })),
-                            tiny_skia::GradientStop::new(1.0, gc.color(0)),
-                        ],
-                        tiny_skia::SpreadMode::Pad,
+        if let Some(clip_path) =
+            crate::palette::rounded_rect_path(mx + 1.0, y + 1.0, mw - 2.0, 134.0, 7.0)
+        {
+            for (gx, gc) in [(mx + 130.0, pal.female_glow), (mx + mw - 130.0, pal.male_glow)] {
+                if let Some(sh) = tiny_skia::RadialGradient::new(
+                    tiny_skia::Point::from_xy(gx, y + 48.0),
+                    0.0,
+                    tiny_skia::Point::from_xy(gx, y + 48.0),
+                    200.0,
+                    vec![
+                        tiny_skia::GradientStop::new(0.0, gc.color(if pal.dark { 34 } else { 22 })),
+                        tiny_skia::GradientStop::new(1.0, gc.color(0)),
+                    ],
+                    tiny_skia::SpreadMode::Pad,
+                    tiny_skia::Transform::identity(),
+                ) {
+                    let p = tiny_skia::Paint {
+                        shader: sh,
+                        anti_alias: true,
+                        ..Default::default()
+                    };
+                    c.pm.fill_path(
+                        &clip_path,
+                        &p,
+                        tiny_skia::FillRule::Winding,
                         tiny_skia::Transform::identity(),
-                    ) {
-                        let p = tiny_skia::Paint { shader: sh, anti_alias: true, ..Default::default() };
-                        c.pm.fill_path(&clip_path, &p, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), Some(&mask));
-                    }
+                        None,
+                    );
                 }
             }
         }

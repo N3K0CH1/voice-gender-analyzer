@@ -46,10 +46,10 @@ fn draw_satellites_pass(
             continue;
         }
 
-        // Perspective depth cue matching vga-gpu's 3D tilted elliptical orbital projection
+        // Perspective depth cue matching vga-gpu's 3D tilted elliptical orbital projection (+sy is upward in OpenGL)
         let depth_scale = (0.86 + 0.22 * (sz * 0.5 + 0.5)).clamp(0.76, 1.12);
         let sx = bez_cx + sx_norm * half_extent;
-        let sy = bez_cy + sy_norm * half_extent;
+        let sy = bez_cy - sy_norm * half_extent;
         let sat_r = (sr_norm * half_extent * depth_scale
             + if sat.highlighted { 2.2 } else { 0.0 })
         .clamp(2.5, half_extent * 0.14);

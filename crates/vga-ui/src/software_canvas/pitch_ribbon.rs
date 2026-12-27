@@ -13,22 +13,38 @@ use vga_tokens::{GOLD_DARK_U8, GOLD_LIGHT_U8};
 
 use crate::motion::{semantic_acoustic_rgb, VisualSceneState};
 
-use super::{atmosphere_triad, f32_to_u8_rgb, pixmap_to_image};
+use super::{f32_to_u8_rgb, pixmap_to_image};
 
-/// Renders the **Focus Practice Mirror Glowing Live Pitch Ribbon** with shaded target band & Hz markers.
+/// Renders the **Focus Practice Mirror Glowing Live Pitch Ribbon** at `1.0×` logical pixel scale.
 pub fn render_pitch_ribbon(scene: &VisualSceneState, width: u32, height: u32) -> Image {
-    let w = width.max(120);
-    let h = height.max(44);
+    render_pitch_ribbon_scaled(scene, width, height, 1.0)
+}
+
+/// Renders the **Focus Practice Mirror Glowing Live Pitch Ribbon** with HiDPI-scaled paddings,
+/// stroke widths, right-edge `JetBrains Mono` Hz markers, pitch-height vertical gradient, and
+/// under-curve translucent fill matching `pitch_ribbon.frag`.
+pub fn render_pitch_ribbon_scaled(
+    scene: &VisualSceneState,
+    width: u32,
+    height: u32,
+    scale: f32,
+) -> Image {
+    let s = scale.clamp(1.0, 2.5);
+    let w = width.max((120.0 * s).round() as u32);
+    let h = height.max((44.0 * s).round() as u32);
     let Some(mut pm) = Pixmap::new(w, h) else {
         return Image::default();
     };
     let wf = w as f32;
     let hf = h as f32;
+    let logical_w = wf / s;
+    let logical_h = hf / s;
     let dark = scene.dark_mode;
     let hc = scene.high_contrast;
-    let pad_l = 12.0;
-    let pad_r = if wf >= 240.0 { 44.0 } else { 12.0 };
-    let pad_y = 9.0;
+    let show_ticks = logical_w >= 260.0 && logical_h >= 52.0;
+    let pad_l = 12.0 * s;
+    let pad_r = if show_ticks { 44.0 * s } else { 12.0 * s };
+    let pad_y = 9.0 * s;
     let plot_w = (wf - pad_l - pad_r).max(1.0);
     let plot_h = (hf - pad_y * 2.0).max(1.0);
 
@@ -50,7 +66,6 @@ pub fn render_pitch_ribbon(scene: &VisualSceneState, width: u32, height: u32) ->
     } else {
         [190, 18, 60]
     };
-    let (atmo_a, _, atmo_c) = atmosphere_triad(scene.accent_index, dark, hc);
     let band_u8 = if scene.record_flare > 0.25 {
         gold_u8
     } else {
@@ -119,15 +134,15 @@ pub fn render_pitch_ribbon(scene: &VisualSceneState, width: u32, height: u32) ->
                 if hc { 220 } else if dark { 88 } else { 72 },
             ));
             let stroke = Stroke {
-                width: if hc { 1.4 } else { 1.0 },
-                dash: tiny_skia::StrokeDash::new(vec![6.0, 4.0], 0.0),
+                width: (if hc { 1.4 } else { 1.0 }) * s,
+                dash: tiny_skia::StrokeDash::new(vec![6.0 * s, 4.0 * s], 0.0),
                 ..Stroke::default()
             };
             pm.stroke_path(&path, &bp, &stroke, Transform::identity(), None);
         }
     }
 
-    // Subtle horizontal guide lines + crisp right-edge JetBrains Mono Hz labels (90 / 165 / 260 Hz)
+    // Subtle horizontal guide lines + crisp HiDPI right-edge JetBrains Mono Hz labels (90 / 165 / 260 Hz)
     let guides: [(f32, &str); 3] = [
         ((260.0 - 70.0) / 250.0, "260"),
         ((165.0 - 70.0) / 250.0, "165"),
@@ -157,20 +172,20 @@ pub fn render_pitch_ribbon(scene: &VisualSceneState, width: u32, height: u32) ->
             pm.stroke_path(
                 &path,
                 &gp,
-                &Stroke { width: 1.0, ..Stroke::default() },
+                &Stroke { width: s, ..Stroke::default() },
                 Transform::identity(),
                 None,
             );
         }
-        if wf >= 240.0 && hf >= 52.0 {
-            let mut c = Canvas::new(&mut pm, 1.0);
-            let ty = (gy - 5.5).clamp(2.0, (hf - 12.0).max(2.0));
+        if show_ticks {
+            let mut c = Canvas::new(&mut pm, s);
+            let ty = (gy / s - 5.5).clamp(2.0, (logical_h - 12.0).max(2.0));
             draw_text_role_c(
                 &mut c,
                 lbl,
-                pad_l + plot_w + 4.0,
+                (pad_l + plot_w) / s + 4.0,
                 ty,
-                (pad_r - 6.0).max(16.0),
+                (pad_r / s - 6.0).max(16.0),
                 8.8,
                 false,
                 FontRole::Mono,
@@ -208,23 +223,69 @@ pub fn render_pitch_ribbon(scene: &VisualSceneState, width: u32, height: u32) ->
         }
     }
 
+    // Match pitch_ribbon.frag: crisp high-contrast ink in HC, semantic acoustic + gold/alert otherwise
     let voice_u8 = if scene.record_flare > 0.25 {
         gold_u8
     } else if scene.alert_blend > 0.25 {
         alert_u8
     } else if hc {
-        if scene.female_pct >= 62.0 {
-            if dark { [255, 148, 206] } else { [131, 24, 67] }
-        } else if scene.female_pct <= 38.0 {
-            if dark { [128, 204, 255] } else { [29, 64, 175] }
-        } else if dark {
-            [196, 181, 253]
-        } else {
-            [91, 33, 182]
-        }
+        if dark { [255, 255, 255] } else { [15, 23, 42] }
     } else {
         f32_to_u8_rgb(semantic_acoustic_rgb(scene.female_pct, dark))
     };
+
+    let fem_u8 = if dark { vga_tokens::FEMALE_DARK_U8 } else { vga_tokens::FEMALE_LIGHT_U8 };
+    let bal_u8 = if dark { vga_tokens::BALANCED_DARK_U8 } else { vga_tokens::BALANCED_LIGHT_U8 };
+    let male_u8 = if dark { vga_tokens::MALE_DARK_U8 } else { vga_tokens::MALE_LIGHT_U8 };
+
+    // Translucent under-curve area fill matching pitch_ribbon.frag
+    if !hc {
+        let baseline_y = pad_y + plot_h;
+        let mut fill_pb = PathBuilder::new();
+        let mut seg_start_x: Option<f32> = None;
+        let mut seg_last_x: f32 = pad_l;
+        for pt in pts.iter().copied() {
+            match pt {
+                Some((x, y)) => {
+                    if seg_start_x.is_none() {
+                        fill_pb.move_to(x, baseline_y);
+                        fill_pb.line_to(x, y);
+                        seg_start_x = Some(x);
+                    } else {
+                        fill_pb.line_to(x, y);
+                    }
+                    seg_last_x = x;
+                }
+                None => {
+                    if seg_start_x.take().is_some() {
+                        fill_pb.line_to(seg_last_x, baseline_y);
+                        fill_pb.close();
+                    }
+                }
+            }
+        }
+        if seg_start_x.is_some() {
+            fill_pb.line_to(seg_last_x, baseline_y);
+            fill_pb.close();
+        }
+        if let Some(fill_path) = fill_pb.finish() {
+            let mut fp = Paint { anti_alias: true, ..Paint::default() };
+            let fill_alpha = if dark { 52 } else { 34 };
+            if let Some(sh) = LinearGradient::new(
+                Point::from_xy(0.0, pad_y),
+                Point::from_xy(0.0, baseline_y),
+                vec![
+                    GradientStop::new(0.0, Color::from_rgba8(voice_u8[0], voice_u8[1], voice_u8[2], fill_alpha)),
+                    GradientStop::new(1.0, Color::from_rgba8(voice_u8[0], voice_u8[1], voice_u8[2], 0)),
+                ],
+                SpreadMode::Pad,
+                Transform::identity(),
+            ) {
+                fp.shader = sh;
+                pm.fill_path(&fill_path, &fp, FillRule::Winding, Transform::identity(), None);
+            }
+        }
+    }
 
     let mut seg_pb = PathBuilder::new();
     let mut in_seg = false;
@@ -258,7 +319,7 @@ pub fn render_pitch_ribbon(scene: &VisualSceneState, width: u32, height: u32) ->
                 &path,
                 &glow_p,
                 &Stroke {
-                    width: 7.0,
+                    width: 7.0 * s,
                     line_cap: LineCap::Round,
                     line_join: LineJoin::Round,
                     ..Stroke::default()
@@ -269,15 +330,16 @@ pub fn render_pitch_ribbon(scene: &VisualSceneState, width: u32, height: u32) ->
         }
 
         let mut line_p = Paint { anti_alias: true, ..Paint::default() };
-        if hc {
+        if hc || scene.record_flare > 0.25 || scene.alert_blend > 0.25 {
             line_p.set_color(Color::from_rgba8(voice_u8[0], voice_u8[1], voice_u8[2], 255));
         } else if let Some(grad) = LinearGradient::new(
-            Point::from_xy(pad_l, 0.0),
-            Point::from_xy(pad_l + plot_w, 0.0),
+            // Vertical pitch-height gradient (Female Rose top -> Balanced Violet mid -> Male Blue bottom)
+            Point::from_xy(0.0, pad_y),
+            Point::from_xy(0.0, pad_y + plot_h),
             vec![
-                GradientStop::new(0.0, Color::from_rgba8(atmo_a[0], atmo_a[1], atmo_a[2], 210)),
-                GradientStop::new(0.55, Color::from_rgba8(voice_u8[0], voice_u8[1], voice_u8[2], 255)),
-                GradientStop::new(1.0, Color::from_rgba8(atmo_c[0], atmo_c[1], atmo_c[2], 245)),
+                GradientStop::new(0.15, Color::from_rgba8(fem_u8[0], fem_u8[1], fem_u8[2], 255)),
+                GradientStop::new(0.54, Color::from_rgba8(bal_u8[0], bal_u8[1], bal_u8[2], 255)),
+                GradientStop::new(0.88, Color::from_rgba8(male_u8[0], male_u8[1], male_u8[2], 255)),
             ],
             SpreadMode::Pad,
             Transform::identity(),
@@ -290,7 +352,7 @@ pub fn render_pitch_ribbon(scene: &VisualSceneState, width: u32, height: u32) ->
             &path,
             &line_p,
             &Stroke {
-                width: if hc { 3.2 } else { 2.6 },
+                width: (if hc { 3.2 } else { 2.6 }) * s,
                 line_cap: LineCap::Round,
                 line_join: LineJoin::Round,
                 ..Stroke::default()
@@ -302,12 +364,12 @@ pub fn render_pitch_ribbon(scene: &VisualSceneState, width: u32, height: u32) ->
 
     if let Some((lx, ly)) = last_pt {
         if !hc {
-            if let Some(halo) = PathBuilder::from_circle(lx, ly, 9.0) {
+            if let Some(halo) = PathBuilder::from_circle(lx, ly, 9.0 * s) {
                 if let Some(sh) = RadialGradient::new(
                     Point::from_xy(lx, ly),
                     0.0,
                     Point::from_xy(lx, ly),
-                    9.0,
+                    9.0 * s,
                     vec![
                         GradientStop::new(
                             0.0,
@@ -328,7 +390,7 @@ pub fn render_pitch_ribbon(scene: &VisualSceneState, width: u32, height: u32) ->
                 }
             }
         }
-        if let Some(dot) = PathBuilder::from_circle(lx, ly, if hc { 4.2 } else { 3.6 }) {
+        if let Some(dot) = PathBuilder::from_circle(lx, ly, (if hc { 4.2 } else { 3.6 }) * s) {
             let mut dp = Paint { anti_alias: true, ..Paint::default() };
             dp.set_color(if dark {
                 Color::WHITE
@@ -342,7 +404,7 @@ pub fn render_pitch_ribbon(scene: &VisualSceneState, width: u32, height: u32) ->
                 pm.stroke_path(
                     &dot,
                     &sp,
-                    &Stroke { width: 1.5, ..Stroke::default() },
+                    &Stroke { width: 1.5 * s, ..Stroke::default() },
                     Transform::identity(),
                     None,
                 );

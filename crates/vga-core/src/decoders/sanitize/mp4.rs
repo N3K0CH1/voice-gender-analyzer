@@ -688,13 +688,34 @@ pub(super) fn validate_mp4_boxes_ex(
                 if cnt.saturating_mul(12) > (rem - 8) as u64 {
                     return false;
                 }
-                // Guard against Symphonia stsc.rs:75 `first_chunk - 1` underflow
+                // Guard against Symphonia stsc.rs:75 `first_chunk - 1` underflow and
+                // stsc.rs:84-96 unchecked u32 `first_sample` accumulation overflow.
                 let mut p = payload_start + 8;
+                let mut prev_first_chunk: Option<u32> = None;
+                let mut prev_spc: u32 = 0;
+                let mut first_sample: u32 = 0;
                 for _ in 0..cnt {
-                    let first_chunk = u32::from_be_bytes([buf[p], buf[p + 1], buf[p + 2], buf[p + 3]]);
-                    if first_chunk == 0 {
+                    let first_chunk =
+                        u32::from_be_bytes([buf[p], buf[p + 1], buf[p + 2], buf[p + 3]]);
+                    let spc =
+                        u32::from_be_bytes([buf[p + 4], buf[p + 5], buf[p + 6], buf[p + 7]]);
+                    if first_chunk == 0 || spc == 0 {
                         return false;
                     }
+                    if let Some(pfc) = prev_first_chunk {
+                        let Some(delta_chunks) = first_chunk.checked_sub(pfc) else {
+                            return false;
+                        };
+                        let Some(delta_samples) = delta_chunks.checked_mul(prev_spc) else {
+                            return false;
+                        };
+                        let Some(next_first) = first_sample.checked_add(delta_samples) else {
+                            return false;
+                        };
+                        first_sample = next_first;
+                    }
+                    prev_first_chunk = Some(first_chunk);
+                    prev_spc = spc;
                     p += 12;
                 }
             }
@@ -715,6 +736,23 @@ pub(super) fn validate_mp4_boxes_ex(
                 limits.total_stts_entries = limits.total_stts_entries.saturating_add(cnt as usize);
                 if limits.total_stts_entries > MAX_STTS_TOTAL {
                     return false;
+                }
+                // Guard against Symphonia stts.rs:42/98 u32 total_samples & u64 total_duration overflow
+                let mut p = payload_start + 8;
+                let mut total_samples: u32 = 0;
+                let mut total_dur: u64 = 0;
+                for _ in 0..cnt {
+                    let sc = u32::from_be_bytes([buf[p], buf[p + 1], buf[p + 2], buf[p + 3]]);
+                    let sd = u32::from_be_bytes([buf[p + 4], buf[p + 5], buf[p + 6], buf[p + 7]]);
+                    let Some(ns) = total_samples.checked_add(sc) else {
+                        return false;
+                    };
+                    let Some(nd) = total_dur.checked_add(u64::from(sc) * u64::from(sd)) else {
+                        return false;
+                    };
+                    total_samples = ns;
+                    total_dur = nd;
+                    p += 8;
                 }
             }
             _ => {}

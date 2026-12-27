@@ -51,17 +51,19 @@ export component StudioButton inherits Rectangle {
     vertical-stretch: 0;
     border-radius: radius;
     border-width: Theme.high-contrast
-        ? 1.5px
-        : (is-solid-semantic ? 1px : (bdr == transparent ? 0px : 1px));
-    border-color: Theme.high-contrast
-        ? Theme.border-strong
-        : (is-solid-semantic
-            ? Theme.rim-cta
-            : (eff-tone == 7
-                ? Theme.accent-b.with-alpha(0.68)
-                : (ta.has-hover && enabled
-                    ? Theme.rim-glass-hover
-                    : (bdr == Theme.card-border ? Theme.rim-glass : bdr))));
+        ? (btn-fs.has-focus ? 2px : 1.5px)
+        : (btn-fs.has-focus ? 1.5px : (is-solid-semantic ? 1px : (bdr == transparent ? 0px : 1px)));
+    border-color: btn-fs.has-focus
+        ? Theme.accent-a
+        : (Theme.high-contrast
+            ? Theme.border-strong
+            : (is-solid-semantic
+                ? Theme.rim-cta
+                : (eff-tone == 7
+                    ? Theme.accent-b.with-alpha(0.68)
+                    : (ta.has-hover && enabled
+                        ? Theme.rim-glass-hover
+                        : (bdr == Theme.card-border ? Theme.rim-glass : bdr)))));
     transform-scale: (enabled && Theme.motion-enabled)
         ? (ta.pressed ? 0.955 : (ta.has-hover ? 1.012 : 1.0))
         : 1.0;
@@ -145,6 +147,20 @@ export component StudioButton inherits Rectangle {
                 size: max(11px, icon-sz * 0.85);
                 tint: root.eff-fg;
             }
+        }
+    }
+
+    btn-fs := FocusScope {
+        enabled: root.enabled;
+        width: 0px;
+        height: 0px;
+        key-pressed(ev) => {
+            if (root.enabled && (ev.text == Key.Return || ev.text == Key.Space)) {
+                TooltipState.hide();
+                root.clicked();
+                return accept;
+            }
+            reject
         }
     }
 
@@ -232,10 +248,12 @@ export component ToggleSwitch inherits Rectangle {
         height: 24px * Theme.scale;
         border-radius: self.height / 2;
         background: checked ? Theme.switch-checked-grad : Theme.inset-grad;
-        border-width: 1px;
-        border-color: checked
-            ? Theme.rim-cta
-            : (sw-ta.has-hover ? Theme.rim-glass-hover : Theme.rim-recessed);
+        border-width: sw-fs.has-focus ? 2px : 1px;
+        border-color: sw-fs.has-focus
+            ? Theme.accent-a
+            : (checked
+                ? Theme.rim-cta
+                : (sw-ta.has-hover ? Theme.rim-glass-hover : Theme.rim-recessed));
         drop-shadow-blur: (!Theme.high-contrast && checked) ? 10px * Theme.halo-strength : 0px;
         drop-shadow-color: Theme.glow-accent;
 
@@ -253,6 +271,18 @@ export component ToggleSwitch inherits Rectangle {
             y: 3px;
             x: checked ? parent.width - self.width - 3px : 3px;
             animate x, width { duration: Theme.motion-enabled ? 150ms : 0ms; easing: cubic-bezier(0.34, 1.45, 0.64, 1.0); }
+        }
+    }
+
+    sw-fs := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(ev) => {
+            if (ev.text == Key.Return || ev.text == Key.Space) {
+                root.toggled();
+                return accept;
+            }
+            reject
         }
     }
 
@@ -344,8 +374,10 @@ export component RadialGauge inherits Rectangle {
         color: Theme.high-contrast ? Theme.text : root.ring-color;
         horizontal-alignment: center;
         vertical-alignment: center;
-        width: 100%;
+        x: root.stroke-px + 2px;
+        width: max(0px, parent.width - (root.stroke-px + 2px) * 2);
         height: 100%;
+        overflow: elide;
     }
 }
 
@@ -368,7 +400,7 @@ export component TabBarItems inherits HorizontalLayout {
         border-radius: variant == 2 ? 12px : 8px;
         background: is-act
             ? Theme.card-selected-grad
-            : ((variant != 2 && tab-ta.pressed)
+            : (tab-ta.pressed
                 ? Theme.btn-glass-pressed-grad
                 : ((variant != 2 && tab-ta.has-hover) ? Theme.btn-glass-hover-grad : transparent));
         border-width: is-act ? (Theme.high-contrast ? 1.5px : 1px) : 0px;
@@ -736,6 +768,8 @@ export component PillarCard inherits StudioCard {
     private property <string> shape-stamp: Theme.acoustic-shape(p.status-kind);
 
     is-hovered: card-ta.has-hover;
+    transform-scale: (Theme.motion-enabled && card-ta.pressed) ? 0.99 : 1.0;
+    animate transform-scale { duration: Theme.motion-enabled ? 130ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
     accessible-role: button;
     accessible-label: p.title + " " + p.pct-label;
     accessible-action-default => { root.clicked(); }

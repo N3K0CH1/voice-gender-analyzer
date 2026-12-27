@@ -498,12 +498,19 @@ pub(crate) fn build_coaching_inner(
                     } else {
                         CoachAdvice::NbGlottalHeavyOrFry
                     };
-                    let cvt = if intl {
-                        if !r.has_h1_h2 {
+                    let cvt = if !r.scores.has_prob[3] {
+                        if intl {
                             format!("Fry {:.1}%  →  Fry <4%", r.vocal_fry_pct)
+                        } else if de {
+                            format!("Aktuell: Fry {:.1}%  ->  Ziel: Fry < 4%", r.vocal_fry_pct)
                         } else {
-                            format!("H1–H2 {chh} · Fry {:.1}%  →  +1.5 .. +4.5 dB · Fry <4%", r.vocal_fry_pct)
+                            format!("Current: Fry {:.1}%  ->  Target: Fry < 4%", r.vocal_fry_pct)
                         }
+                    } else if intl {
+                        format!(
+                            "H1–H2 {chh} · Fry {:.1}%  →  +1.5 .. +4.5 dB · Fry <4%",
+                            r.vocal_fry_pct
+                        )
                     } else if de {
                         format!("Aktuell: H1-H2 {chh}, Fry {:.1}%  ->  Ziel: H1-H2 +1.5 bis +4.5 dB, Fry < 4%", r.vocal_fry_pct)
                     } else {

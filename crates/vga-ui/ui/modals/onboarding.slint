@@ -4,29 +4,99 @@ import { Theme } from "../theme.slint";
 import { I18n, LayoutState, PrefsState, ModalState, AppActions } from "../globals.slint";
 import { ModalShell, ModalCloseBtn, StudioCard, StudioButton, PillBadge, LangGrid2x8 } from "../components.slint";
 
-export component OnboardingModal inherits ModalShell {
+export component OnboardingModal inherits Rectangle {
     in property <image> app-icon;
+    callback focus-restored();
 
     private property <bool> is-mobile: LayoutState.mobile-layout;
+    private property <int> kb-idx: PrefsState.identity == "male" ? 1 : (PrefsState.identity == "nonbinary" ? 2 : 0);
 
-    max-card-w: 560px;
-    max-card-h: 660px;
-    fit-content: true;
-    card-radius: 18px;
-    show-radiance: true;
-    custom-header: true;
-    closable: PrefsState.identity-confirmed;
-    close-on-backdrop: !ModalState.show-onboarding-lang-menu;
+    background: transparent;
+    forward-focus: onb-kb;
+    init => { onb-kb.focus(); }
 
-    backdrop-clicked => {
-        if (ModalState.show-onboarding-lang-menu) {
-            ModalState.show-onboarding-lang-menu = false;
+    onb-kb := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        key-pressed(ev) => {
+            if (ev.text == Key.Escape) {
+                if (ModalState.show-onboarding-lang-menu) {
+                    ModalState.show-onboarding-lang-menu = false;
+                    return accept;
+                }
+                if (PrefsState.identity-confirmed) {
+                    ModalState.show-onboarding = false;
+                    root.focus-restored();
+                    return accept;
+                }
+                return accept;
+            }
+            if (ev.text == Key.DownArrow || ev.text == Key.Tab) {
+                root.kb-idx = mod(root.kb-idx + 1, 4);
+                return accept;
+            }
+            if (ev.text == Key.UpArrow || ev.text == Key.Backtab) {
+                root.kb-idx = mod(root.kb-idx + 3, 4);
+                return accept;
+            }
+            if (ev.text == "1") {
+                ModalState.show-onboarding-lang-menu = false;
+                AppActions.pick-onboarding("female");
+                root.focus-restored();
+                return accept;
+            }
+            if (ev.text == "2") {
+                ModalState.show-onboarding-lang-menu = false;
+                AppActions.pick-onboarding("male");
+                root.focus-restored();
+                return accept;
+            }
+            if (ev.text == "3") {
+                ModalState.show-onboarding-lang-menu = false;
+                AppActions.pick-onboarding("nonbinary");
+                root.focus-restored();
+                return accept;
+            }
+            if (ev.text == "0") {
+                ModalState.show-onboarding-lang-menu = false;
+                AppActions.pick-onboarding("");
+                root.focus-restored();
+                return accept;
+            }
+            if (ev.text == Key.Return || ev.text == Key.Space) {
+                ModalState.show-onboarding-lang-menu = false;
+                AppActions.pick-onboarding(root.kb-idx == 0 ? "female" : (root.kb-idx == 1 ? "male" : (root.kb-idx == 2 ? "nonbinary" : "")));
+                root.focus-restored();
+                return accept;
+            }
+            reject
         }
     }
-    close => {
-        ModalState.show-onboarding-lang-menu = false;
-        ModalState.show-onboarding = false;
-    }
+
+    ModalShell {
+        width: 100%;
+        height: 100%;
+        max-card-w: 560px;
+        max-card-h: 660px;
+        fit-content: true;
+        card-radius: 18px;
+        show-radiance: true;
+        custom-header: true;
+        closable: PrefsState.identity-confirmed;
+        close-on-backdrop: !ModalState.show-onboarding-lang-menu;
+
+        backdrop-clicked => {
+            if (ModalState.show-onboarding-lang-menu) {
+                ModalState.show-onboarding-lang-menu = false;
+            }
+        }
+        close => {
+            ModalState.show-onboarding-lang-menu = false;
+            ModalState.show-onboarding = false;
+            root.focus-restored();
+        }
 
     HorizontalLayout {
         alignment: space-between;
@@ -91,22 +161,23 @@ export component OnboardingModal inherits ModalShell {
         wrap: word-wrap;
     }
 
-    for item in [
+    for item[idx] in [
         { id: "female",    title: I18n.s.onb-female, desc: I18n.s.onb-female-desc, hz: "175–255 Hz", col: Theme.female,     bg-chip: Theme.female-bg, dot-fill: Theme.female-btn },
         { id: "male",      title: I18n.s.onb-male,   desc: I18n.s.onb-male-desc,   hz: "95–150 Hz",  col: Theme.male,       bg-chip: Theme.male-bg,   dot-fill: Theme.male-btn },
         { id: "nonbinary", title: I18n.s.onb-nb,     desc: I18n.s.onb-nb-desc,     hz: "148–188 Hz", col: Theme.purple-txt, bg-chip: Theme.purple-bg, dot-fill: Theme.nb-btn },
     ]: Rectangle {
         property <bool> is-sel: PrefsState.identity-confirmed && PrefsState.identity == item.id;
+        property <bool> is-kb: onb-kb.has-focus && root.kb-idx == idx;
         border-radius: 13px;
-        border-width: is-sel ? 2px : 1px;
-        border-color: (is-sel || card-ta.has-hover) ? item.col : Theme.rim-glass;
+        border-width: (is-sel || is-kb) ? 2px : 1px;
+        border-color: (is-sel || is-kb || card-ta.has-hover) ? item.col : Theme.rim-glass;
         background: is-sel
             ? Theme.card-selected-grad
-            : (card-ta.has-hover ? Theme.card-hover-grad : Theme.card-grad);
+            : ((card-ta.has-hover || is-kb) ? Theme.card-hover-grad : Theme.card-grad);
         transform-scale: Theme.motion-enabled ? (card-ta.pressed ? 0.985 : (card-ta.has-hover ? 1.008 : 1.0)) : 1.0;
-        drop-shadow-blur: Theme.high-contrast ? 0px : ((is-sel || card-ta.has-hover) ? 14px : 5px);
+        drop-shadow-blur: Theme.high-contrast ? 0px : ((is-sel || is-kb || card-ta.has-hover) ? 14px : 5px);
         drop-shadow-offset-y: Theme.high-contrast ? 0px : 3px;
-        drop-shadow-color: is-sel ? item.col.with-alpha(Theme.dark ? 0.34 : 0.22) : Theme.card-shadow-color;
+        drop-shadow-color: (is-sel || is-kb) ? item.col.with-alpha(Theme.dark ? 0.34 : 0.22) : Theme.card-shadow-color;
         min-height: is-mobile ? 76px : 70px * Theme.scale;
         animate transform-scale { duration: Theme.motion-enabled ? 140ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
         accessible-role: button;
@@ -115,6 +186,7 @@ export component OnboardingModal inherits ModalShell {
         accessible-action-default => {
             ModalState.show-onboarding-lang-menu = false;
             AppActions.pick-onboarding(item.id);
+            root.focus-restored();
         }
 
         HorizontalLayout {
@@ -183,6 +255,7 @@ export component OnboardingModal inherits ModalShell {
             clicked => {
                 ModalState.show-onboarding-lang-menu = false;
                 AppActions.pick-onboarding(item.id);
+                root.focus-restored();
             }
         }
     }
@@ -192,7 +265,9 @@ export component OnboardingModal inherits ModalShell {
         alignment: center;
         StudioButton {
             label: I18n.s.onb-skip != "" ? I18n.s.onb-skip : "Skip — Neutral Acoustic Analysis";
-            fg: Theme.text-secondary;
+            fg: (onb-kb.has-focus && root.kb-idx == 3) ? Theme.text : Theme.text-secondary;
+            bdr: (onb-kb.has-focus && root.kb-idx == 3) ? Theme.accent-a : Theme.card-border;
+            tone: (onb-kb.has-focus && root.kb-idx == 3) ? 7 : 0;
             min-height: is-mobile ? 38px : 30px * Theme.scale;
             radius: 15px;
             pad-x: 14px;
@@ -200,7 +275,9 @@ export component OnboardingModal inherits ModalShell {
             clicked => {
                 ModalState.show-onboarding-lang-menu = false;
                 AppActions.pick-onboarding("");
+                root.focus-restored();
             }
         }
+    }
     }
 }

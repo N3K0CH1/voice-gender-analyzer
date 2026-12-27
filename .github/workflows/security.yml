@@ -107,3 +107,7 @@ jobs:
           CARGO_VER="$(awk -F'"' '/^version =/{print $2; exit}' Cargo.toml)"
           MAN_VER="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml)"
           test "$CARGO_VER" = "$MAN_VER" || { echo "Version mismatch: Cargo.toml=$CARGO_VER vs AndroidManifest=$MAN_VER" >&2; exit 1; }
+          MAN_CODE="$(sed -n 's/.*android:versionCode="\([^"]*\)".*/\1/p' android/AndroidManifest.xml)"
+          IFS='.' read -r VMAJ VMIN VPAT <<< "$CARGO_VER"
+          EXP_CODE=$(( VMAJ * 10000 + VMIN * 100 + VPAT ))
+          test "$MAN_CODE" = "$EXP_CODE" || { echo "versionCode mismatch: AndroidManifest=$MAN_CODE vs expected=$EXP_CODE" >&2; exit 1; }

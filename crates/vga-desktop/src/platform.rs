@@ -274,9 +274,10 @@ fn disambiguate_existing_path(path: PathBuf) -> PathBuf {
 }
 
 /// Write an exported file safely:
-/// - On Unix, sets `O_NOFOLLOW` so a pre-existing or race-planted symlink is never followed.
-/// - On Windows, sets `FILE_FLAG_OPEN_REPARSE_POINT` and verifies the opened handle is not a
-///   reparse point / symlink BEFORE truncating or writing (zero TOCTOU overwrite of NTFS symlinks).
+/// - Rejects pre-existing symlinks, directories, FIFOs, and non-regular files via `symlink_metadata`
+///   (while allowing Windows OneDrive Files On-Demand cloud placeholders).
+/// - Uses a fixed-length sibling temp file (`create_new(true)` + `O_NOFOLLOW` on Unix) followed by
+///   atomic `fs::rename` so partial writes never corrupt destinations and symlinks/FIFOs are never opened.
 /// - When `create_new_disambiguate` is `true` (fallback save without a dialog), atomically uses
 ///   `create_new(true)` and retries suffixed names on `AlreadyExists` (zero TOCTOU overwrites!).
 pub fn write_export_file(
@@ -327,70 +328,57 @@ pub fn write_export_file(
         ));
     }
 
-    #[cfg(windows)]
-    {
-        // Reject explicit symlinks / directories while allowing OneDrive Files On-Demand cloud
-        // placeholders (which carry non-symlink FILE_ATTRIBUTE_REPARSE_POINT cloud tags on Win10/11).
-        // Writing to a unique sibling temp file (`create_new(true)`) + atomic `rename` (`MoveFileExW`)
-        // avoids TOCTOU races, prevents truncated partial writes, and never follows symlinks.
-        if let Ok(meta) = std::fs::symlink_metadata(path) {
-            if meta.file_type().is_symlink() || meta.file_type().is_dir() {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    "refusing to overwrite symlink or directory",
-                ));
-            }
+    if let Ok(meta) = std::fs::symlink_metadata(path) {
+        let ft = meta.file_type();
+        #[cfg(windows)]
+        let bad = ft.is_symlink() || ft.is_dir();
+        #[cfg(not(windows))]
+        let bad = ft.is_symlink() || !ft.is_file();
+        if bad {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "refusing to overwrite symlink, directory, or special file",
+            ));
         }
-        let parent = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| std::path::Path::new("."));
-        let fname = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("export");
-        let pid = std::process::id();
-        let mut tmp_path = None;
-        for attempt in 0..64u32 {
-            let cand = parent.join(format!(".{fname}.vga_tmp_{pid}_{attempt}"));
-            match OpenOptions::new().write(true).create_new(true).open(&cand) {
-                Ok(mut f) => {
-                    if let Err(e) = f.write_all(bytes).and_then(|()| f.flush()) {
-                        drop(f);
-                        let _ = std::fs::remove_file(&cand);
-                        return Err(e);
-                    }
-                    tmp_path = Some(cand);
-                    break;
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e),
-            }
-        }
-        let tmp = tmp_path.ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                "could not create temporary export file",
-            )
-        })?;
-        if let Err(e) = std::fs::rename(&tmp, path) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e);
-        }
-        Ok(path.to_path_buf())
     }
-
-    #[cfg(not(windows))]
-    {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let pid = std::process::id();
+    let mut tmp_path = None;
+    for attempt in 0..64u32 {
+        // Fixed-length <= 28-char temp name so long target filenames never exceed NTFS/ext4 255-char limit
+        let cand = parent.join(format!(".vga_exp_{pid}_{attempt}.tmp"));
         let mut opts = OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
+        opts.write(true).create_new(true);
         #[cfg(unix)]
         opts.custom_flags(libc::O_NOFOLLOW);
-        let mut f = opts.open(path)?;
-        f.write_all(bytes)?;
-        f.flush()?;
-        Ok(path.to_path_buf())
+        match opts.open(&cand) {
+            Ok(mut f) => {
+                if let Err(e) = f.write_all(bytes).and_then(|()| f.flush()) {
+                    drop(f);
+                    let _ = std::fs::remove_file(&cand);
+                    return Err(e);
+                }
+                tmp_path = Some(cand);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
     }
+    let tmp = tmp_path.ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "could not create temporary export file",
+        )
+    })?;
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(path.to_path_buf())
 }
 
 /// Non-overwriting fallback save destination when no desktop file dialog is available.

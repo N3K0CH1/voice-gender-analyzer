@@ -299,7 +299,12 @@ pub(crate) fn try_decode_symphonia(
         })
     }));
 
-    Ok(decoded.ok().flatten())
+    // Distinguish panics (malformed crash payload — hard reject so native fallback decoders
+    // never see it) from clean `Ok(None)` (legitimate unsupported codec like Opus-in-MKV).
+    match decoded {
+        Ok(maybe_dec) => Ok(maybe_dec),
+        Err(_) => Err(VgaError::MalformedContainer),
+    }
 }
 
 fn classify_format_codec(

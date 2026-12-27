@@ -121,7 +121,7 @@ impl AppPrefs {
         let expl = if matches!(self.expl.as_str(), "beginner" | "combined" | "expert") {
             self.expl.as_str()
         } else {
-            "combined"
+            "beginner"
         };
         let identity = if matches!(self.identity.as_str(), "female" | "male" | "nonbinary") {
             self.identity.as_str()

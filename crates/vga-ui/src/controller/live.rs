@@ -35,6 +35,7 @@ impl<H: PlatformHost> StudioController<H> {
             return;
         }
         self.stop_playback_now();
+        ui.global::<ResultState>().set_is_playing(false);
         self.export_rx = None;
         self.drop_queue.clear();
         self.clear_hovers();

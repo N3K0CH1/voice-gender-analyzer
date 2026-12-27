@@ -866,50 +866,125 @@ fn test_software_canvas_renders_non_empty_images() {
 
 #[test]
 fn test_command_palette_search_and_filtering() {
-    use crate::ui_model::build_command_items;
+    use crate::ui_model::{build_command_items, CommandPaletteContext};
     use slint::Model;
 
-    let all = build_command_items("", "en", true, true, false, true, true, false);
+    let base_ctx = CommandPaletteContext {
+        has_result: true,
+        has_audio: true,
+        can_prev_take: true,
+        can_next_take: true,
+        dark: true,
+        inspector_open: false,
+        can_toggle_hero: true,
+        can_toggle_inspector: true,
+        busy_or_capturing: false,
+    };
+
+    let all = build_command_items("", "en", base_ctx);
     assert!(all.row_count() >= 10);
 
-    let filtered = build_command_items("velvet", "en", true, true, false, true, true, false);
+    let filtered = build_command_items("velvet", "en", base_ctx);
     assert!(filtered.row_count() >= 1);
     assert!(filtered.row_data(0).unwrap().id.as_str() == "atmo:velvet");
 
     // Non-ASCII case-insensitive search (German "Übersicht")
-    let de_match = build_command_items("übersicht", "de", true, true, false, true, true, false);
+    let de_match = build_command_items("übersicht", "de", base_ctx);
     assert!(de_match.row_count() >= 1);
 
     // Narrow viewport (<1120px) keeps hero collapse while omitting dead inspector toggle
-    let narrow_items = build_command_items("", "en", true, true, false, true, false, false);
+    let narrow_items = build_command_items(
+        "",
+        "en",
+        CommandPaletteContext {
+            can_toggle_inspector: false,
+            ..base_ctx
+        },
+    );
     let narrow_ids: Vec<String> = (0..narrow_items.row_count())
         .map(|i| narrow_items.row_data(i).unwrap().id.to_string())
         .collect();
     assert!(narrow_ids.contains(&"hero".to_string()));
     assert!(!narrow_ids.contains(&"inspector".to_string()));
 
+    // Single-take / no-audio state omits dead take:prev, take:next, play & export:wav commands
+    let no_audio_single = build_command_items(
+        "",
+        "en",
+        CommandPaletteContext {
+            has_audio: false,
+            can_prev_take: false,
+            can_next_take: false,
+            ..base_ctx
+        },
+    );
+    let single_ids: Vec<String> = (0..no_audio_single.row_count())
+        .map(|i| no_audio_single.row_data(i).unwrap().id.to_string())
+        .collect();
+    assert!(!single_ids.contains(&"play".to_string()));
+    assert!(!single_ids.contains(&"export:wav".to_string()));
+    assert!(!single_ids.contains(&"take:prev".to_string()));
+    assert!(!single_ids.contains(&"take:next".to_string()));
+    assert!(single_ids.contains(&"export:png".to_string()));
+
     // While capturing, export:png and inspector/hero are omitted
-    let cap_items = build_command_items("", "en", true, true, false, false, false, true);
+    let cap_items = build_command_items(
+        "",
+        "en",
+        CommandPaletteContext {
+            can_toggle_hero: false,
+            can_toggle_inspector: false,
+            busy_or_capturing: true,
+            ..base_ctx
+        },
+    );
     let ids: Vec<String> = (0..cap_items.row_count())
         .map(|i| cap_items.row_data(i).unwrap().id.to_string())
         .collect();
     assert!(!ids.contains(&"export:png".to_string()));
     assert!(!ids.contains(&"inspector".to_string()));
 
-    let empty_match = build_command_items("zzzz_nonexistent_xyz", "en", true, true, false, true, true, false);
+    let empty_match = build_command_items("zzzz_nonexistent_xyz", "en", base_ctx);
     assert_eq!(empty_match.row_count(), 0);
 
     // Multi-token fuzzy matching: "exp png" -> export:png, "atmo velv" -> atmo:velvet
-    let multi = build_command_items("exp png", "en", true, true, false, true, true, false);
+    let multi = build_command_items("exp png", "en", base_ctx);
     assert!(
         (0..multi.row_count()).any(|i| multi.row_data(i).unwrap().id.as_str() == "export:png"),
         "Multi-token query 'exp png' must match export:png"
     );
-    let multi2 = build_command_items("atmo velv", "en", true, true, false, true, true, false);
+    let multi2 = build_command_items("atmo velv", "en", base_ctx);
     assert!(
         (0..multi2.row_count()).any(|i| multi2.row_data(i).unwrap().id.as_str() == "atmo:velvet"),
         "Multi-token query 'atmo velv' must match atmo:velvet"
     );
+}
+
+#[test]
+fn test_live_satellite_pills_use_f1_f2_and_dim_unmeasured_pillars() {
+    use crate::ui_model::build_satellite_pills;
+    use slint::Model;
+    use vga_core::LiveSnapshot;
+
+    let snap = LiveSnapshot {
+        voiced_count: 15,
+        overall_female_pct: 12.0,
+        cur_f0: 118.0,
+        f0_median: 116.0,
+        vtl_cm: 17.2,
+        f1: 480.0,
+        f2: 1220.0,
+        ..Default::default()
+    };
+    let (pills, sats) = build_satellite_pills(None, &snap, true, "en", None, true);
+    assert_eq!(pills.row_count(), 5);
+    assert_eq!(pills.row_data(0).unwrap().value.as_str(), "118 Hz");
+    assert_eq!(pills.row_data(1).unwrap().value.as_str(), "17.2 cm");
+    assert_eq!(pills.row_data(2).unwrap().value.as_str(), "480/1220");
+    assert_eq!(pills.row_data(3).unwrap().value.as_str(), "--");
+    assert_eq!(pills.row_data(4).unwrap().value.as_str(), "--");
+    assert!(sats[0].measured && sats[1].measured && sats[2].measured);
+    assert!(!sats[3].measured && !sats[4].measured);
 }
 
 #[test]

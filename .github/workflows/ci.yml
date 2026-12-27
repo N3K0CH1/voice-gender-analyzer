@@ -126,8 +126,8 @@ jobs:
           components: clippy
           cache-key: windows-release
 
-      - name: Clippy vga-gpu & vga-desktop for x86_64-pc-windows-gnu
-        run: cargo clippy --target x86_64-pc-windows-gnu -p vga-gpu -p vga-desktop --all-targets -- -D warnings
+      - name: Clippy vga-app, vga-gpu & vga-desktop for x86_64-pc-windows-gnu
+        run: cargo clippy --target x86_64-pc-windows-gnu -p vga-app -p vga-gpu -p vga-desktop --all-targets -- -D warnings
 
       - name: Cross-compile standalone Windows PE32+ executable
         run: bash scripts/build_windows.sh

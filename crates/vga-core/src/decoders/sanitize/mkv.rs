@@ -31,11 +31,16 @@ fn read_ebml_vint(buf: &[u8], pos: usize, is_id: bool) -> Option<(u64, usize, us
 }
 
 #[cfg(feature = "full-codecs")]
-fn validate_mkv_block_lacing(block: &[u8]) -> bool {
+fn validate_mkv_block_lacing(block: &[u8], cluster_ts: u64) -> bool {
     let Some((_, p1, _, _)) = read_ebml_vint(block, 0, false) else {
         return false;
     };
     if p1 + 3 > block.len() {
+        return false;
+    }
+    // Guard against Symphonia mkv/lacing.rs:72-79 `-i16::MIN` overflow and `cluster_ts - (-rel_ts)` underflow
+    let rel_ts = i16::from_be_bytes([block[p1], block[p1 + 1]]);
+    if rel_ts == i16::MIN || (rel_ts < 0 && ((-rel_ts) as u64) > cluster_ts) {
         return false;
     }
     let flags = block[p1 + 2];
@@ -214,6 +219,7 @@ pub(super) fn validate_ebml_stream(buf: &[u8]) -> bool {
     let mut seek_id: Option<u64> = None;
     let mut seek_pos: Option<u64> = None;
     let mut seek_targets: Vec<(u64, u64)> = Vec::new();
+    let mut cur_cluster_ts: u64 = 0;
 
     while pos < buf.len() {
         while stack.len() > 1 {
@@ -226,7 +232,9 @@ pub(super) fn validate_ebml_stream(buf: &[u8]) -> bool {
             let Some((_, closed_eid)) = stack.pop() else {
                 return false;
             };
-            if closed_eid == 0xAE && in_track {
+            if closed_eid == 0x1F43B675 {
+                cur_cluster_ts = 0;
+            } else if closed_eid == 0xAE && in_track {
                 if let (Some(cid), Some(cp)) = (track_codec_id, track_codec_priv) {
                     if !validate_mkv_track_codec_private(cid, cp) {
                         return false;
@@ -288,7 +296,8 @@ pub(super) fn validate_ebml_stream(buf: &[u8]) -> bool {
                 if parent_eid != 0x18538067 {
                     return false;
                 }
-                // Sibling unknown-size Cluster: stay at current Segment depth
+                // Sibling unknown-size Cluster: reset Cluster Timestamp and stay at Segment depth
+                cur_cluster_ts = 0;
                 pos = p2;
                 continue;
             } else {
@@ -333,6 +342,9 @@ pub(super) fn validate_ebml_stream(buf: &[u8]) -> bool {
                     return false;
                 }
                 segment_data_start = Some(p2);
+            }
+            if eid == 0x1F43B675 {
+                cur_cluster_ts = 0;
             }
             if eid == 0xAE {
                 if in_track {
@@ -402,9 +414,20 @@ pub(super) fn validate_ebml_stream(buf: &[u8]) -> bool {
                 }
                 track_codec_priv = Some(&buf[p2..child_end]);
             }
+            0xE7 => {
+                // Cluster Timestamp (RFC 8794: 0-byte unsigned int decodes to 0)
+                if dlen > 8 {
+                    return false;
+                }
+                let mut v = 0u64;
+                for &b in &buf[p2..child_end] {
+                    v = (v << 8) | (b as u64);
+                }
+                cur_cluster_ts = v;
+            }
             0xA3 | 0xA1 => {
-                // SimpleBlock / Block lacing validation
-                if !validate_mkv_block_lacing(&buf[p2..child_end]) {
+                // SimpleBlock / Block lacing & rel_ts validation
+                if !validate_mkv_block_lacing(&buf[p2..child_end], cur_cluster_ts) {
                     return false;
                 }
             }

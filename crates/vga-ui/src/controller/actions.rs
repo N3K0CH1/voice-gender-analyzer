@@ -20,7 +20,7 @@ use vga_core::{
 use super::{DirtyFlags, ResultTab, StudioController, StudioMode};
 use crate::host::{ExportKind, ExportPayload, HostEvent, PlatformHost};
 use crate::shortcuts::{route_shortcut, ShortcutAction, ShortcutContext};
-use crate::ui_model::build_command_items;
+use crate::ui_model::{build_command_items, CommandPaletteContext};
 use crate::{AppWindow, I18n, LayoutState, ModalState, PrefsState, ResultState};
 
 impl<H: PlatformHost> StudioController<H> {
@@ -91,7 +91,11 @@ impl<H: PlatformHost> StudioController<H> {
         self.prefs.accent_variant = variant.to_string();
         self.host.save_prefs(&self.prefs);
         self.motion.wake();
-        self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
+        self.dirty.insert(
+            DirtyFlags::PREFS
+                .union(DirtyFlags::CHARTS)
+                .union(DirtyFlags::LIVE),
+        );
         self.sync_to_ui(ui);
     }
 
@@ -186,6 +190,29 @@ impl<H: PlatformHost> StudioController<H> {
         self.transition_mode(target, ui);
     }
 
+    fn command_palette_ctx(&self, ui: &AppWindow) -> CommandPaletteContext {
+        let can_toggle_hero = self.mode == StudioMode::Result && !self.focus_mode;
+        let can_toggle_inspector =
+            can_toggle_hero && ui.global::<LayoutState>().get_inner_width() >= 1120.0;
+        let busy_or_capturing =
+            self.analyzing || self.is_capturing_effective() || self.export_rx.is_some();
+        let (can_prev_take, can_next_take) = match self.take_ring.current {
+            Some(cur) if self.take_ring.len() >= 2 => (cur > 0, cur + 1 < self.take_ring.len()),
+            _ => (false, false),
+        };
+        CommandPaletteContext {
+            has_result: self.result.is_some(),
+            has_audio: self.pcm_raw.is_some(),
+            can_prev_take,
+            can_next_take,
+            dark: self.prefs.dark,
+            inspector_open: self.prefs.inspector_open,
+            can_toggle_hero,
+            can_toggle_inspector,
+            busy_or_capturing,
+        }
+    }
+
     pub fn open_cmd_palette(&mut self, ui: &AppWindow) {
         let modals = ui.global::<ModalState>();
         let next = !modals.get_show_cmd_palette();
@@ -193,21 +220,8 @@ impl<H: PlatformHost> StudioController<H> {
         if next {
             modals.set_cmd_query(SharedString::default());
             modals.set_cmd_selected_idx(0);
-            let can_toggle_hero = self.mode == StudioMode::Result && !self.focus_mode;
-            let can_toggle_inspector =
-                can_toggle_hero && ui.global::<LayoutState>().get_inner_width() >= 1120.0;
-            let busy_or_capturing =
-                self.analyzing || self.is_capturing_effective() || self.export_rx.is_some();
-            modals.set_cmd_items(build_command_items(
-                "",
-                &self.prefs.lang,
-                self.result.is_some(),
-                self.prefs.dark,
-                self.prefs.inspector_open,
-                can_toggle_hero,
-                can_toggle_inspector,
-                busy_or_capturing,
-            ));
+            let ctx = self.command_palette_ctx(ui);
+            modals.set_cmd_items(build_command_items("", &self.prefs.lang, ctx));
             modals.set_show_cmd_palette(true);
         }
     }
@@ -215,21 +229,8 @@ impl<H: PlatformHost> StudioController<H> {
     pub fn update_cmd_query(&mut self, query: &str, ui: &AppWindow) {
         let modals = ui.global::<ModalState>();
         modals.set_cmd_selected_idx(0);
-        let can_toggle_hero = self.mode == StudioMode::Result && !self.focus_mode;
-        let can_toggle_inspector =
-            can_toggle_hero && ui.global::<LayoutState>().get_inner_width() >= 1120.0;
-        let busy_or_capturing =
-            self.analyzing || self.is_capturing_effective() || self.export_rx.is_some();
-        modals.set_cmd_items(build_command_items(
-            query,
-            &self.prefs.lang,
-            self.result.is_some(),
-            self.prefs.dark,
-            self.prefs.inspector_open,
-            can_toggle_hero,
-            can_toggle_inspector,
-            busy_or_capturing,
-        ));
+        let ctx = self.command_palette_ctx(ui);
+        modals.set_cmd_items(build_command_items(query, &self.prefs.lang, ctx));
     }
 
     pub fn run_command(&mut self, id: &str, ui: &AppWindow) {
@@ -252,7 +253,7 @@ impl<H: PlatformHost> StudioController<H> {
                 self.set_expl(next, ui);
             }
             "goal:cycle" => self.cycle_voice_goal(ui),
-            "play" if self.result.is_some() && !self.is_capturing_effective() => {
+            "play" if self.result.is_some() && self.pcm_raw.is_some() && !self.is_capturing_effective() => {
                 if self.mode != StudioMode::Result {
                     self.transition_mode(StudioMode::Result, ui);
                 }
@@ -261,6 +262,9 @@ impl<H: PlatformHost> StudioController<H> {
             "take:prev" if self.result.is_some() && !self.is_capturing_effective() => {
                 if let Some(cur) = self.take_ring.current {
                     if cur > 0 {
+                        if self.mode != StudioMode::Result {
+                            self.transition_mode(StudioMode::Result, ui);
+                        }
                         self.select_take(cur - 1, ui);
                     }
                 }
@@ -268,6 +272,9 @@ impl<H: PlatformHost> StudioController<H> {
             "take:next" if self.result.is_some() && !self.is_capturing_effective() => {
                 if let Some(cur) = self.take_ring.current {
                     if cur + 1 < self.take_ring.len() {
+                        if self.mode != StudioMode::Result {
+                            self.transition_mode(StudioMode::Result, ui);
+                        }
                         self.select_take(cur + 1, ui);
                     }
                 }
@@ -1044,6 +1051,7 @@ impl<H: PlatformHost> StudioController<H> {
                         self.analyzing = false;
                         self.pending_uri = None;
                         ui.set_is_analyzing(false);
+                        self.dirty.insert(DirtyFlags::PREFS);
                     }
                     self.set_toast(msg, is_error, dur_ms);
                     self.sync_to_ui(ui);

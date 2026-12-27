@@ -373,6 +373,7 @@ impl<H: PlatformHost> StudioController<H> {
                 self.analyzing = false;
                 self.pending_uri = None;
                 ui.set_is_analyzing(false);
+                self.dirty.insert(DirtyFlags::PREFS);
             }
             let li = lang_idx(&self.prefs.lang);
             self.set_toast(ui_str(li, U_SHORT_REC), true, 4000);

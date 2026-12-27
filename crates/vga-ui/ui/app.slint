@@ -601,9 +601,9 @@ export component AppWindow inherits Window {
         if ModalState.show-lang-menu: HeaderLangPopover { width: 100%; height: 100%; }
         if ModalState.show-takes-menu: TakesPopover { width: 100%; height: 100%; }
         if ModalState.show-prompt-menu: PromptPopover { width: 100%; height: 100%; has-active-drill: root.has-active-drill; }
-        if ModalState.show-cmd-palette: CommandPaletteOverlay { width: 100%; height: 100%; }
+        if ModalState.show-cmd-palette: CommandPaletteOverlay { width: 100%; height: 100%; closed => { kb.focus(); } }
         if ModalState.show-help: HelpModal { width: 100%; height: 100%; app-icon: root.app-icon; }
-        if ModalState.show-onboarding: OnboardingModal { width: 100%; height: 100%; app-icon: root.app-icon; }
+        if ModalState.show-onboarding: OnboardingModal { width: 100%; height: 100%; app-icon: root.app-icon; focus-restored => { kb.focus(); } }
 
         if drop-hover && !is-analyzing: DropHoverOverlay {
             width: 100%; height: 100%;

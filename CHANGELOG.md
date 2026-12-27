@@ -4,6 +4,30 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux**, **
 
 ---
 
+## [v3.2.1](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v3.2.1) — 2026-12-27
+
+### Security, Container Pre-Validator & OpenGL Resilience Hardening (`vga-core`, `vga-gpu`, `vga-desktop`, `android/`)
+- **Strict Container Pre-Validation & Panic Classification (`vga-core`)**:
+  - Unified `WAVE_FORMAT_EXTENSIBLE` `KS_GUID_TAIL` (`[u8; 14]`) from `wav.rs` into `riff_aiff.rs` so malformed extensible PCM/IEEE/G.711 WAVs classify as `MalformedContainer` instead of falling through to external decoders.
+  - Mapped `catch_unwind` Symphonia panics to `VgaError::MalformedContainer` (never `UnsupportedFormat`), preventing crafted crash payloads from being forwarded to `ffmpeg` or Android `MediaCodec`.
+  - Added strict overflow/underflow guards for MP4 `stsc` (`first_sample` `u32` accumulation, monotonic `first_chunk`, `samples_per_chunk > 0`), MP4 `stts` (`u32` sample total & `u64` duration accumulation), and Matroska/WebM `SimpleBlock`/`Block` relative timestamps (`rel_ts == i16::MIN` and negative `rel_ts` exceeding Cluster `0xE7` timestamp); enforced chunk-ordering and duplicate-header checks in ADPCM WAV (`fmt ` before `data`) and AIFF/AIFC (`COMM` before `SSND`).
+- **Safe OpenGL Startup Fallback, Atomic Unix Exports & Android Monotonic Clocks**:
+  - Verified `gl.version()` requires OpenGL `>= 3.3` or OpenGL ES `>= 3.0` before invoking `SavedGlState::capture` / `create_vertex_array` in `vga-gpu`, cleanly falling back to `software_canvas` on GL 2.1 / GLES 2.0 contexts (e.g. RDP/VMs/legacy drivers); freed partial shader handles on `compile_program` error paths.
+  - Unified Unix and Windows Save-As export paths in `vga-desktop` (`write_export_file`) using `symlink_metadata` FIFO/symlink rejection plus fixed-length sibling temp files (`.vga_exp_{pid}_{attempt}.tmp`, safe up to 255-char filenames) and atomic `fs::rename`.
+  - Switched Android `AudioPlayer` EOF drain timeout (`AudioEngine.java`) from wall-clock `System.currentTimeMillis()` to monotonic `SystemClock.elapsedRealtime()`; aligned `AppPrefs::serialize_ini()` fallback with `AppPrefs::default()`.
+
+### Keyboard Accessibility, Layout Overflow, Live Satellite & Software/GPU Parity Fixes (`vga-ui`, `vga-charts`, `vga-core`)
+- **Keyboard Accessibility & Command Palette Precision**:
+  - Made first-launch `OnboardingModal` fully keyboard-operable (`FocusScope` with `Tab`/`Up`/`Down`/`1`/`2`/`3`/`0`/`Enter`/`Space`/`Esc`, visible focus rings, and automatic focus restoration on modal close), and added `FocusScope` + focus rings + `Enter`/`Space` activation to `StudioButton` and `ToggleSwitch`.
+  - Gated Command Palette (`Ctrl+K`) `take:prev`, `take:next`, `play`, and `export:wav` strictly on actual actionability (`CommandPaletteContext`), fixed `take:prev`/`take:next` label/subtitle order, and transitioned to `Result` mode before switching takes from Settings/Live.
+- **UI/UX, Charting & Cross-Renderer Fixes**:
+  - Fixed Focus Mode live satellite pills to display live computed `F1/F2` formants and honestly dim unmeasured live pillars (`H1-H2` softness and `/s/` sibilance) instead of showing raw overall `% F`; aligned software `core.rs` 3D orbital Y-projection with OpenGL `vocal_core.frag`; upgraded software `render_pitch_ribbon_scaled` to HiDPI-scaled typography/strokes with vertical pitch-height gradient and under-curve fill matching `pitch_ribbon.frag`.
+  - Prevented horizontal overflow on wide `VerdictTransportCard`, `LiveStudioView`, `FocusModeOverlay`, `DropHoverOverlay`, and `RadialGauge` in verbose locales (e.g. German); fixed duplicate `(H) (H)` horizon tooltips, deferred breakthrough shockwave/comet launch by 1 full layout tick, refreshed Observatory/Pitch Ribbon on Android rotation/resize while idle, enabled clicking active Settings goal pill to clear to Neutral (`""`) and pinning default `cur - 1` baseline in Voice Journey, and updated `VerdictTransportCard` top hairline for `breakthrough-active`.
+  - Fixed Pitch Timeline uneven tick rounding on `1–4 s` clips (`pitch_timeline.rs`), eliminated a redundant `2.15 MB` `tiny_skia::Mask` allocation in `render_report_card_png`, fixed `Nonbinary` glottal coaching when Pillar 3 (`H1-H2`) is absent, and sanitized `scores.female_pct`/`male_pct` in `VgaSummary::scrubbed()`.
+- **CI Coverage**: Added `-p vga-app` to Windows cross-clippy (`audio_cpal.rs` now linted on every push/PR) and added `android:versionCode` parity checks to `security.yml`.
+
+---
+
 ## [v3.2.0](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v3.2.0) — 2026-12-27
 
 ### Zero-Flat 3D Optical Glass Craft, Unified Visual Parity & UX Polish (`vga-ui`, `vga-gpu`, `vga-charts`, `vga-tokens`)

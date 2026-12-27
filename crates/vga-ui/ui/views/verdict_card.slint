@@ -38,7 +38,7 @@ export component VerdictTransportCard inherits StudioCard {
         width: max(0px, parent.width - 36px);
         height: 2.5px;
         border-radius: 1.5px;
-        background: ResultState.goal-streak-active
+        background: (ResultState.breakthrough-active || ResultState.goal-streak-active)
             ? Theme.gold-record-grad
             : @linear-gradient(90deg, Theme.female 0%, Theme.purple-txt 50%, Theme.male 100%);
     }
@@ -123,7 +123,7 @@ export component VerdictTransportCard inherits StudioCard {
         StudioButton {
             icon-kind: "expand";
             icon-sz: 13px;
-            tooltip: I18n.s.collapse-hero + " (H)";
+            tooltip: I18n.s.collapse-hero;
             min-width: 28px;
             min-height: 28px;
             pad-x: 4px;
@@ -186,6 +186,7 @@ export component VerdictTransportCard inherits StudioCard {
                 VerticalLayout {
                     alignment: center;
                     spacing: 2px;
+                    max-width: 136px * min(Theme.scale, 1.2);
                     Text {
                         text: ResultState.female-pct-str;
                         font-family: Theme.font-display;
@@ -207,6 +208,7 @@ export component VerdictTransportCard inherits StudioCard {
             // Center: Verdict Pill + Confidence + Gold Breakthrough/Streak + Mono Acoustic Telemetry
             VerticalLayout {
                 horizontal-stretch: 1;
+                min-width: 0px;
                 alignment: center;
                 spacing: 5px;
 
@@ -220,6 +222,7 @@ export component VerdictTransportCard inherits StudioCard {
                         bdr: root.verdict-col.with-alpha(0.65);
                         font-sz: 11.5px * min(Theme.scale, 1.25);
                         pad-x: 13px;
+                        max-w: 220px * min(Theme.scale, 1.2);
                     }
                     if ResultState.goal-streak-active || ResultState.breakthrough-active: PillBadge {
                         label: "✦ " + (ResultState.goal-streak-badge != "" ? ResultState.goal-streak-badge : I18n.s.breakthrough-lbl);
@@ -228,12 +231,14 @@ export component VerdictTransportCard inherits StudioCard {
                         fg: Theme.gold;
                         font-sz: 10.5px;
                         pad-x: 10px;
+                        max-w: 170px;
                     }
                     Text {
                         text: "·  " + ResultState.conf-text;
                         color: Theme.muted;
                         font-size: 12px * min(Theme.scale, 1.25);
                         vertical-alignment: center;
+                        min-width: 0px;
                         overflow: elide;
                     }
                 }
@@ -256,6 +261,7 @@ export component VerdictTransportCard inherits StudioCard {
                 VerticalLayout {
                     alignment: center;
                     spacing: 2px;
+                    max-width: 136px * min(Theme.scale, 1.2);
                     Text {
                         text: ResultState.male-pct-str;
                         font-family: Theme.font-display;
@@ -280,7 +286,7 @@ export component VerdictTransportCard inherits StudioCard {
                     StudioButton {
                         icon-kind: "collapse";
                         icon-sz: 13px;
-                        tooltip: I18n.s.collapse-hero + " (H)";
+                        tooltip: I18n.s.collapse-hero;
                         min-width: 26px;
                         min-height: 26px;
                         pad-x: 3px;

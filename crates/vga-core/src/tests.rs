@@ -2650,3 +2650,122 @@ fn test_cycle2_yin_fft_flatline_dc_bias_delayed_stereo_and_malformed_wav() {
     assert_eq!(err, crate::VgaError::MalformedContainer);
     assert!(!err.is_unsupported_container());
 }
+
+#[test]
+fn test_v321_extensible_wav_chunk_order_mp4_mkv_and_summary_scrub() {
+    // 1. Malformed WAVE_FORMAT_EXTENSIBLE PCM (bits=7) MUST classify as MalformedContainer (not UnsupportedFormat!)
+    let mut ext_wav = Vec::new();
+    ext_wav.extend_from_slice(b"RIFF");
+    ext_wav.extend_from_slice(&68u32.to_le_bytes()); // 4 + 8+40 + 8+8 = 68
+    ext_wav.extend_from_slice(b"WAVEfmt ");
+    ext_wav.extend_from_slice(&40u32.to_le_bytes());
+    ext_wav.extend_from_slice(&0xFFFEu16.to_le_bytes()); // WAVE_FORMAT_EXTENSIBLE
+    ext_wav.extend_from_slice(&1u16.to_le_bytes());
+    ext_wav.extend_from_slice(&44100u32.to_le_bytes());
+    ext_wav.extend_from_slice(&44100u32.to_le_bytes());
+    ext_wav.extend_from_slice(&1u16.to_le_bytes());
+    ext_wav.extend_from_slice(&7u16.to_le_bytes()); // invalid 7-bit PCM!
+    ext_wav.extend_from_slice(&22u16.to_le_bytes());
+    ext_wav.extend_from_slice(&7u16.to_le_bytes());
+    ext_wav.extend_from_slice(&0u32.to_le_bytes());
+    ext_wav.extend_from_slice(&1u16.to_le_bytes()); // KSDATAFORMAT_SUBTYPE_PCM
+    ext_wav.extend_from_slice(&[
+        0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71,
+    ]);
+    ext_wav.extend_from_slice(b"data");
+    ext_wav.extend_from_slice(&8u32.to_le_bytes());
+    ext_wav.extend_from_slice(&[0u8; 8]);
+    let err = decode_memory_file(&ext_wav, "bad_extensible.wav").unwrap_err();
+    assert_eq!(err, crate::VgaError::MalformedContainer);
+
+    // 2. WAV with `data` preceding `fmt ` MUST reject as MalformedContainer
+    let mut rev_wav = Vec::new();
+    rev_wav.extend_from_slice(b"RIFF");
+    rev_wav.extend_from_slice(&48u32.to_le_bytes());
+    rev_wav.extend_from_slice(b"WAVEdata");
+    rev_wav.extend_from_slice(&8u32.to_le_bytes());
+    rev_wav.extend_from_slice(&[0u8; 8]);
+    rev_wav.extend_from_slice(b"fmt ");
+    rev_wav.extend_from_slice(&20u32.to_le_bytes());
+    rev_wav.extend_from_slice(&0x0011u16.to_le_bytes()); // IMA ADPCM
+    rev_wav.extend_from_slice(&1u16.to_le_bytes());
+    rev_wav.extend_from_slice(&44100u32.to_le_bytes());
+    rev_wav.extend_from_slice(&22050u32.to_le_bytes());
+    rev_wav.extend_from_slice(&256u16.to_le_bytes());
+    rev_wav.extend_from_slice(&4u16.to_le_bytes());
+    rev_wav.extend_from_slice(&2u16.to_le_bytes());
+    rev_wav.extend_from_slice(&505u16.to_le_bytes());
+    assert_eq!(
+        decode_memory_file(&rev_wav, "data_before_fmt.wav").unwrap_err(),
+        crate::VgaError::MalformedContainer
+    );
+
+    // 3. MP4 with stsc first_sample u32 overflow MUST reject as MalformedContainer
+    #[cfg(feature = "full-codecs")]
+    {
+        let mut stsc = Vec::new();
+        stsc.extend_from_slice(&36u32.to_be_bytes());
+        stsc.extend_from_slice(b"stsc");
+        stsc.extend_from_slice(&0u32.to_be_bytes()); // version/flags
+        stsc.extend_from_slice(&2u32.to_be_bytes()); // 2 entries
+        stsc.extend_from_slice(&1u32.to_be_bytes());
+        stsc.extend_from_slice(&0x10000u32.to_be_bytes());
+        stsc.extend_from_slice(&1u32.to_be_bytes());
+        stsc.extend_from_slice(&0x20000u32.to_be_bytes());
+        stsc.extend_from_slice(&1u32.to_be_bytes());
+        stsc.extend_from_slice(&1u32.to_be_bytes());
+        let mut mp4 = Vec::new();
+        mp4.extend_from_slice(&20u32.to_be_bytes());
+        mp4.extend_from_slice(b"ftypisom\0\0\0\0");
+        mp4.extend_from_slice(&((8 + stsc.len()) as u32).to_be_bytes());
+        mp4.extend_from_slice(b"moov");
+        mp4.extend_from_slice(&stsc);
+        assert_eq!(
+            decode_memory_file(&mp4, "stsc_overflow.m4a").unwrap_err(),
+            crate::VgaError::MalformedContainer
+        );
+
+        // 4. MKV SimpleBlock with rel_ts == i16::MIN (-32768) MUST reject as MalformedContainer
+        let mut mkv = vec![
+            0x1A, 0x45, 0xDF, 0xA3, 0x84, 0x42, 0x86, 0x81, 0x01, // EBML header
+            0x18, 0x53, 0x80, 0x67, 0xFF, // unknown-size Segment
+            0x1F, 0x43, 0xB6, 0x75, 0x88, // Cluster (len 8)
+            0xA3, 0x86, // SimpleBlock (len 6)
+            0x81, // track 1
+            0x80, 0x00, // rel_ts = i16::MIN!
+            0x00, // flags (no lacing)
+            0x00, 0x00, // payload
+        ];
+        mkv.extend_from_slice(&[0u8; 4]);
+        assert_eq!(
+            decode_memory_file(&mkv, "rel_ts_min.mkv").unwrap_err(),
+            crate::VgaError::MalformedContainer
+        );
+    }
+
+    // 5. VgaSummary::scrubbed must sanitize poisoned scores.female_pct & scores.male_pct
+    let mut sum = crate::VgaSummary::default();
+    sum.scores.female_pct = f64::NAN;
+    sum.scores.male_pct = f64::INFINITY;
+    let clean = sum.scrubbed();
+    assert!(clean.scores.female_pct.is_finite() && clean.scores.female_pct == 0.0);
+    assert!(clean.scores.male_pct.is_finite() && clean.scores.male_pct == 0.0);
+
+    // 6. Nonbinary glottal coaching without Pillar 3 (H1-H2) must emit Fry-only target (no "H1-H2 --")
+    let mut r = crate::VgaResult::default();
+    r.scores.has_prob[3] = false;
+    r.has_h1_h2 = false;
+    r.vocal_fry_pct = 12.0;
+    for lang in ["en", "de", "fr"] {
+        let items = crate::build_coaching(&r, "nonbinary", lang, 6);
+        let glot = items
+            .iter()
+            .find(|c| c.key == "glottal")
+            .expect("high fry triggers glottal coaching");
+        assert!(
+            !glot.current_vs_target.contains("H1-H2") && !glot.current_vs_target.contains("--"),
+            "lang={lang} leaked H1-H2 placeholder: {}",
+            glot.current_vs_target
+        );
+    }
+}

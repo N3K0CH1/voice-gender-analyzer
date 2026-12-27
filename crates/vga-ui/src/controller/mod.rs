@@ -32,7 +32,9 @@ use vga_core::{
 use crate::chart_cache::{ChartCache, CommonChartKey, WELCOME_DIMS};
 use crate::host::{AnalysisOutcome, PlatformHost};
 use crate::motion::{is_female_pct_in_goal, pitch_goal_band_for_mode, MotionEngine};
-use crate::software_canvas::{render_observatory_sky, render_pitch_ribbon, render_vocal_core};
+use crate::software_canvas::{
+    render_observatory_sky, render_pitch_ribbon_scaled, render_vocal_core,
+};
 use crate::ui_model::{build_satellite_pills, rendered_to_slint_image, UiPlatformProfile};
 use crate::{AppWindow, LayoutState, ModalState, ResultState, SegmentRow};
 
@@ -52,6 +54,8 @@ struct SatelliteSig {
     cur_f0_bits: u64,
     f0_med_bits: u64,
     vtl_bits: u64,
+    f1_bits: u64,
+    f2_bits: u64,
     lang_idx: usize,
     hovered: Option<usize>,
     dark: bool,
@@ -113,9 +117,9 @@ pub struct StudioController<H: PlatformHost> {
     pub last_active_seg: Option<usize>,
     pub last_timeline_draw: Option<Instant>,
 
-    // Granular HiDPI chart cache + viewport tracking
+    // Granular HiDPI chart cache + viewport tracking (narrow, scale*100, quantized inner_w/16, inner_h/16)
     pub charts: ChartCache,
-    pub(super) last_viewport: Option<(bool, u32)>,
+    pub(super) last_viewport: Option<(bool, u32, u32, u32)>,
 
     // Audio devices + Live Monitor state
     pub mic_dev_idx: usize,
@@ -242,11 +246,7 @@ impl<H: PlatformHost> StudioController<H> {
         self.dirty = DirtyFlags::ALL;
         self.sync_to_ui(ui);
         if ui.window().size().width > 0 {
-            let vp = (
-                self.is_narrow_charts(ui),
-                (self.chart_scale(ui) * 100.0).round() as u32,
-            );
-            self.last_viewport = Some(vp);
+            self.last_viewport = Some(self.viewport_signature(ui));
         }
         if !self.prefs.identity_confirmed {
             ui.global::<ModalState>().set_show_onboarding(true);
@@ -381,13 +381,20 @@ impl<H: PlatformHost> StudioController<H> {
         ui.global::<LayoutState>().get_narrow_charts()
     }
 
+    fn viewport_signature(&self, ui: &AppWindow) -> (bool, u32, u32, u32) {
+        let narrow = self.is_narrow_charts(ui);
+        let scale_b = (self.chart_scale(ui) * 100.0).round() as u32;
+        let layout = ui.global::<LayoutState>();
+        let wb = ((layout.get_inner_width().max(0.0)) / 16.0).round() as u32;
+        let hb = ((layout.get_win_height().max(0.0)) / 16.0).round() as u32;
+        (narrow, scale_b, wb, hb)
+    }
+
     pub(crate) fn viewport_changed(&self, ui: &AppWindow) -> bool {
         if ui.window().size().width == 0 {
             return false;
         }
-        let narrow = self.is_narrow_charts(ui);
-        let scale_b = (self.chart_scale(ui) * 100.0).round() as u32;
-        self.last_viewport != Some((narrow, scale_b))
+        self.last_viewport != Some(self.viewport_signature(ui))
     }
 
     pub(super) fn common_chart_key(&self, ui: &AppWindow) -> (CommonChartKey, f32, bool) {
@@ -589,6 +596,8 @@ impl<H: PlatformHost> StudioController<H> {
             cur_f0_bits: if live_on { self.live_snap.cur_f0.to_bits() } else { 0 },
             f0_med_bits: if live_on { self.live_snap.f0_median.to_bits() } else { 0 },
             vtl_bits: if live_on { self.live_snap.vtl_cm.to_bits() } else { 0 },
+            f1_bits: if live_on { self.live_snap.f1.to_bits() } else { 0 },
+            f2_bits: if live_on { self.live_snap.f2.to_bits() } else { 0 },
             lang_idx: li,
             hovered: hov,
             dark: self.prefs.dark,
@@ -644,9 +653,20 @@ impl<H: PlatformHost> StudioController<H> {
             res_g.set_mini_core_image(render_vocal_core(&self.motion.scene, 72));
         }
         if force_all || self.focus_mode {
-            let rw = (680.0 * scale.min(1.5)).round() as u32;
-            let rh = (88.0 * scale.min(1.5)).round() as u32;
-            res_g.set_pitch_ribbon_image(render_pitch_ribbon(&self.motion.scene, rw, rh));
+            let layout = ui.global::<LayoutState>();
+            let mobile = layout.get_mobile_layout();
+            let rib_scale = scale.min(2.0);
+            let pad_h = if mobile { 28.0 } else { 64.0 };
+            let logical_w = (layout.get_inner_width() - pad_h).clamp(240.0, 760.0);
+            let logical_h = if mobile { 64.0 } else { 84.0 };
+            let rw = (logical_w * rib_scale).round() as u32;
+            let rh = (logical_h * rib_scale).round() as u32;
+            res_g.set_pitch_ribbon_image(render_pitch_ribbon_scaled(
+                &self.motion.scene,
+                rw,
+                rh,
+                rib_scale,
+            ));
         }
         if force_all
             || (self.mode == StudioMode::Result
@@ -737,6 +757,9 @@ impl<H: PlatformHost> StudioController<H> {
             self.dirty = DirtyFlags(self.dirty.0 & !DirtyFlags::TOAST.0);
         }
 
+        // Record whether a breakthrough was already deferred from a previous tick so a newly
+        // completed analysis in `poll_worker` waits 1 full Slint layout tick before launching!
+        let had_pending_breakthrough = self.pending_breakthrough.is_some();
         self.poll_worker(ui);
         if !self.analyzing
             && self.worker_rx.is_none()
@@ -811,48 +834,59 @@ impl<H: PlatformHost> StudioController<H> {
             }
         }
 
-        // Detect DPI scale-factor or narrow-viewport resize changes and redraw active charts
+        // Detect DPI scale-factor, rotation, or viewport resize changes and redraw active charts + canvases
         if ui.window().size().width > 0 {
-            let narrow = self.is_narrow_charts(ui);
-            let scale_b = (self.chart_scale(ui) * 100.0).round() as u32;
-            let vp = (narrow, scale_b);
+            let vp = self.viewport_signature(ui);
             if self.last_viewport != Some(vp) {
+                let prev = self.last_viewport;
                 self.last_viewport = Some(vp);
-                match self.mode {
-                    StudioMode::Welcome => {
-                        let scale = self.chart_scale(ui);
-                        let atmo = self.studio_atmosphere();
-                        let wave = vga_charts::palette::with_atmosphere(atmo, || {
-                            vga_charts::palette::with_high_contrast(self.prefs.high_contrast, || {
-                                render_welcome_wave_scaled(
-                                    WELCOME_DIMS.0,
-                                    WELCOME_DIMS.1,
-                                    scale,
-                                    self.prefs.dark,
-                                    self.anim_phase,
+                let chart_dims_changed =
+                    prev.is_none_or(|(pn, ps, _, _)| pn != vp.0 || ps != vp.1);
+                if chart_dims_changed {
+                    match self.mode {
+                        StudioMode::Welcome => {
+                            let scale = self.chart_scale(ui);
+                            let atmo = self.studio_atmosphere();
+                            let wave = vga_charts::palette::with_atmosphere(atmo, || {
+                                vga_charts::palette::with_high_contrast(
+                                    self.prefs.high_contrast,
+                                    || {
+                                        render_welcome_wave_scaled(
+                                            WELCOME_DIMS.0,
+                                            WELCOME_DIMS.1,
+                                            scale,
+                                            self.prefs.dark,
+                                            self.anim_phase,
+                                        )
+                                    },
                                 )
-                            })
-                        });
-                        ui.set_welcome_wave_image(rendered_to_slint_image(wave));
-                    }
-                    StudioMode::Result if self.result.is_some() => {
-                        self.render_scrubber_to_ui(ui);
-                        match self.active_tab {
-                            ResultTab::Overview => self.render_radar_to_ui(ui),
-                            ResultTab::Pitch => {
-                                self.render_pitch_timeline_to_ui(ui);
-                                self.render_pitch_hist_to_ui(ui);
-                            }
-                            ResultTab::Resonance => {
-                                self.render_vowel_to_ui(ui);
-                                self.render_vtl_to_ui(ui);
-                            }
-                            _ => {}
+                            });
+                            ui.set_welcome_wave_image(rendered_to_slint_image(wave));
                         }
+                        StudioMode::Result if self.result.is_some() => {
+                            self.render_scrubber_to_ui(ui);
+                            match self.active_tab {
+                                ResultTab::Overview => self.render_radar_to_ui(ui),
+                                ResultTab::Pitch => {
+                                    self.render_pitch_timeline_to_ui(ui);
+                                    self.render_pitch_hist_to_ui(ui);
+                                }
+                                ResultTab::Resonance => {
+                                    self.render_vowel_to_ui(ui);
+                                    self.render_vtl_to_ui(ui);
+                                }
+                                ResultTab::Journey => {}
+                                _ => {}
+                            }
+                        }
+                        StudioMode::Live => self.sync_live_views(ui),
+                        _ => {}
                     }
-                    StudioMode::Live => self.sync_live_views(ui),
-                    _ => {}
                 }
+                // Always refresh aspect-sensitive software canvases (Observatory Sky & Focus Pitch Ribbon)
+                // even when idle (Android rotation / desktop resize in HC or Glow=None).
+                self.sync_motion_inputs(ui);
+                self.render_kinetic_canvases_to_ui(ui, false);
             }
         }
 
@@ -901,10 +935,12 @@ impl<H: PlatformHost> StudioController<H> {
 
         // Step deterministic Optical Kinetic MotionEngine & update live canvases
         self.sync_motion_inputs(ui);
-        if let Some(is_gold) = self.pending_breakthrough.take() {
-            let origin = self.motion.scene.orb_center;
-            let target = self.motion.scene.rail_journey;
-            self.motion.trigger_breakthrough(origin, target, is_gold);
+        if had_pending_breakthrough {
+            if let Some(is_gold) = self.pending_breakthrough.take() {
+                let origin = self.motion.scene.orb_center;
+                let target = self.motion.scene.rail_journey;
+                self.motion.trigger_breakthrough(origin, target, is_gold);
+            }
         }
         if self.motion.step(dt) {
             crate::theme_sync::set_theme_alert_blend(ui, self.motion.scene.alert_blend);

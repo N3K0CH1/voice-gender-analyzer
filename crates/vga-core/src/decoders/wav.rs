@@ -4,6 +4,10 @@ use crate::conditioning::VGA_MAX_ANALYSIS_SECONDS;
 use super::is_polarity_inverted_stereo;
 
 
+pub(crate) const KS_GUID_TAIL: [u8; 14] = [
+    0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71,
+];
+
 #[inline]
 pub(crate) fn rd_u16le(p: &[u8]) -> u16 {
     u16::from_le_bytes([p[0], p[1]])
@@ -86,14 +90,8 @@ pub fn try_decode_wav(buf: &[u8]) -> Option<(Vec<f32>, u32, u32, u32, f64, Strin
             byte_rate = rd_u32le(&fp[8..12]);
             block_align = rd_u16le(&fp[12..14]);
             bits = rd_u16le(&fp[14..16]);
-            if audio_fmt == 0xFFFE {
-                const KS_GUID_TAIL: [u8; 14] = [
-                    0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B,
-                    0x71,
-                ];
-                if avail >= 40 && fp[26..40] == KS_GUID_TAIL {
-                    audio_fmt = rd_u16le(&fp[24..26]);
-                }
+            if audio_fmt == 0xFFFE && avail >= 40 && fp[26..40] == KS_GUID_TAIL {
+                audio_fmt = rd_u16le(&fp[24..26]);
             }
             found_fmt = true;
         } else if ch_hdr == b"data" && avail > 0 && data_spans.len() < 32 {

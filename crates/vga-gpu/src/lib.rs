@@ -162,6 +162,19 @@ where
                         )
                     })
                 };
+                // Require OpenGL >= 3.3 or OpenGL ES >= 3.0 before calling VAO/FBO/GLSL-330/300es
+                // entry points (prevents glow loader panics on GL 2.1 / GLES 2.0 RDP/VM contexts).
+                let ver = gl.version();
+                let gl_supported = (ver.is_embedded && ver.major >= 3)
+                    || (!ver.is_embedded
+                        && (ver.major > 3 || (ver.major == 3 && ver.minor >= 3)));
+                if !gl_supported {
+                    eprintln!(
+                        "vga-gpu: OpenGL {}.{} (es={}) below 3.3 / ES 3.0; keeping software canvas",
+                        ver.major, ver.minor, ver.is_embedded
+                    );
+                    return;
+                }
                 let (ver_str, renderer_str, max_tex_size) = unsafe {
                     (
                         gl.get_parameter_string(glow::VERSION),
@@ -169,7 +182,7 @@ where
                         (gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE).max(512) as u32).min(4096),
                     )
                 };
-                let header = if ver_str.starts_with("OpenGL ES") {
+                let header = if ver.is_embedded || ver_str.starts_with("OpenGL ES") {
                     "#version 300 es\nprecision highp float;\n"
                 } else {
                     "#version 330 core\n"

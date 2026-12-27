@@ -154,8 +154,10 @@ fn draw_pitch_timeline_static(
         );
     }
 
-    let max_ticks = (pw / 38.0).floor().max(3.0) as f64;
-    let raw_step = (t_max / max_ticks).max(0.25);
+    let min_step = if t_max < 1.5 { 0.25 } else { 0.5 };
+    let tick_px = if min_step < 0.5 { 44.0 } else { 38.0 };
+    let max_ticks = (pw / tick_px).floor().max(3.0) as f64;
+    let raw_step = (t_max / max_ticks).max(min_step);
     let dt_step = [0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0, 60.0]
         .into_iter()
         .find(|&s| s >= raw_step)
@@ -164,17 +166,20 @@ fn draw_pitch_timeline_static(
     while t_tick <= t_max + 0.005 {
         let gx = x_of(t_tick);
         c.draw_line(gx, py0 + 1.0, gx, py0 + ph - 1.0, pal.grid.color(100), 1.0);
-        let tick_lbl = if dt_step < 1.0 {
+        let tick_lbl = if dt_step < 0.5 {
+            format!("{t_tick:.2}s")
+        } else if dt_step < 1.0 {
             format!("{t_tick:.1}s")
         } else {
             format!("{t_tick:.0}s")
         };
+        let lbl_w = if dt_step < 0.5 { 42.0 } else { 36.0 };
         draw_text_role_c(
             c,
             &tick_lbl,
-            gx - 18.0,
+            gx - lbl_w * 0.5,
             py0 + ph + 5.0,
-            36.0,
+            lbl_w,
             9.5,
             false,
             FontRole::Mono,

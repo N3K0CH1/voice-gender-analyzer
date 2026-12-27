@@ -6,6 +6,7 @@ import { I18n, LayoutState, ModalState, AppActions } from "../globals.slint";
 import { GlassSurface, StudioIcon, KeyCap } from "../components.slint";
 
 export component CommandPaletteOverlay inherits Rectangle {
+    callback closed();
     private property <float> c-scale: min(Theme.scale, 1.25);
     private property <length> row-h: 42px * c-scale;
     background: Theme.scrim-bg;
@@ -28,7 +29,10 @@ export component CommandPaletteOverlay inherits Rectangle {
     }
 
     TouchArea {
-        clicked => { ModalState.show-cmd-palette = false; }
+        clicked => {
+            ModalState.show-cmd-palette = false;
+            root.closed();
+        }
     }
 
     GlassSurface {
@@ -78,7 +82,7 @@ export component CommandPaletteOverlay inherits Rectangle {
                         if ModalState.cmd-query == "": Text {
                             text: I18n.s.cmd-placeholder;
                             color: Theme.muted;
-                            font-size: 13px;
+                            font-size: 13px * root.c-scale;
                             vertical-alignment: center;
                             width: 100%;
                             height: 100%;
@@ -89,7 +93,7 @@ export component CommandPaletteOverlay inherits Rectangle {
                             height: 100%;
                             vertical-alignment: center;
                             color: Theme.text;
-                            font-size: 13.5px;
+                            font-size: 13.5px * root.c-scale;
                             single-line: true;
                             accessible-label: I18n.s.cmd-title;
                             accessible-placeholder-text: I18n.s.cmd-placeholder;
@@ -104,12 +108,14 @@ export component CommandPaletteOverlay inherits Rectangle {
                                     let idx = clamp(ModalState.cmd-selected-idx, 0, ModalState.cmd-items.length - 1);
                                     let cmd-id = ModalState.cmd-items[idx].id;
                                     ModalState.show-cmd-palette = false;
+                                    root.closed();
                                     AppActions.run-command(cmd-id);
                                 }
                             }
                             key-pressed(ev) => {
                                 if (ev.text == Key.Escape || (ev.modifiers.control && (ev.text == "k" || ev.text == "K"))) {
                                     ModalState.show-cmd-palette = false;
+                                    root.closed();
                                     return accept;
                                 }
                                 if (ev.text == Key.Tab || ev.text == Key.Backtab) {
@@ -173,6 +179,7 @@ export component CommandPaletteOverlay inherits Rectangle {
                         accessible-checked: idx == ModalState.cmd-selected-idx;
                         accessible-action-default => {
                             ModalState.show-cmd-palette = false;
+                            root.closed();
                             AppActions.run-command(item.id);
                         }
 
@@ -225,6 +232,7 @@ export component CommandPaletteOverlay inherits Rectangle {
                             }
                             clicked => {
                                 ModalState.show-cmd-palette = false;
+                                root.closed();
                                 AppActions.run-command(item.id);
                             }
                         }

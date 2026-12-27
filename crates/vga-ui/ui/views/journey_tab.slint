@@ -203,7 +203,7 @@ component JourneyTakeRow inherits Rectangle {
                 }
             }
 
-            if !root.compact && !item.is-active && (!item.is-baseline || item.is-pinned-baseline): VerticalLayout {
+            if !root.compact && !item.is-active: VerticalLayout {
                 alignment: center;
                 StudioButton {
                     icon-kind: "pin";
@@ -217,7 +217,7 @@ component JourneyTakeRow inherits Rectangle {
                     clicked => { AppActions.select-baseline-take(item.index); }
                 }
             }
-            if root.compact && !item.is-active && (!item.is-baseline || item.is-pinned-baseline): VerticalLayout {
+            if root.compact && !item.is-active: VerticalLayout {
                 alignment: center;
                 StudioButton {
                     icon-kind: "pin";

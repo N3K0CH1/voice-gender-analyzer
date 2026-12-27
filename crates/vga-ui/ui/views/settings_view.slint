@@ -428,7 +428,7 @@ component SettingsLanguageGoalCard inherits StudioCard {
                 horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
                 min-height: root.is-mobile ? 38px : 30px * t-scale; font-sz: 11px * t-scale; label: item.lbl;
                 tone: PrefsState.identity == item.id ? item.tone : 0;
-                clicked => { AppActions.set-identity(item.id); }
+                clicked => { AppActions.set-identity(PrefsState.identity == item.id ? "" : item.id); }
             }
         }
     }

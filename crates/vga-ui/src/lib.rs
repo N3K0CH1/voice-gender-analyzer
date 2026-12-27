@@ -35,11 +35,13 @@ pub use motion::{
     OverlayFxState, SatelliteProjection, Spring, SpringPreset, VisualSceneState,
 };
 pub use shortcuts::{route_shortcut, ShortcutAction, ShortcutContext};
-pub use software_canvas::{render_observatory_sky, render_pitch_ribbon, render_vocal_core};
+pub use software_canvas::{
+    render_observatory_sky, render_pitch_ribbon, render_pitch_ribbon_scaled, render_vocal_core,
+};
 pub use theme_sync::{set_theme_alert_blend, set_theme_gpu_atmosphere, sync_resolved_theme};
 pub use ui_model::{
     build_coaching_model, build_command_items, build_details_models, build_journey_models,
     build_lang_model, build_pillars_model, build_pitch_kpis, build_prompt_model, build_res_kpis,
     build_satellite_pills, build_takes_model, build_ui_strings, format_primary_pct,
-    rendered_to_slint_image, studio_icon_image, UiPlatformProfile,
+    rendered_to_slint_image, studio_icon_image, CommandPaletteContext, UiPlatformProfile,
 };
