@@ -73,7 +73,7 @@ impl Default for GpuSharedState {
             starmap_tex: None,
             bound_core_tex_id: 0,
             bound_starmap_tex_id: 0,
-            core_fbo_size: 512,
+            core_fbo_size: 384,
             starmap_desired_size: (1160, 220),
             starmap_logical_h: 220.0,
             render_pitch_ribbon: false,
@@ -217,9 +217,12 @@ where
                             ),
                         )
                     };
-                    core_target = Some(OffscreenTarget::create(&gl, core_sz, core_sz)?);
-                    ribbon_target = Some(OffscreenTarget::create(&gl, 1280.min(max_tex_size), 180)?);
-                    starmap_target = Some(OffscreenTarget::create(&gl, sm_w, sm_h)?);
+                    core_target = Some(OffscreenTarget::create(&gl, core_sz, core_sz, true)?);
+                    // 760x84 desktop display aspect = 9.05:1 -> render at 1520x168 (2x HiDPI crispness, 1:1 circular beacon)
+                    let rib_w = 1520u32.min(max_tex_size);
+                    let rib_h = ((rib_w as f32 / (760.0 / 84.0)).round() as u32).max(84);
+                    ribbon_target = Some(OffscreenTarget::create(&gl, rib_w, rib_h, false)?);
+                    starmap_target = Some(OffscreenTarget::create(&gl, sm_w, sm_h, false)?);
                     Ok(())
                 })();
 
@@ -365,7 +368,7 @@ where
                     // Match Vocal Core FBO resolution on HiDPI scale changes
                     if res.core_target.width != desired_core {
                         if let Ok(new_core) =
-                            OffscreenTarget::create(&res.gl, desired_core, desired_core)
+                            OffscreenTarget::create(&res.gl, desired_core, desired_core, true)
                         {
                             let old_core = std::mem::replace(&mut res.core_target, new_core);
                             res.retired_targets.push((3, old_core));
@@ -380,7 +383,7 @@ where
                             || res.starmap_target.height != desired_sm.1)
                     {
                         if let Ok(new_sm) =
-                            OffscreenTarget::create(&res.gl, desired_sm.0, desired_sm.1)
+                            OffscreenTarget::create(&res.gl, desired_sm.0, desired_sm.1, false)
                         {
                             let old_sm = std::mem::replace(&mut res.starmap_target, new_sm);
                             res.retired_targets.push((3, old_sm));

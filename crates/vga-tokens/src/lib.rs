@@ -1292,21 +1292,49 @@ mod tests {
             gpu_comp
         );
 
-        // 2. WCAG AAA High Contrast Dark & Light: >= 7.0:1 for primary/secondary text & semantic hues
+        // 1b. Standard Theme AA >= 4.5:1 for all 5 studio atmospheres (accent_a/b/c on card_solid, bg_base, chart_bg, segment_bg)
+        for dark in [true, false] {
+            for atmo in [
+                StudioAtmosphere::Prism,
+                StudioAtmosphere::Aurora,
+                StudioAtmosphere::Velvet,
+                StudioAtmosphere::Mint,
+                StudioAtmosphere::Mono,
+            ] {
+                let t = ResolvedTheme::resolve(dark, false, atmo, false, "vivid", 0.0);
+                let base = [t.bg_base[0], t.bg_base[1], t.bg_base[2]];
+                let card = [t.card_solid[0], t.card_solid[1], t.card_solid[2]];
+                let chart = [t.chart_bg[0], t.chart_bg[1], t.chart_bg[2]];
+                let seg = if dark { card } else { [t.segment_bg[0], t.segment_bg[1], t.segment_bg[2]] };
+                for (name, c) in [
+                    ("accent_a", t.accent_a),
+                    ("accent_b", t.accent_b),
+                    ("accent_c", t.accent_c),
+                ] {
+                    let rgb = [c[0], c[1], c[2]];
+                    let rb = contrast_ratio(rgb, base);
+                    let rc = contrast_ratio(rgb, card);
+                    let rch = contrast_ratio(rgb, chart);
+                    let rs = contrast_ratio(rgb, seg);
+                    assert!(
+                        rb >= 4.5 && rc >= 4.5 && rch >= 4.5 && rs >= 4.5,
+                        "Standard WCAG AA failed for {atmo:?}.{name} (dark={dark}): base={rb:.2}, card={rc:.2}, chart={rch:.2}, seg={rs:.2}"
+                    );
+                }
+            }
+        }
+
+        // 2. WCAG AAA High Contrast Dark & Light: >= 7.0:1 across base, card, chart, pill_bg, pill_hover, pill_pressed & card_selected
         for dark in [true, false] {
             let t = ResolvedTheme::resolve(dark, true, StudioAtmosphere::Prism, false, "vivid", 0.0);
             let base = [t.bg_base[0], t.bg_base[1], t.bg_base[2]];
             let card = [t.card_solid[0], t.card_solid[1], t.card_solid[2]];
             let chart = [t.chart_bg[0], t.chart_bg[1], t.chart_bg[2]];
+            let pill_bg = [t.pill_bg[0], t.pill_bg[1], t.pill_bg[2]];
             let pill_hov = [t.pill_hover[0], t.pill_hover[1], t.pill_hover[2]];
-            assert!(
-                contrast_ratio([t.muted[0], t.muted[1], t.muted[2]], pill_hov) >= 7.0,
-                "HC muted on pill_hover failed AAA (dark={dark})"
-            );
-            assert!(
-                contrast_ratio([t.gold_hi[0], t.gold_hi[1], t.gold_hi[2]], card) >= 7.0,
-                "HC gold_hi on card_solid failed AAA (dark={dark})"
-            );
+            let pill_prs = [t.btn_glass_prs_0[0], t.btn_glass_prs_0[1], t.btn_glass_prs_0[2]];
+            let card_sel = [t.card_selected[0], t.card_selected[1], t.card_selected[2]];
+            assert_ne!(pill_hov, pill_prs, "HC pill_hover and pill_pressed must be distinct (dark={dark})");
             assert_ne!(t.cta_start, t.cta_hov_start, "HC cta_start hover must change visibly (dark={dark})");
             for (name, c) in [
                 ("text", t.text),
@@ -1315,22 +1343,34 @@ mod tests {
                 ("female", t.female),
                 ("male", t.male),
                 ("balanced", t.purple_txt),
+                ("overlap", t.overlap),
+                ("warn_txt", t.warn_txt),
                 ("emerald", t.green),
                 ("mint", t.mint),
                 ("coral", t.coral),
+                ("amber", t.amber),
                 ("gold", t.gold),
+                ("gold_hi", t.gold_hi),
                 ("accent_a", t.accent_a),
                 ("accent_b", t.accent_b),
                 ("accent_c", t.accent_c),
             ] {
                 let rgb = [c[0], c[1], c[2]];
-                let r_base = contrast_ratio(rgb, base);
-                let r_card = contrast_ratio(rgb, card);
-                let r_chart = contrast_ratio(rgb, chart);
-                assert!(
-                    r_base >= 7.0 && r_card >= 7.0 && r_chart >= 7.0,
-                    "WCAG AAA failed for {name} (dark={dark}): base={r_base:.2}, card={r_card:.2}, chart={r_chart:.2}"
-                );
+                for (sname, bg) in [
+                    ("base", base),
+                    ("card", card),
+                    ("chart", chart),
+                    ("pill_bg", pill_bg),
+                    ("pill_hover", pill_hov),
+                    ("pill_pressed", pill_prs),
+                    ("card_selected", card_sel),
+                ] {
+                    let ratio = contrast_ratio(rgb, bg);
+                    assert!(
+                        ratio >= 7.0,
+                        "WCAG AAA failed for {name} on {sname} (dark={dark}): {ratio:.2}"
+                    );
+                }
             }
         }
     }

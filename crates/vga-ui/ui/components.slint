@@ -12,7 +12,7 @@ export { StudioIcon, GlassSurface, StudioCard, KeyCap, GlassTooltipOverlay, Moda
 export component StudioButton inherits Rectangle {
     in property <string> label: "";
     in property <string> icon-kind: "";
-    in property <length> icon-sz: 14px * Theme.scale;
+    in property <length> icon-sz: 14px * min(Theme.scale, 1.25);
     in property <bool> has-chevron: false;
     in property <string> trailing-icon-kind: "";
     in property <bool> primary-cta: false;
@@ -44,7 +44,7 @@ export component StudioButton inherits Rectangle {
         : bg;
     private property <color> eff-fg: !enabled ? Theme.muted : (is-solid-semantic ? Theme.white : fg);
 
-    min-height: 30px * Theme.scale;
+    min-height: 30px * min(Theme.scale, 1.25);
     min-width: shrinkable ? 0px : max(min-btn-width, row-body.preferred-width + pad-x * 2);
     preferred-width: max(min-btn-width, row-body.preferred-width + pad-x * 2);
     horizontal-stretch: 0;
@@ -71,7 +71,7 @@ export component StudioButton inherits Rectangle {
         ? (eff-tone == 1
             ? (ta.pressed ? 4px : (ta.has-hover ? 16px * Theme.glow-strength + 4px : 10px * Theme.glow-strength + 2px))
             : (eff-tone == 2
-                ? (ta.pressed ? 3px : (ta.has-hover ? 12px * Theme.halo-strength + 2px : 6px * Theme.halo-strength))
+                ? (ta.pressed ? 3px : (ta.has-hover ? 12px * Theme.halo-strength + 4px : 6px * Theme.halo-strength + 3px))
                 : (ta.pressed ? 0px : (ta.has-hover ? 8px : 3px))))
         : 0px;
     drop-shadow-offset-y: (enabled && !Theme.high-contrast && !ta.pressed && !(is-transparent-ghost && !ta.has-hover)) ? 2px : 0px;
@@ -189,12 +189,12 @@ export component PillBadge inherits Rectangle {
     in property <color> fg: Theme.text;
     in property <color> bdr: transparent;
     in property <bool> gold-metallic: false;
-    in property <length> font-sz: 11px * Theme.scale;
+    in property <length> font-sz: 11px * min(Theme.scale, 1.25);
     in property <length> pad-x: 10px;
     in property <bool> mono: false;
     in property <length> max-w: 0px;
 
-    height: 24px * Theme.scale;
+    height: max(20px, root.font-sz + 11px);
     width: max-w > 0px ? min(txt.preferred-width + pad-x * 2, max-w) : (txt.preferred-width + pad-x * 2);
     horizontal-stretch: 0;
     border-radius: self.height / 2;
@@ -673,7 +673,7 @@ export component F2MBar inherits Rectangle {
             : Theme.inset-grad;
         border-width: 1px;
         border-color: has-value
-            ? (Theme.high-contrast ? Theme.border-strong : rgba(255, 255, 255, 0.16))
+            ? (Theme.high-contrast ? Theme.border-strong : (Theme.dark ? rgba(255, 255, 255, 0.16) : Theme.border-card))
             : Theme.rim-recessed;
         clip: true;
 
@@ -731,17 +731,17 @@ export component F2MBar inherits Rectangle {
 
     if has-value: Rectangle {
         property <color> acc: needle-pos <= 0.42 ? Theme.female : (needle-pos >= 0.58 ? Theme.male : Theme.purple-txt);
-        x: clamp(needle-pos, 0.008, 0.992) * parent.width - (large-needle ? 6px : 3px);
-        y: bar-y - (large-needle ? 5px : 2px);
         width: large-needle ? 12px : 6px;
         height: bar-h + (large-needle ? 10px : 4px);
+        x: clamp(needle-pos * parent.width - self.width / 2, 0px, max(0px, parent.width - self.width));
+        y: bar-y - (large-needle ? 5px : 2px);
         border-radius: large-needle ? 6px : 3px;
         background: large-needle ? Theme.card-grad : Theme.needle;
         border-width: large-needle ? 2px : 0px;
         border-color: acc;
         drop-shadow-blur: Theme.high-contrast ? 0px : (large-needle ? 8px : 4px);
         drop-shadow-offset-y: Theme.high-contrast ? 0px : 1.5px;
-        drop-shadow-color: Theme.high-contrast ? transparent : rgba(0, 0, 0, 0.48);
+        drop-shadow-color: Theme.high-contrast ? transparent : (Theme.dark ? rgba(0, 0, 0, 0.48) : rgba(20, 22, 34, 0.28));
 
         if large-needle: Rectangle {
             x: 4px;
@@ -980,10 +980,10 @@ export component LangGrid2x8 inherits VerticalLayout {
             horizontal-stretch: 1;
             min-width: 0px;
             preferred-width: 0px;
-            min-height: is-mobile ? 38px : 28px * Theme.scale;
+            min-height: is-mobile ? 38px : 28px * min(Theme.scale, 1.25);
             label: idx < langs.length ? (langs[idx].selected ? langs[idx].name + " ✓" : langs[idx].name) : "";
             primary-cta: idx < langs.length && langs[idx].selected;
-            font-sz: 11.5px * Theme.scale;
+            font-sz: 11.5px * min(Theme.scale, 1.25);
             clicked => { root.select-lang(idx); }
         }
     }
@@ -1120,8 +1120,8 @@ export component SignalLedMeter inherits VerticalLayout {
         }
         if status-text != "": PillBadge {
             label: status-text;
-            font-sz: 11px * Theme.scale;
-            height: 24px * Theme.scale;
+            font-sz: 11px * txt-scale;
+            height: 24px * txt-scale;
             bg: status-kind == 1 ? Theme.green-bg : (status-kind == 2 ? Theme.overlap-bg : (status-kind == 3 ? Theme.coral-bg : Theme.sec-bg));
             fg: status-kind == 1 ? Theme.green : (status-kind == 2 ? Theme.overlap : (status-kind == 3 ? Theme.coral : Theme.muted));
             bdr: status-kind == 1 ? Theme.green : (status-kind == 2 ? Theme.overlap : (status-kind == 3 ? Theme.coral : Theme.card-border));

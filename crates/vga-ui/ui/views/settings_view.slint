@@ -26,9 +26,11 @@ component AtmospherePill inherits Rectangle {
     border-color: root.selected
         ? (Theme.high-contrast ? Theme.border-strong : Theme.accent-a)
         : (ta.has-hover ? Theme.rim-glass-hover : Theme.rim-glass);
-    drop-shadow-blur: (root.selected && !Theme.high-contrast) ? 10px * Theme.halo-strength : (Theme.high-contrast ? 0px : 3px);
+    drop-shadow-blur: Theme.high-contrast ? 0px : (root.selected ? 10px * Theme.halo-strength + 4px : 3px);
     drop-shadow-offset-y: Theme.high-contrast ? 0px : 1.5px;
-    drop-shadow-color: root.selected ? Theme.accent-a.with-alpha(0.38) : Theme.card-shadow-color;
+    drop-shadow-color: Theme.high-contrast
+        ? transparent
+        : (root.selected ? Theme.accent-a.with-alpha(Theme.dark ? 0.38 : 0.24) : Theme.card-shadow-color);
     animate transform-scale { duration: Theme.motion-enabled ? 140ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
     accessible-role: button;
     accessible-label: I18n.s.set-atmosphere + ": " + root.label;
@@ -241,6 +243,8 @@ component SettingsAppearanceCard inherits StudioCard {
                 PillBadge {
                     label: Theme.dark ? I18n.s.theme-obsidian : I18n.s.theme-porcelain;
                     mono: true;
+                    font-sz: 10.5px * min(Theme.scale, 1.2);
+                    height: 23px * min(Theme.scale, 1.2);
                     bg: Theme.high-contrast ? Theme.pill-bg : Theme.accent-b.with-alpha(Theme.dark ? 0.18 : 0.10);
                     fg: Theme.high-contrast ? Theme.text : Theme.accent-a;
                     bdr: Theme.high-contrast ? Theme.border-strong : Theme.accent-a.with-alpha(0.40);
@@ -546,7 +550,7 @@ component SettingsAudioCard inherits StudioCard {
             border-color: is-sel ? Theme.accent-a : (gv-ta.has-hover ? Theme.rim-glass-hover : Theme.rim-recessed);
             background: gv-ta.pressed ? Theme.btn-glass-pressed-grad : (is-sel ? Theme.card-selected-grad : (gv-ta.has-hover ? Theme.card-hover-grad : Theme.inset-grad));
             HorizontalLayout {
-                padding-left: 11px; padding-right: 11px; spacing: 9px;
+                padding-left: 11px; padding-right: 11px; padding-top: 7px; padding-bottom: 7px; spacing: 9px;
                 VerticalLayout {
                     alignment: center;
                     Rectangle {

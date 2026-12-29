@@ -191,9 +191,11 @@ impl<H: PlatformHost> StudioController<H> {
     }
 
     fn command_palette_ctx(&self, ui: &AppWindow) -> CommandPaletteContext {
-        let can_toggle_hero = self.mode == StudioMode::Result && !self.focus_mode;
-        let can_toggle_inspector =
-            can_toggle_hero && ui.global::<LayoutState>().get_inner_width() >= 1120.0;
+        let layout = ui.global::<LayoutState>();
+        let in_result = self.mode == StudioMode::Result && !self.focus_mode;
+        let can_toggle_hero =
+            in_result && self.active_tab != ResultTab::Journey && !layout.get_compact_layout();
+        let can_toggle_inspector = in_result && layout.get_inner_width() >= 1120.0;
         let busy_or_capturing =
             self.analyzing || self.is_capturing_effective() || self.export_rx.is_some();
         let (can_prev_take, can_next_take) = match self.take_ring.current {
@@ -287,7 +289,13 @@ impl<H: PlatformHost> StudioController<H> {
             {
                 self.toggle_inspector(ui)
             }
-            "hero" if self.mode == StudioMode::Result && !self.focus_mode && self.result.is_some() => {
+            "hero"
+                if self.mode == StudioMode::Result
+                    && !self.focus_mode
+                    && self.result.is_some()
+                    && self.active_tab != ResultTab::Journey
+                    && !ui.global::<LayoutState>().get_compact_layout() =>
+            {
                 self.toggle_compact_hero(ui)
             }
             "export:png" => self.export(ExportKind::Png, ui),
@@ -319,6 +327,14 @@ impl<H: PlatformHost> StudioController<H> {
             }
             self.dirty.insert(DirtyFlags::RESULT_MODELS);
             self.sync_to_ui(ui);
+        }
+    }
+
+    pub fn set_journey_hover_owned(&mut self, idx: usize, inside: bool, ui: &AppWindow) {
+        if inside {
+            self.set_journey_hover(Some(idx), ui);
+        } else if self.hovered_journey_take == Some(idx) {
+            self.set_journey_hover(None, ui);
         }
     }
 
@@ -397,6 +413,14 @@ impl<H: PlatformHost> StudioController<H> {
         self.motion.wake();
         self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::CHARTS));
         self.sync_to_ui(ui);
+    }
+
+    pub fn set_pillar_hover_owned(&mut self, idx: usize, inside: bool, ui: &AppWindow) {
+        if inside {
+            self.set_pillar_hover(Some(idx), ui);
+        } else if self.hovered_pillar == Some(idx) {
+            self.set_pillar_hover(None, ui);
+        }
     }
 
     pub fn set_pillar_hover(&mut self, idx: Option<usize>, ui: &AppWindow) {
@@ -871,7 +895,13 @@ impl<H: PlatformHost> StudioController<H> {
                     self.toggle_inspector(ui);
                 }
             }
-            ShortcutAction::ToggleCompactHero => self.toggle_compact_hero(ui),
+            ShortcutAction::ToggleCompactHero => {
+                if self.active_tab != ResultTab::Journey
+                    && !ui.global::<LayoutState>().get_compact_layout()
+                {
+                    self.toggle_compact_hero(ui);
+                }
+            }
             ShortcutAction::OpenSettings => self.open_settings_view(ui),
             ShortcutAction::OpenAudio => self.request_open_audio(ui),
             ShortcutAction::GoLive => self.enter_live_mode(ui),

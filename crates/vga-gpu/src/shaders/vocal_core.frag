@@ -142,8 +142,9 @@ void drawSatellites(vec2 p, vec2 coreCenter, bool frontPass, inout vec4 acc) {
             float streamIntensity = streamMask * (0.35 + 0.65 * beads) * (0.45 + 0.55 * min(u_energy + 0.25, 1.0)) * dimFactor;
             acc = glowBlend(acc, srgb, streamIntensity * (isHi ? 1.15 : (u_dark > 0.5 ? 0.88 : 0.76)), u_dark);
 
-            // Glass satellite bead + pure-color halo + bidirectional hover spotlight ring!
-            float halo = exp(-ds * ds / max(sr * sr * (isHi ? 8.5 : 5.8), 0.0001)) * dimFactor;
+            // Glass satellite bead + pure-color halo (border-faded to prevent FBO quad edge clipping!) + bidirectional hover spotlight ring
+            float borderFade = invStep(1.0, 0.90, max(abs(p.x), abs(p.y)));
+            float halo = exp(-ds * ds / max(sr * sr * (isHi ? 8.5 : 5.8), 0.0001)) * dimFactor * borderFade;
             float spec = invStep(sr * 0.48, 0.0, length(p - spos - vec2(-sr * 0.28, sr * 0.28)));
             vec3 beadCol = mix(srgb, vec3(1.0), 0.30 + spec * 0.70);
 
@@ -200,10 +201,11 @@ void main() {
     vec4 acc = vec4(0.0);
     float dMix = smoothstep(0.0, 1.0, clamp(u_dark, 0.0, 1.0));
 
-    // 1. Soft optical caustic aura (dark) <-> sunlit rainbow prism cast shadow (light)
+    // 1. Soft optical caustic aura (dark) <-> sunlit rainbow prism cast shadow (light), border-faded to avoid FBO edge cuts
+    float edgeFade = invStep(1.0, 0.88, max(abs(p.x), abs(p.y)));
     if (!isHc) {
         if (dMix > 0.001) {
-            float aura = exp(-rCore * rCore * 3.5) * (0.34 + min(u_energy, 1.2) * 0.36 + u_alert * 0.24) * dMix;
+            float aura = exp(-rCore * rCore * 3.5) * (0.34 + min(u_energy, 1.2) * 0.36 + u_alert * 0.24) * dMix * edgeFade;
             vec3 auraCol = mix(cA, cB, 0.5 + 0.5 * sin(u_time * 0.6 + pCore.x * 2.5));
             if (u_record > 0.05) auraCol = mix(auraCol, gold, u_record * 0.78);
             acc = glowBlend(acc, auraCol, aura, 1.0);
@@ -211,7 +213,7 @@ void main() {
         if (dMix < 0.999) {
             vec2 cOff = pCore - vec2(0.07, -0.09);
             float cDist = length(cOff);
-            float shadow = exp(-cDist * cDist * 5.2) * (0.22 + u_alert * 0.08) * (1.0 - dMix);
+            float shadow = exp(-cDist * cDist * 5.2) * (0.22 + u_alert * 0.08) * (1.0 - dMix) * edgeFade;
             float cAng = dot(cOff, cOff) > 1e-8 ? atan(cOff.y, cOff.x) : 0.0;
             float caustBand = sin(cDist * 18.0 - u_time * 1.4 + cAng * 2.0) * 0.5 + 0.5;
             vec3 prismCast = mix(cA, cB, caustBand);
@@ -417,8 +419,10 @@ void main() {
     // Front-hemisphere satellites (in front of Vocal Core!)
     drawSatellites(p, errOffset, true, acc);
 
-    // Un-premultiply straight RGBA for Slint 1.19 FemtoVG BorrowedOpenGLTexture (0% light halo!)
+    // Un-premultiply straight RGBA for Slint 1.19 FemtoVG BorrowedOpenGLTexture;
+    // fill transparent texels with theme surface tint so bilinear filtering never creates dark Light-mode fringes!
     float outA = clamp(acc.a, 0.0, 1.0);
-    vec3 outRgb = outA > 0.0005 ? clamp(acc.rgb / outA, 0.0, 1.0) : vec3(0.0);
+    vec3 emptyRgb = mix(vec3(0.96, 0.95, 0.93), vec3(0.03, 0.04, 0.06), dMix);
+    vec3 outRgb = outA > 0.0005 ? clamp(acc.rgb / outA, 0.0, 1.0) : emptyRgb;
     fragColor = vec4(outRgb, outA);
 }

@@ -36,7 +36,8 @@ pub use motion::{
 };
 pub use shortcuts::{route_shortcut, ShortcutAction, ShortcutContext};
 pub use software_canvas::{
-    render_observatory_sky, render_pitch_ribbon, render_pitch_ribbon_scaled, render_vocal_core,
+    render_observatory_sky, render_observatory_sky_scaled, render_pitch_ribbon,
+    render_pitch_ribbon_scaled, render_vocal_core,
 };
 pub use theme_sync::{set_theme_alert_blend, set_theme_gpu_atmosphere, sync_resolved_theme};
 pub use ui_model::{

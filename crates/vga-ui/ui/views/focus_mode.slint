@@ -25,7 +25,7 @@ export component FocusModeOverlay inherits Rectangle {
 
     private property <bool> is-mobile: LayoutState.mobile-layout;
     private property <bool> compact: LayoutState.compact-layout;
-    private property <length> orb-sz: is-mobile ? 168px : (root.height < 740px ? 184px : 216px);
+    private property <length> orb-sz: root.height < 480px ? 96px : (is-mobile ? 168px : (root.height < 740px ? 184px : 216px));
     private property <color> verdict-col: ResultState.clip-alert-active
         ? Theme.coral
         : (ResultState.goal-streak-active
@@ -241,7 +241,7 @@ export component FocusModeOverlay inherits Rectangle {
         x: LayoutState.eff-safe-left;
         y: LayoutState.eff-safe-top + 52px;
         width: LayoutState.inner-width;
-        height: max(200px, parent.height - LayoutState.eff-safe-top - LayoutState.eff-safe-bottom - 134px);
+        height: max(110px, parent.height - LayoutState.eff-safe-top - LayoutState.eff-safe-bottom - 134px);
         content-height: max(self.height, focus-col.preferred-height);
 
         focus-col := VerticalLayout {
@@ -259,7 +259,7 @@ export component FocusModeOverlay inherits Rectangle {
                 alignment: center;
                 Rectangle {
                     height: 28px;
-                    width: clip-row.preferred-width + 24px;
+                    width: min(parent.width, clip-row.preferred-width + 24px);
                     border-radius: 14px;
                     background: Theme.high-contrast ? Theme.coral-bg : @linear-gradient(180deg, Theme.coral-bg.brighter(0.10) 0%, Theme.coral-bg.darker(0.08) 100%);
                     border-width: 1px;
@@ -267,7 +267,7 @@ export component FocusModeOverlay inherits Rectangle {
                     clip-row := HorizontalLayout {
                         x: 12px; width: parent.width - 24px; height: parent.height; spacing: 7px; alignment: center;
                         VerticalLayout { alignment: center; StudioIcon { kind: "warning"; size: 13px; tint: Theme.coral; } }
-                        Text { text: I18n.s.clip-alert; font-family: Theme.font-mono; font-size: 11px; font-weight: 700; color: Theme.coral; vertical-alignment: center; }
+                        Text { text: I18n.s.clip-alert; font-family: Theme.font-mono; font-size: 11px; font-weight: 700; color: Theme.coral; vertical-alignment: center; overflow: elide; }
                     }
                 }
             }
@@ -353,6 +353,7 @@ export component FocusModeOverlay inherits Rectangle {
                         font-sz: 10.5px;
                         height: 23px;
                         pad-x: 10px;
+                        max-w: 160px;
                         bg: Theme.floating-pill-bg;
                         fg: Theme.text-secondary;
                         bdr: Theme.border-card;
@@ -413,6 +414,23 @@ export component FocusModeOverlay inherits Rectangle {
                         image-fit: fill;
                         accessible-role: none;
                     }
+
+                    // Crisp JetBrains Mono right-edge Hz markers aligned 1:1 with both GPU & Software gridlines
+                    for mk in [
+                        { lbl: "260",   y-frac: 0.3072 },
+                        { lbl: "165",   y-frac: 0.6036 },
+                        { lbl: "90 Hz", y-frac: 0.8376 },
+                    ]: Text {
+                        visible: parent.width >= 260px;
+                        x: parent.width - self.width - 8px;
+                        y: clamp(parent.height * mk.y-frac - self.height / 2, 2px, max(2px, parent.height - self.height - 2px));
+                        text: mk.lbl;
+                        font-family: Theme.font-mono;
+                        font-size: is-mobile ? 8.5px : 9.5px;
+                        font-weight: 600;
+                        color: Theme.high-contrast ? Theme.text : Theme.muted;
+                        opacity: Theme.high-contrast ? 0.95 : 0.82;
+                    }
                 }
             }
 
@@ -425,7 +443,7 @@ export component FocusModeOverlay inherits Rectangle {
                     property <color> dot-col: sp.accent-kind == 1 ? Theme.female : (sp.accent-kind == 2 ? Theme.male : (sp.accent-kind == 4 ? Theme.mint : (sp.accent-kind == 3 ? Theme.purple-txt : Theme.muted)));
                     property <bool> is-lit: ResultState.hovered-pillar-idx == sp.index || sp-ta.has-hover;
                     height: 26px;
-                    width: sp-row.preferred-width + 16px;
+                    width: min(sp-row.preferred-width + 16px, max(120px, (root.width - 96px) / 5));
                     border-radius: 13px;
                     background: self.is-lit ? Theme.card-selected-grad : Theme.btn-glass-grad;
                     border-width: Theme.high-contrast ? 1.5px : 1px;
@@ -440,7 +458,7 @@ export component FocusModeOverlay inherits Rectangle {
                         spacing: 5px;
                         alignment: center;
                         Text { text: sp.shape; color: sp-pill.dot-col; font-size: 10px; vertical-alignment: center; }
-                        Text { text: sp.label; color: Theme.text-secondary; font-size: 10.5px; font-weight: 600; vertical-alignment: center; }
+                        Text { text: sp.label; color: Theme.text-secondary; font-size: 10.5px; font-weight: 600; vertical-alignment: center; min-width: 0px; overflow: elide; }
                         Text { text: sp.value; font-family: Theme.font-mono; color: Theme.text; font-size: 10.5px; font-weight: 700; vertical-alignment: center; }
                     }
 
@@ -459,7 +477,7 @@ export component FocusModeOverlay inherits Rectangle {
                         property <color> dot-col: ResultState.satellite-pills[i].accent-kind == 1 ? Theme.female : (ResultState.satellite-pills[i].accent-kind == 2 ? Theme.male : (ResultState.satellite-pills[i].accent-kind == 4 ? Theme.mint : (ResultState.satellite-pills[i].accent-kind == 3 ? Theme.purple-txt : Theme.muted)));
                         property <bool> is-lit: ResultState.hovered-pillar-idx == ResultState.satellite-pills[i].index || sp-ta-a.has-hover;
                         height: 25px;
-                        width: sp-row-a.preferred-width + 14px;
+                        width: min(sp-row-a.preferred-width + 14px, max(110px, (root.width - 84px) / 3));
                         border-radius: 12.5px;
                         background: self.is-lit ? Theme.card-selected-grad : Theme.btn-glass-grad;
                         border-width: Theme.high-contrast ? 1.5px : 1px;
@@ -469,7 +487,7 @@ export component FocusModeOverlay inherits Rectangle {
                         sp-row-a := HorizontalLayout {
                             x: 7px; width: parent.width - 14px; height: parent.height; spacing: 5px; alignment: center;
                             Text { text: ResultState.satellite-pills[i].shape; color: sp-pill-a.dot-col; font-size: 10px; vertical-alignment: center; }
-                            Text { text: ResultState.satellite-pills[i].label; color: Theme.text-secondary; font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                            Text { text: ResultState.satellite-pills[i].label; color: Theme.text-secondary; font-size: 10px; font-weight: 600; vertical-alignment: center; min-width: 0px; overflow: elide; }
                             Text { text: ResultState.satellite-pills[i].value; font-family: Theme.font-mono; color: Theme.text; font-size: 10px; font-weight: 700; vertical-alignment: center; }
                         }
                         sp-ta-a := TouchArea {
@@ -485,7 +503,7 @@ export component FocusModeOverlay inherits Rectangle {
                         property <color> dot-col: ResultState.satellite-pills[i].accent-kind == 1 ? Theme.female : (ResultState.satellite-pills[i].accent-kind == 2 ? Theme.male : (ResultState.satellite-pills[i].accent-kind == 4 ? Theme.mint : (ResultState.satellite-pills[i].accent-kind == 3 ? Theme.purple-txt : Theme.muted)));
                         property <bool> is-lit: ResultState.hovered-pillar-idx == ResultState.satellite-pills[i].index || sp-ta-b.has-hover;
                         height: 25px;
-                        width: sp-row-b.preferred-width + 14px;
+                        width: min(sp-row-b.preferred-width + 14px, max(120px, (root.width - 76px) / 2));
                         border-radius: 12.5px;
                         background: self.is-lit ? Theme.card-selected-grad : Theme.btn-glass-grad;
                         border-width: Theme.high-contrast ? 1.5px : 1px;
@@ -495,7 +513,7 @@ export component FocusModeOverlay inherits Rectangle {
                         sp-row-b := HorizontalLayout {
                             x: 7px; width: parent.width - 14px; height: parent.height; spacing: 5px; alignment: center;
                             Text { text: ResultState.satellite-pills[i].shape; color: sp-pill-b.dot-col; font-size: 10px; vertical-alignment: center; }
-                            Text { text: ResultState.satellite-pills[i].label; color: Theme.text-secondary; font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                            Text { text: ResultState.satellite-pills[i].label; color: Theme.text-secondary; font-size: 10px; font-weight: 600; vertical-alignment: center; min-width: 0px; overflow: elide; }
                             Text { text: ResultState.satellite-pills[i].value; font-family: Theme.font-mono; color: Theme.text; font-size: 10px; font-weight: 700; vertical-alignment: center; }
                         }
                         sp-ta-b := TouchArea {
@@ -615,6 +633,7 @@ export component FocusModeOverlay inherits Rectangle {
                     label: is-mobile ? "" : I18n.s.cancel-btn;
                     a11y-label: I18n.s.cancel-btn;
                     tooltip: I18n.s.cancel-btn;
+                    shrinkable: true;
                     min-height: 36px;
                     radius: 18px;
                     pad-x: is-mobile ? 10px : 12px;
@@ -630,6 +649,7 @@ export component FocusModeOverlay inherits Rectangle {
                     icon-sz: 12.5px;
                     label: is-mobile ? "" : (ResultState.is-playing ? I18n.s.pause-btn : I18n.s.play-btn);
                     a11y-label: ResultState.is-playing ? I18n.s.pause-btn : I18n.s.play-btn;
+                    shrinkable: true;
                     tone: ResultState.is-playing ? 2 : 0;
                     min-height: 36px;
                     radius: 18px;
@@ -646,6 +666,7 @@ export component FocusModeOverlay inherits Rectangle {
                     icon-sz: 13.5px;
                     label: I18n.s.goal-short;
                     a11y-label: I18n.s.goal-short;
+                    shrinkable: true;
                     min-height: 36px;
                     radius: 18px;
                     pad-x: 12px;
@@ -663,6 +684,7 @@ export component FocusModeOverlay inherits Rectangle {
                     a11y-label: I18n.s.prompt-mode;
                     tooltip: is-mobile ? I18n.s.prompt-mode : "";
                     has-chevron: !is-mobile;
+                    shrinkable: true;
                     min-height: 36px;
                     radius: 18px;
                     pad-x: 12px;
@@ -675,6 +697,7 @@ export component FocusModeOverlay inherits Rectangle {
                 alignment: center;
                 StudioButton {
                     label: I18n.s.focus-return;
+                    shrinkable: true;
                     min-height: 36px;
                     radius: 18px;
                     pad-x: 13px;

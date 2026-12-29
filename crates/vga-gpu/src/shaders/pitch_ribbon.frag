@@ -6,6 +6,7 @@ uniform float u_dark;
 uniform float u_hc;
 uniform float u_record;
 uniform float u_alert;
+uniform float u_aspect;
 uniform float u_goal_mode; // 0=none, 1=female, 2=male, 3=nonbinary
 uniform vec2 u_goal_band;  // (low_norm, high_norm) in 0..1
 uniform float u_samples[64]; // 0..1 pitch norm, <0 = unvoiced gap
@@ -52,7 +53,9 @@ vec3 pitchHeightColor(float yNorm, float dMix) {
 
 void main() {
     vec2 uv = v_uv;
-    float padX = 0.022;
+    float padX = 0.032;
+    float padRight = 0.072; // Clear space for crisp right-edge Slint 90/165/260 Hz markers + lead beacon
+    float plotW = 1.0 - padX - padRight;
     float padBot = 0.10;
     float padTop = 0.12;
     float plotH = 1.0 - padBot - padTop;
@@ -111,9 +114,9 @@ void main() {
     }
 
     // 3. Catmull-Rom glowing live pitch curve with silky unvoiced gap taper
-    float sx = clamp((uv.x - padX) / (1.0 - padX * 2.0), 0.0, 1.0);
+    float sx = clamp((uv.x - padX) / plotW, 0.0, 1.0);
     float pVal = samplePitchCubic(sx);
-    if (pVal >= 0.0 && uv.x >= padX && uv.x <= 1.0 - padX) {
+    if (pVal >= 0.0 && uv.x >= padX && uv.x <= padX + plotW) {
         float idxF = sx * 63.0;
         int i1 = int(floor(idxF));
         int i2 = min(i1 + 1, 63);
@@ -162,7 +165,11 @@ void main() {
         }
     }
 
-    // 4. Live lead beacon dot on the rightmost voiced sample
+    // Apply horizontal edge vignette to grid/band/curve BEFORE painting the lead beacon dot
+    float edgeFade = smoothstep(0.0, 0.045, uv.x) * invStep(1.0, 0.96, uv.x);
+    acc *= edgeFade;
+
+    // 4. Live lead beacon dot on the rightmost voiced sample (uses real display aspect so dot stays circular!)
     float lastVal = -1.0;
     float lastIdx = 63.0;
     for (int i = 63; i >= 0; i--) {
@@ -173,8 +180,9 @@ void main() {
         }
     }
     if (lastVal >= 0.0) {
-        vec2 tip = vec2(padX + (lastIdx / 63.0) * (1.0 - padX * 2.0), padBot + lastVal * plotH);
-        vec2 dTip = (uv - tip) * vec2(7.0, 1.0);
+        float asp = clamp(u_aspect, 2.5, 14.0);
+        vec2 tip = vec2(padX + (lastIdx / 63.0) * plotW, padBot + lastVal * plotH);
+        vec2 dTip = (uv - tip) * vec2(asp, 1.0);
         float rTip = length(dTip);
         if (isHc) {
             float tipRim = invStep(0.080, 0.048, rTip);
@@ -194,8 +202,8 @@ void main() {
         }
     }
 
-    float edgeFade = smoothstep(0.0, 0.06, uv.x) * invStep(1.0, 0.97, uv.x);
-    float outA = clamp(acc.a * edgeFade, 0.0, 1.0);
-    vec3 outRgb = acc.a > 0.0005 ? clamp(acc.rgb / acc.a, 0.0, 1.0) : vec3(0.0);
+    float outA = clamp(acc.a, 0.0, 1.0);
+    vec3 emptyRgb = mix(vec3(0.96, 0.95, 0.93), vec3(0.03, 0.04, 0.06), dMix);
+    vec3 outRgb = outA > 0.0005 ? clamp(acc.rgb / outA, 0.0, 1.0) : emptyRgb;
     fragColor = vec4(outRgb, outA);
 }

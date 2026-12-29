@@ -470,6 +470,9 @@ impl MotionEngine {
 
     /// Trigger scarce Champagne Gold breakthrough shockwave + 4-point Supernova Comet to Journey (`✦`).
     pub fn trigger_breakthrough(&mut self, origin: [f32; 2], journey_target: [f32; 2], is_gold: bool) {
+        if self.scene.high_contrast || self.scene.glow_scale <= 0.01 {
+            return;
+        }
         self.scene.overlay.shockwave_active = true;
         self.scene.overlay.shockwave_progress = 0.0;
         self.scene.overlay.shockwave_origin = origin;
@@ -683,7 +686,7 @@ pub fn compute_satellites_layout(scene: &VisualSceneState) -> SatelliteProjectio
     for (i, sat) in scene.satellites.iter().take(5).enumerate() {
         let speed_mult = 0.58 + scene.voice_energy.min(1.2) * 0.72 + (i as f32) * 0.14;
         let ang = scene.time_secs * speed_mult + sat.phase_offset;
-        let orbit_rx = 0.66 + (i % 3) as f32 * 0.075;
+        let orbit_rx = 0.62 + (i % 3) as f32 * 0.065;
         let orbit_ry = orbit_rx * 0.44;
         let tilt = (i as f32 - 2.0) * 0.36;
         let lx = ang.cos() * orbit_rx;

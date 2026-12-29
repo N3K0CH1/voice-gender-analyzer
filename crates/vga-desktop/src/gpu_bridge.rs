@@ -27,7 +27,9 @@ impl GpuBridge {
     pub fn attach(ui: &AppWindow, ctrl: &Rc<RefCell<StudioController<DesktopHost>>>) -> Self {
         let shared = Arc::new(Mutex::new(GpuSharedState::default()));
         {
+            let sf = ui.window().scale_factor().max(0.5);
             let mut g = lock_gpu(&shared);
+            g.core_fbo_size = (256.0 * sf).round().clamp(384.0, 1024.0) as u32;
             g.scene = ctrl.borrow().motion.scene.clone();
         }
         let bound_epoch = Rc::new(Cell::new(0u64));

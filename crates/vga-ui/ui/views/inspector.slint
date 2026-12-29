@@ -256,6 +256,8 @@ export component AcousticInspectorDrawer inherits GlassSurface {
                             horizontal-stretch: 1;
                             min-width: 0px;
                             icon-kind: ResultState.is-playing ? "pause" : "play";
+                            icon-sz: 12px;
+                            min-height: 30px;
                             label: ResultState.is-playing ? I18n.s.pause-btn : I18n.s.play-btn;
                             enabled: ResultState.has-audio;
                             tone: ResultState.is-playing ? 2 : 1;
@@ -266,6 +268,8 @@ export component AcousticInspectorDrawer inherits GlassSurface {
                             horizontal-stretch: 1;
                             min-width: 0px;
                             icon-kind: "focus";
+                            icon-sz: 12px;
+                            min-height: 30px;
                             label: I18n.s.focus-title;
                             font-sz: 11px;
                             clicked => { AppActions.toggle-focus-mode(); }
@@ -276,6 +280,7 @@ export component AcousticInspectorDrawer inherits GlassSurface {
                         StudioButton {
                             horizontal-stretch: 1;
                             min-width: 0px;
+                            min-height: 30px;
                             label: I18n.s.copy-report;
                             font-sz: 11px;
                             clicked => { AppActions.copy-report(); }
@@ -284,6 +289,8 @@ export component AcousticInspectorDrawer inherits GlassSurface {
                             horizontal-stretch: 1;
                             min-width: 0px;
                             icon-kind: "export";
+                            icon-sz: 12px;
+                            min-height: 30px;
                             label: "PNG";
                             enabled: ResultState.can-export-report;
                             font-sz: 11px;

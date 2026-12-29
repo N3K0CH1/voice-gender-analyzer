@@ -70,12 +70,7 @@ public class MainActivity extends NativeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        if (Build.VERSION.SDK_INT >= 30) {
-            WindowManager.LayoutParams lp = getWindow().getAttributes();
-            lp.layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-            getWindow().setAttributes(lp);
-        }
+        setupEdgeToEdgeAndCutout();
         Intent launch = getIntent();
         if (savedInstanceState == null
                 && (launch == null || (launch.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0)) {
@@ -87,6 +82,29 @@ public class MainActivity extends NativeActivity {
         if (Build.VERSION.SDK_INT >= 33) {
             backInvokedCallback = Api33BackHelper.register(this);
         }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void setupEdgeToEdgeAndCutout() {
+        try {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            if (Build.VERSION.SDK_INT >= 30) {
+                Api30SystemBarsHelper.setupEdgeToEdge(this);
+            } else {
+                if (Build.VERSION.SDK_INT >= 28) {
+                    Api28CutoutHelper.setupShortEdges(this);
+                }
+                if (Build.VERSION.SDK_INT >= 29) {
+                    Api29ContrastHelper.disableBarContrastScrims(this);
+                }
+                View decor = getWindow().getDecorView();
+                int flags = decor.getSystemUiVisibility()
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+                decor.setSystemUiVisibility(flags);
+            }
+        } catch (Throwable ignored) {}
     }
 
     boolean isNativeLoopReady() {
@@ -188,6 +206,11 @@ public class MainActivity extends NativeActivity {
 
     private void applySystemBarsNow(boolean dark) {
         if (isFinishing() || isDestroyed()) return;
+        try {
+            getWindow().setBackgroundDrawable(
+                new android.graphics.drawable.ColorDrawable(dark ? 0xFF08090D : 0xFFF6F4EE)
+            );
+        } catch (Throwable ignored) {}
         if (Build.VERSION.SDK_INT >= 30) {
             Api30SystemBarsHelper.apply(MainActivity.this, dark);
         } else {
@@ -198,8 +221,12 @@ public class MainActivity extends NativeActivity {
     @SuppressWarnings("deprecation")
     private void applyLegacySystemBars(boolean dark) {
         try {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
             View decor = getWindow().getDecorView();
-            int flags = decor.getSystemUiVisibility();
+            int flags = decor.getSystemUiVisibility()
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
             int lightFlags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             if (Build.VERSION.SDK_INT >= 26) {
                 lightFlags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
@@ -216,8 +243,44 @@ public class MainActivity extends NativeActivity {
         } catch (Throwable ignored) {}
     }
 
+    /** Isolated API 28+ cutout helper (ART-safe on API 24-27). */
+    private static final class Api28CutoutHelper {
+        static void setupShortEdges(final MainActivity act) {
+            try {
+                WindowManager.LayoutParams lp = act.getWindow().getAttributes();
+                lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                act.getWindow().setAttributes(lp);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    /** Isolated API 29+ system-bar contrast scrim helper (ART-safe on API 24-28). */
+    private static final class Api29ContrastHelper {
+        @SuppressWarnings("deprecation")
+        static void disableBarContrastScrims(final MainActivity act) {
+            try {
+                act.getWindow().setStatusBarContrastEnforced(false);
+                act.getWindow().setNavigationBarContrastEnforced(false);
+            } catch (Throwable ignored) {}
+        }
+    }
+
     /** Isolated API 30+ helper so API 24-29 ART never resolves WindowInsetsController. */
     private static final class Api30SystemBarsHelper {
+        @SuppressWarnings("deprecation")
+        static void setupEdgeToEdge(final MainActivity act) {
+            try {
+                act.getWindow().setDecorFitsSystemWindows(false);
+                act.getWindow().setStatusBarContrastEnforced(false);
+                act.getWindow().setNavigationBarContrastEnforced(false);
+                WindowManager.LayoutParams lp = act.getWindow().getAttributes();
+                lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+                act.getWindow().setAttributes(lp);
+            } catch (Throwable ignored) {}
+        }
+
         static void apply(final MainActivity act, final boolean dark) {
             try {
                 // Ensure DecorView exists before requesting WindowInsetsController on cold start

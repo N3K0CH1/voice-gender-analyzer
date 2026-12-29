@@ -198,9 +198,9 @@ export component WelcomeView inherits Rectangle {
         if !is-mobile && !compact: HorizontalLayout {
             alignment: center;
             spacing: 10px;
-            PillBadge { label: "✓ " + I18n.s.trust-offline; bg: Theme.green-bg; fg: Theme.green; bdr: Theme.green.with-alpha(0.45); }
-            PillBadge { label: I18n.s.trust-formats; mono: true; bg: Theme.floating-pill-bg; fg: Theme.text-secondary; bdr: Theme.card-border; }
-            PillBadge { label: I18n.s.trust-pillars; bg: Theme.purple-bg; fg: Theme.purple-txt; bdr: Theme.purple-txt.with-alpha(0.45); }
+            PillBadge { label: "✓ " + I18n.s.trust-offline; max-w: min(260px, max(120px, root.width * 0.30)); bg: Theme.green-bg; fg: Theme.green; bdr: Theme.green.with-alpha(0.45); }
+            PillBadge { label: I18n.s.trust-formats; mono: true; max-w: min(360px, max(160px, root.width * 0.42)); bg: Theme.floating-pill-bg; fg: Theme.text-secondary; bdr: Theme.card-border; }
+            PillBadge { label: I18n.s.trust-pillars; max-w: min(280px, max(120px, root.width * 0.32)); bg: Theme.purple-bg; fg: Theme.purple-txt; bdr: Theme.purple-txt.with-alpha(0.45); }
         }
 
         if is-mobile || compact: VerticalLayout {
@@ -231,7 +231,14 @@ export component WelcomeView inherits Rectangle {
         if !is-mobile && !LayoutState.is-android: HorizontalLayout {
             alignment: center;
             spacing: 8px;
-            Text { text: I18n.s.drop-hint != "" ? (I18n.s.drop-hint + "  ·  " + I18n.s.hint-shortcuts) : I18n.s.hint-shortcuts; color: Theme.muted; font-size: 11px; vertical-alignment: center; }
+            Text {
+                text: I18n.s.drop-hint != "" ? (I18n.s.drop-hint + "  ·  " + I18n.s.hint-shortcuts) : I18n.s.hint-shortcuts;
+                color: Theme.muted;
+                font-size: 11px;
+                vertical-alignment: center;
+                max-width: max(120px, root.width - 150px);
+                overflow: elide;
+            }
             KeyCap { text: "Ctrl+K"; }
             KeyCap { text: "F"; }
         }

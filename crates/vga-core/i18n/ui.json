@@ -1682,22 +1682,22 @@
   {
     "key": "U_F2_AXIS",
     "values": {
-      "en": "F2 (Hz) — Bright / Front  <--->  Back",
-      "de": "F2 (Hz) — Hell / Vorne  <--->  Hinten",
-      "es": "F2 (Hz) — Frontal / Brillante  <--->  Posterior",
-      "fr": "F2 (Hz) — Avant / Clair  <--->  Arrière",
-      "it": "F2 (Hz) — Anteriore / Chiaro  <--->  Posteriore",
-      "pt": "F2 (Hz) — Frontal / Brilhante  <--->  Posterior",
-      "nl": "F2 (Hz) — Voor / Helder  <--->  Achter",
-      "pl": "F2 (Hz) — Przednie / Jasne  <--->  Tylne",
-      "ru": "F2 (Гц) — Передний ряд  <--->  Задний",
-      "ja": "F2 (Hz) — 前舌・明るい  <--->  後舌",
-      "zh": "F2 (Hz) — 明亮 / 前舌  <--->  后舌",
-      "ko": "F2 (Hz) — 밝음 / 전설  <--->  후설",
-      "tr": "F2 (Hz) — Parlak / Ön  <--->  Arka",
-      "uk": "F2 (Гц) — Передні / Яскраві  <--->  Задні",
-      "sv": "F2 (Hz) — Ljus / Främre  <--->  Bakre",
-      "id": "F2 (Hz) — Cerah / Depan  <--->  Belakang"
+      "en": "F2 (Hz) — Bright / Front  ↔  Back",
+      "de": "F2 (Hz) — Hell / Vorne  ↔  Hinten",
+      "es": "F2 (Hz) — Frontal / Brillante  ↔  Posterior",
+      "fr": "F2 (Hz) — Avant / Clair  ↔  Arrière",
+      "it": "F2 (Hz) — Anteriore / Chiaro  ↔  Posteriore",
+      "pt": "F2 (Hz) — Frontal / Brilhante  ↔  Posterior",
+      "nl": "F2 (Hz) — Voor / Helder  ↔  Achter",
+      "pl": "F2 (Hz) — Przednie / Jasne  ↔  Tylne",
+      "ru": "F2 (Гц) — Передний ряд  ↔  Задний",
+      "ja": "F2 (Hz) — 前舌・明るい  ↔  後舌",
+      "zh": "F2 (Hz) — 明亮 / 前舌  ↔  后舌",
+      "ko": "F2 (Hz) — 밝음 / 전설  ↔  후설",
+      "tr": "F2 (Hz) — Parlak / Ön  ↔  Arka",
+      "uk": "F2 (Гц) — Передні / Яскраві  ↔  Задні",
+      "sv": "F2 (Hz) — Ljus / Främre  ↔  Bakre",
+      "id": "F2 (Hz) — Cerah / Depan  ↔  Belakang"
     }
   },
   {

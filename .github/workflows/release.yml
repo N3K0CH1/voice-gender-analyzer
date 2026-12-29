@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to validate/publish (e.g. v3.2.1)'
+        description: 'Release tag to validate/publish (e.g. v3.2.2)'
         required: true
         type: string
       dry_run:

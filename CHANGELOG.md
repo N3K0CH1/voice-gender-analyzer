@@ -4,6 +4,31 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux**, **
 
 ---
 
+## [v3.2.2](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v3.2.2) — 2026-12-29
+
+### Visual Craft, WCAG AAA High Contrast, OpenGL Shaders & Chart Rendering (`vga-tokens`, `vga-gpu`, `vga-charts`, `vga-icon`, `vga-ui`)
+- **WCAG 2.1 AA/AAA Token Contrast & Zero-Flat Light-Mode Craft (`vga-tokens`, `vga-ui`)**:
+  - Lightened High Contrast Light secondary surfaces (`pill_bg`, `pill_hover`, `pill_pressed`, `segment_bg`, `card_selected`) and deepened `[hc.light]` semantic chromatic tokens so every HC Light surface/token pairing passes WCAG AAA `>= 7.0:1` with distinct hover and pressed states; raised standard AA dips (`prism`, `aurora`, `velvet`, `mint`, `mono`) above `4.5:1` and expanded `wcag_aa_and_aaa_contrast_invariants` to verify all 5 atmospheres and all HC surfaces automatically.
+  - Added minimum drop-shadow blur floors on coral `StudioButton`, `ModalCloseBtn`, and `AtmospherePill` (fixing solid unblurred slabs in Porcelain Light and `Glow=None`), softened Light-mode shadows on `KeyCap` and `F2MBar` needle, clamped `F2MBar` large needle cleanly inside track bounds, and guarded HC card `drop-shadow-color` with `transparent`.
+- **OpenGL Shader Crispness, Light-Mode Color Accuracy & Software/GPU Parity (`vga-gpu`, `vga-ui`, `vga-desktop`, `vga-icon`)**:
+  - Fixed Porcelain Light negative CMY star rendering in `starmap.frag` (`lightAbsorb = 1.0 - lightInk`) and preserved purple tint on Light-mode meteor #2; fixed vertical `u_parallax` sign for `atmosphere.frag` & `starmap.frag` and unshifted `mousePool` pointer coordinates.
+  - Added mipmap generation (`GL_LINEAR_MIPMAP_LINEAR`) on `core_target` (`384×384` default, initialized from HiDPI `scale_factor()`), added FBO border fade and tightened satellite orbit radii (`max 0.75`) so hovered halos stay inside FBO bounds, filled zero-alpha texels with theme surface tint to prevent dark edge fringes, widened `pitch_ribbon.frag` (`1520×168`, `u_aspect`, `padRight = 0.072`) so lead beacons are never clipped, and unified Focus Pitch Ribbon `260 / 165 / 90 Hz` `JetBrains Mono` ticks as crisp Slint overlays over both GPU and Software.
+  - Eliminated bar-bloom AA fringe discontinuity at `< 68 px` in `vga-icon`, upgraded desktop window icon resolution from `64` to `128 px`, scaled software `render_observatory_sky_scaled` corner radius to live logical height, and dimmed unmeasured live satellite filaments/halos in `software_canvas/core.rs`.
+- **Chart Typography, Collision Guards & Localization Polish (`vga-charts`, `vga-core/i18n`)**:
+  - Added `'Inter'` fallback to `FontRole::Mono` (fixing `‖` `U+2016` on Android), fixed HiDPI wrapped-text measurement (`measure_wrapped_height_scaled`), added `11.0 → 9.5 pt` tooltip headline shrinking, replaced asymmetric `<--->` with `↔` in `U_F2_AXIS` across all 16 locales, and measured Report Card unmeasured pillar summaries (`> 445 px`) to prevent Turkish/Indonesian clipping.
+  - Stacked Pitch Histogram and Live Monitor headers when tight, shifted Live Monitor band labels clear of the 4 px goal bar, suppressed colliding `U_BAND_N` labels at compact heights, clamped Pitch Timeline & Vowel Space geometry strictly inside plot borders, scaled VTL Ladder / Vowel Space titles and compact ticks, and relaxed Radar `min_rad` on short panes.
+
+### Keyboard Focus, Responsive Layout, Security & Platform Hardening (`vga-ui`, `vga-core`, `vga-desktop`, `android/`, `.github/`)
+- **Focus Integrity, Hover Ownership & Reduced Motion (`vga-ui`)**:
+  - Restored global `kb` shortcut focus whenever modals, popovers, modes, tabs, or Focus Mode transition; trapped `Tab`/`Backtab` inside open modals/popovers; gated `OnboardingModal` keyboard shortcuts when its inline language picker is open and restored focus on `ModalCloseBtn` click.
+  - Added ownership guards to `set_pillar_hover_owned` and `set_journey_hover_owned` so leaving a previous card/row never clears the newly hovered target; gated `ToggleCompactHero` (`H` / `Ctrl+K`) off on Journey tab and compact layouts; kept software Vocal Core animating on compact layouts even when `compact_hero` is enabled; respected Reduced Motion (`high_contrast` / `glow == "none"`) by snapping result animations and suppressing shockwave/supernova FX.
+  - Fixed responsive layout details across compact/mobile views: `ModalShell.fit-h` header accounting, Inspector drawer open-state shadow clipping, frameless outer border z-order over Focus/scrims, `CommandPalette` placeholder clipping, TitleBar `Command Palette` pill padding, Welcome shortcut hint & trust pill bounds, mobile Verdict take selector centering & delta pill caps, landscape `800×360` Focus Mirror dock clearance & pill overflow caps, Voice Journey compact empty-state CTA stacking & high-contrast legend pill, Settings Noise Gate vertical padding, Details tab misleading drag hint removal & uniform `t-scale`, and `AnalyzingOverlay` dynamic height.
+- **Matroska Overflow Guards, Android Edge-to-Edge, Windows 11 & CI (`vga-core`, `vga-desktop`, `android/`, `.github/`)**:
+  - Added `i64::MAX` Cluster Timestamp cap, `cluster_ts + rel_ts` overflow check, universal `SeekHead` `SeekPosition` overflow checks, and `Cues` `CueClusterPosition` (`0xF1`) validation in `crates/vga-core/src/decoders/sanitize/mkv.rs`.
+  - Added Android API 24–34 edge-to-edge system bar opt-in (`setDecorFitsSystemWindows(false)`, display cutout short-edges, contrast scrim disable) and dynamic dark/light window backgrounds in `MainActivity.java`; added Windows 11 `DWMWA_WINDOW_CORNER_PREFERENCE` (`DWMWCP_ROUND`) and cleaned up orphan partial export files on fallback write failure in `vga-desktop/src/platform.rs`; hardened `security.yml` `versionCode` arithmetic for prerelease tags and base-10 parsing.
+
+---
+
 ## [v3.2.1](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v3.2.1) — 2026-12-27
 
 ### Security, Container Pre-Validator & OpenGL Resilience Hardening (`vga-core`, `vga-gpu`, `vga-desktop`, `android/`)

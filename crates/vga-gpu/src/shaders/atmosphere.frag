@@ -95,9 +95,9 @@ void main() {
     float heroPool = exp(-dHero * dHero * mix(2.2, 1.15, u_focus));
     float errVig = smoothstep(0.32, 1.05, length((uv - 0.5) * vec2(1.12, 1.0)));
 
-    // Cursor subtle specular wash
+    // Cursor subtle specular wash (unshifted pUi matches screen cursor coordinates)
     vec2 mp = (vec2(u_mouse.x, 1.0 - u_mouse.y) - 0.5) * vec2(aspect, 1.0);
-    float mousePool = exp(-dot(p - mp, p - mp) * 4.5);
+    float mousePool = exp(-dot(pUi - mp, pUi - mp) * 4.5);
 
     // Scarce Champagne Gold breakthrough ring
     float recWave = 0.0;

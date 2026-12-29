@@ -38,9 +38,13 @@ fn validate_mkv_block_lacing(block: &[u8], cluster_ts: u64) -> bool {
     if p1 + 3 > block.len() {
         return false;
     }
-    // Guard against Symphonia mkv/lacing.rs:72-79 `-i16::MIN` overflow and `cluster_ts - (-rel_ts)` underflow
+    // Guard against Symphonia mkv/lacing.rs:72-79 `-i16::MIN` overflow,
+    // `cluster_ts - (-rel_ts)` underflow, and `cluster_ts + rel_ts` u64 overflow.
     let rel_ts = i16::from_be_bytes([block[p1], block[p1 + 1]]);
-    if rel_ts == i16::MIN || (rel_ts < 0 && ((-rel_ts) as u64) > cluster_ts) {
+    if rel_ts == i16::MIN
+        || (rel_ts < 0 && ((-rel_ts) as u64) > cluster_ts)
+        || (rel_ts > 0 && cluster_ts.checked_add(rel_ts as u64).is_none())
+    {
         return false;
     }
     let flags = block[p1 + 2];
@@ -415,7 +419,8 @@ pub(super) fn validate_ebml_stream(buf: &[u8]) -> bool {
                 track_codec_priv = Some(&buf[p2..child_end]);
             }
             0xE7 => {
-                // Cluster Timestamp (RFC 8794: 0-byte unsigned int decodes to 0)
+                // Cluster Timestamp (RFC 8794: 0-byte unsigned int decodes to 0);
+                // cap to i64::MAX so laced frame duration additions cannot wrap u64 in Symphonia.
                 if dlen > 8 {
                     return false;
                 }
@@ -423,7 +428,25 @@ pub(super) fn validate_ebml_stream(buf: &[u8]) -> bool {
                 for &b in &buf[p2..child_end] {
                     v = (v << 8) | (b as u64);
                 }
+                if v > i64::MAX as u64 {
+                    return false;
+                }
                 cur_cluster_ts = v;
+            }
+            0xF1 => {
+                // CueClusterPosition inside Cues: guard `segment_pos + cluster_position` u64 overflow
+                if dlen > 8 {
+                    return false;
+                }
+                let mut v = 0u64;
+                for &b in &buf[p2..child_end] {
+                    v = (v << 8) | (b as u64);
+                }
+                if let Some(seg_start) = segment_data_start {
+                    if (seg_start as u64).checked_add(v).is_none() {
+                        return false;
+                    }
+                }
             }
             0xA3 | 0xA1 => {
                 // SimpleBlock / Block lacing & rel_ts validation
@@ -454,10 +477,15 @@ pub(super) fn validate_ebml_stream(buf: &[u8]) -> bool {
         }
     }
 
-    // Verify all SeekHead targets parsed by Symphonia demuxer.rs:337-406 point to unique validated Segment children
+    // Verify all SeekHead targets parsed by Symphonia demuxer.rs:337-406:
+    // - Guard `segment_pos + element.position` u64 overflow for EVERY SeekID.
+    // - For core metadata sections (Tracks/Info/Tags/Cues), also verify target exists in seg_children.
     if let Some(seg_start) = segment_data_start {
         let mut seen_seek_targets: HashSet<(u64, u64)> = HashSet::new();
         for (sid, spos) in seek_targets {
+            if (seg_start as u64).checked_add(spos).is_none() {
+                return false;
+            }
             if matches!(sid, 0x1654AE6B | 0x1549A966 | 0x1254C367 | 0x1C53BB6B) {
                 if !seen_seek_targets.insert((sid, spos)) {
                     return false;

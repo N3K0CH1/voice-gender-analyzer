@@ -98,32 +98,55 @@ pub fn render_live_charts_scaled(
     } else {
         measure_text_width_role(&info, info_sz, true, FontRole::Mono)
     };
-    let info_box_w = (info_w + 12.0).min((wf - 28.0).max(40.0));
-    let title_max = if info_w > 0.0 {
-        (wf - 36.0 - info_box_w).max(90.0)
+    let info_box_w = (info_w + 10.0).min((wf - 28.0).max(40.0));
+    let single_avail = if info_w > 0.0 {
+        (wf - 36.0 - info_box_w).max(0.0)
     } else {
-        (wf - 28.0).max(90.0)
+        (wf - 28.0).max(40.0)
     };
-    let title_sz = if measure_text_width_role(title_live, 11.5, true, FontRole::Display) > title_max {
-        10.0
+    let stack_top_hdr =
+        info_w > 0.0 && (single_avail < 110.0 || measure_text_width_role(title_live, 9.5, true, FontRole::Display) > single_avail);
+    let (ty0, th) = if stack_top_hdr {
+        ((ty0 + 13.0).min(half_h - 24.0), (th - 13.0).max(24.0))
     } else {
-        11.5
+        (ty0, th)
     };
-    draw_text_role_c(&mut c, title_live, 14.0, 10.0, title_max, title_sz, true, FontRole::Display, pal.text, 255, TextAlign::Left);
-    if !info.is_empty() {
-        draw_text_role_c(
-            &mut c,
-            &info,
-            wf - 14.0 - info_box_w,
-            11.0,
-            info_box_w,
-            info_sz,
-            true,
-            FontRole::Mono,
-            pal.mint,
-            255,
-            TextAlign::Right,
-        );
+    if stack_top_hdr {
+        let full_w = (wf - 28.0).max(40.0);
+        let title_sz = if measure_text_width_role(title_live, 11.0, true, FontRole::Display) <= full_w {
+            11.0
+        } else if measure_text_width_role(title_live, 10.0, true, FontRole::Display) <= full_w {
+            10.0
+        } else {
+            9.0
+        };
+        draw_text_role_c(&mut c, title_live, 14.0, 5.0, full_w, title_sz, true, FontRole::Display, pal.text, 255, TextAlign::Left);
+        draw_text_role_c(&mut c, &info, 14.0, 20.0, full_w, info_sz.min(9.5), true, FontRole::Mono, pal.mint, 255, TextAlign::Right);
+    } else {
+        let title_max = single_avail.max(24.0);
+        let title_sz = if measure_text_width_role(title_live, 11.5, true, FontRole::Display) <= title_max {
+            11.5
+        } else if measure_text_width_role(title_live, 10.0, true, FontRole::Display) <= title_max {
+            10.0
+        } else {
+            9.5
+        };
+        draw_text_role_c(&mut c, title_live, 14.0, 10.0, title_max, title_sz, true, FontRole::Display, pal.text, 255, TextAlign::Left);
+        if !info.is_empty() {
+            draw_text_role_c(
+                &mut c,
+                &info,
+                wf - 14.0 - info_box_w,
+                11.0,
+                info_box_w,
+                info_sz,
+                true,
+                FontRole::Mono,
+                pal.mint,
+                255,
+                TextAlign::Right,
+            );
+        }
     }
 
     c.fill_round_rect(ml, ty0, pw, th, 5.0, pal.chart_bg.opaque());
@@ -215,7 +238,9 @@ pub fn render_live_charts_scaled(
         }
     }
 
-    // Paint band micro-labels & active target badge AFTER gridlines/traces so labels remain unoccluded
+    // Paint band micro-labels & active target badge AFTER gridlines/traces so labels remain unoccluded.
+    // Offset left labels past the 4px goal indicator bar (ml + 8.0) and right-align U_BAND_N (or
+    // hide if compact height would collide vertically with U_BAND_M).
     let chip_bg = pal.chart_bg.color(if pal.high_contrast {
         255
     } else if pal.dark {
@@ -223,22 +248,32 @@ pub fn render_live_charts_scaled(
     } else {
         225
     });
-    let draw_band_lbl = |c: &mut Canvas<'_>, txt: &str, ly: f32, fsz: f32, col: Rgb| {
-        let max_w = (pw - 14.0).clamp(24.0, 220.0);
+    let draw_band_lbl = |c: &mut Canvas<'_>, txt: &str, ly: f32, fsz: f32, col: Rgb, align_right: bool| {
+        let max_w = (pw - 18.0).clamp(24.0, 220.0);
         let lbl_w = measure_text_width(txt, fsz, true).min(max_w);
+        let chip_w = (lbl_w + 6.0).min((pw - 14.0).max(20.0));
+        let chip_x = if align_right {
+            (ml + pw - chip_w - 6.0).max(ml + 8.0)
+        } else {
+            ml + 8.0
+        };
         if let Some((_, _, _, _, bx, by, _)) = &target_badge_info {
             let y_overlap = (ly + 13.0) > *by && ly < (*by + 19.0);
-            if y_overlap && (ml + 7.0 + lbl_w + 6.0) > *bx {
+            if y_overlap && (chip_x + chip_w + 4.0) > *bx && chip_x < (*bx + (pw - 16.0).max(48.0)) {
                 return;
             }
         }
-        let chip_w = (lbl_w + 6.0).min((pw - 12.0).max(20.0));
-        c.fill_round_rect(ml + 4.0, ly - 1.0, chip_w, fsz + 3.5, 3.0, chip_bg);
-        draw_text_scaled(c.pm, c.scale, txt, ml + 7.0, ly, max_w, fsz, true, col, 255, TextAlign::Left, false);
+        c.fill_round_rect(chip_x, ly - 1.0, chip_w, fsz + 3.5, 3.0, chip_bg);
+        draw_text_scaled(c.pm, c.scale, txt, chip_x + 3.0, ly, max_w, fsz, true, col, 255, TextAlign::Left, false);
     };
-    draw_band_lbl(&mut c, ui_str(li, U_BAND_F), yf_hi + 3.0, 9.0, pal.female);
-    draw_band_lbl(&mut c, ui_str(li, U_BAND_N), yn_hi + 1.0, 8.8, pal.overlap);
-    draw_band_lbl(&mut c, ui_str(li, U_BAND_M), (ym_lo - 14.0).max(ty0 + 2.0), 9.0, pal.male);
+    let ly_f = yf_hi + 3.0;
+    let ly_n = yn_hi + 1.0;
+    let ly_m = (ym_lo - 14.0).max(ty0 + 2.0);
+    draw_band_lbl(&mut c, ui_str(li, U_BAND_F), ly_f, 9.0, pal.female, false);
+    if ly_m >= ly_n + 13.0 {
+        draw_band_lbl(&mut c, ui_str(li, U_BAND_N), ly_n, 8.8, pal.overlap, true);
+    }
+    draw_band_lbl(&mut c, ui_str(li, U_BAND_M), ly_m, 9.0, pal.male, false);
 
     if let Some((_, _, bcol, badge, bx, by, max_bw)) = target_badge_info {
         crate::text::draw_pill_badge_clamped_c(
@@ -259,7 +294,16 @@ pub fn render_live_charts_scaled(
     // --- BOTTOM: Real-Time % Female vs. % Male ---
     let by0 = (ty0 + th + 28.0).max(half_h + 34.0);
     let bh = (hf - by0 - 12.0).max(16.0);
-    draw_text_role_c(&mut c, ui_str(li, U_CHART_LIVE_PROB), 14.0, (by0 - 22.0).max(ty0 + th + 4.0), (wf - 28.0).max(40.0), 11.5, true, FontRole::Display, pal.text, 255, TextAlign::Left);
+    let prob_title = ui_str(li, U_CHART_LIVE_PROB);
+    let prob_max_w = (wf - 28.0).max(40.0);
+    let prob_fs = if measure_text_width_role(prob_title, 11.5, true, FontRole::Display) <= prob_max_w {
+        11.5
+    } else if measure_text_width_role(prob_title, 10.0, true, FontRole::Display) <= prob_max_w {
+        10.0
+    } else {
+        9.0
+    };
+    draw_text_role_c(&mut c, prob_title, 14.0, (by0 - 22.0).max(ty0 + th + 4.0), prob_max_w, prob_fs, true, FontRole::Display, pal.text, 255, TextAlign::Left);
 
     c.fill_round_rect(ml, by0, pw, bh, 5.0, pal.chart_bg.opaque());
     c.stroke_round_rect(ml, by0, pw, bh, 5.0, pal.grid.opaque(), 1.0);

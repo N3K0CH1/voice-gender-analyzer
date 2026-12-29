@@ -10,7 +10,12 @@ pub(crate) struct OffscreenTarget {
 }
 
 impl OffscreenTarget {
-    pub(crate) unsafe fn create(gl: &glow::Context, width: u32, height: u32) -> Result<Self, String> {
+    pub(crate) unsafe fn create(
+        gl: &glow::Context,
+        width: u32,
+        height: u32,
+        mipmapped: bool,
+    ) -> Result<Self, String> {
         unsafe {
             let tex = gl.create_texture().map_err(|e| format!("gl tex: {e}"))?;
             gl.bind_texture(glow::TEXTURE_2D, Some(tex));
@@ -28,7 +33,11 @@ impl OffscreenTarget {
             gl.tex_parameter_i32(
                 glow::TEXTURE_2D,
                 glow::TEXTURE_MIN_FILTER,
-                glow::LINEAR as i32,
+                if mipmapped {
+                    glow::LINEAR_MIPMAP_LINEAR as i32
+                } else {
+                    glow::LINEAR as i32
+                },
             );
             gl.tex_parameter_i32(
                 glow::TEXTURE_2D,
@@ -45,6 +54,9 @@ impl OffscreenTarget {
                 glow::TEXTURE_WRAP_T,
                 glow::CLAMP_TO_EDGE as i32,
             );
+            if mipmapped {
+                gl.generate_mipmap(glow::TEXTURE_2D);
+            }
 
             let fbo = match gl.create_framebuffer() {
                 Ok(f) => f,

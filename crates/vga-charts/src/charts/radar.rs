@@ -64,12 +64,20 @@ fn draw_radar_static(
         1 => ui_str(li, U_RADAR_SUB_M),
         _ => ui_str(li, U_RADAR_SUB_NB),
     };
+    let compact_h = h < 160.0;
     draw_text_role_c(c, title, x + 8.0, y + 8.0, w - 16.0, 13.0, true, FontRole::Display, pal.text, 255, TextAlign::Center);
-    draw_text_c(c, sub, x + 8.0, y + 25.0, w - 16.0, 10.5, false, pal.muted, TextAlign::Center);
+    if !compact_h {
+        draw_text_c(c, sub, x + 8.0, y + 25.0, w - 16.0, 10.5, false, pal.muted, TextAlign::Center);
+    }
 
     let cx = x + w * 0.5;
-    let cy = y + 54.0 + (h - 68.0) * 0.53;
-    let rad = ((w - 160.0) * 0.5).min((h - 104.0) * 0.47).clamp(36.0, 100.0);
+    let cy = if compact_h {
+        y + 36.0 + (h - 50.0) * 0.52
+    } else {
+        y + 54.0 + (h - 68.0) * 0.53
+    };
+    let min_rad = if compact_h { 20.0 } else { 36.0 };
+    let rad = ((w - 160.0) * 0.5).min((h - if compact_h { 76.0 } else { 104.0 }) * 0.47).clamp(min_rad, 100.0);
 
     let mut vals = [0.08f32; 5];
     let mut disp_pct = [None; 5];

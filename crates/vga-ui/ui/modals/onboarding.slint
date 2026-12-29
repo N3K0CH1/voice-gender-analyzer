@@ -33,6 +33,15 @@ export component OnboardingModal inherits Rectangle {
                 }
                 return accept;
             }
+            if (ModalState.show-onboarding-lang-menu) {
+                if (ev.text == Key.DownArrow || ev.text == Key.Tab
+                    || ev.text == Key.UpArrow || ev.text == Key.Backtab
+                    || ev.text == "1" || ev.text == "2" || ev.text == "3" || ev.text == "0"
+                    || ev.text == Key.Return || ev.text == Key.Space) {
+                    return accept;
+                }
+                return reject;
+            }
             if (ev.text == Key.DownArrow || ev.text == Key.Tab) {
                 root.kb-idx = mod(root.kb-idx + 1, 4);
                 return accept;
@@ -117,6 +126,7 @@ export component OnboardingModal inherits Rectangle {
             clicked => {
                 ModalState.show-onboarding-lang-menu = false;
                 ModalState.show-onboarding = false;
+                root.focus-restored();
             }
         }
     }
@@ -177,7 +187,9 @@ export component OnboardingModal inherits Rectangle {
         transform-scale: Theme.motion-enabled ? (card-ta.pressed ? 0.985 : (card-ta.has-hover ? 1.008 : 1.0)) : 1.0;
         drop-shadow-blur: Theme.high-contrast ? 0px : ((is-sel || is-kb || card-ta.has-hover) ? 14px : 5px);
         drop-shadow-offset-y: Theme.high-contrast ? 0px : 3px;
-        drop-shadow-color: (is-sel || is-kb) ? item.col.with-alpha(Theme.dark ? 0.34 : 0.22) : Theme.card-shadow-color;
+        drop-shadow-color: Theme.high-contrast
+            ? transparent
+            : ((is-sel || is-kb) ? item.col.with-alpha(Theme.dark ? 0.34 : 0.22) : Theme.card-shadow-color);
         min-height: is-mobile ? 76px : 70px * Theme.scale;
         animate transform-scale { duration: Theme.motion-enabled ? 140ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
         accessible-role: button;
@@ -265,6 +277,7 @@ export component OnboardingModal inherits Rectangle {
         alignment: center;
         StudioButton {
             label: I18n.s.onb-skip != "" ? I18n.s.onb-skip : "Skip — Neutral Acoustic Analysis";
+            shrinkable: true;
             fg: (onb-kb.has-focus && root.kb-idx == 3) ? Theme.text : Theme.text-secondary;
             bdr: (onb-kb.has-focus && root.kb-idx == 3) ? Theme.accent-a : Theme.card-border;
             tone: (onb-kb.has-focus && root.kb-idx == 3) ? 7 : 0;

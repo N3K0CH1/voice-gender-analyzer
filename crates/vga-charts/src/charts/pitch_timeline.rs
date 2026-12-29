@@ -243,7 +243,7 @@ fn draw_pitch_timeline_static(
             continue;
         }
         let cx = x_of(p.t);
-        let cy = y_of(p.f0);
+        let cy = y_of(p.f0).clamp(py0 + 2.5, py0 + ph - 2.5);
         let zi = zone_idx(p.f0);
         let linked_prev = k > 0
             && pts[k - 1].t.is_finite()
@@ -255,7 +255,10 @@ fn draw_pitch_timeline_static(
             if prev_drawn == Some((k - 1, zi)) {
                 pb_zone[zi].line_to(cx, cy);
             } else {
-                pb_zone[zi].move_to(x_of(pts[k - 1].t), y_of(pts[k - 1].f0));
+                pb_zone[zi].move_to(
+                    x_of(pts[k - 1].t),
+                    y_of(pts[k - 1].f0).clamp(py0 + 2.5, py0 + ph - 2.5),
+                );
                 pb_zone[zi].line_to(cx, cy);
             }
             prev_drawn = Some((k, zi));
@@ -325,23 +328,6 @@ fn draw_pitch_timeline_static(
         15.0,
         max_pill_w,
     );
-    let nb_txt = ui_str(li, U_BAND_N);
-    let nb_w_est = (measure_text_width(nb_txt, 9.5, true) + 12.0).min((pw - 12.0).max(32.0));
-    let nb_x0 = (px0 + pw - nb_w_est - 6.0).max(px0 + 6.0);
-    let nb_y0 = yn_hi + 1.0;
-    let nb_w = crate::text::draw_pill_badge_clamped_c(
-        c,
-        nb_x0,
-        nb_y0,
-        nb_txt,
-        9.5,
-        pill_bg,
-        Some(pal.overlap.color(band_bdr_a)),
-        pal.overlap,
-        6.0,
-        15.0,
-        max_pill_w,
-    );
     let mb_x0 = px0 + 6.0;
     let mb_y0 = (ym_lo - 18.0).max(py0 + 4.0);
     let mb_w = crate::text::draw_pill_badge_clamped_c(
@@ -357,9 +343,31 @@ fn draw_pitch_timeline_static(
         15.0,
         max_pill_w,
     );
+    let nb_txt = ui_str(li, U_BAND_N);
+    let nb_w_est = (measure_text_width(nb_txt, 9.5, true) + 12.0).min((pw - 12.0).max(32.0));
+    let nb_x0 = (px0 + pw - nb_w_est - 6.0).max(px0 + 6.0);
+    let nb_y0 = yn_hi + 1.0;
+    let nb_hits_mb = nb_x0 < (mb_x0 + mb_w + 4.0) && (nb_y0 + 16.0) > mb_y0;
+    let nb_w = if !nb_hits_mb {
+        crate::text::draw_pill_badge_clamped_c(
+            c,
+            nb_x0,
+            nb_y0,
+            nb_txt,
+            9.5,
+            pill_bg,
+            Some(pal.overlap.color(band_bdr_a)),
+            pal.overlap,
+            6.0,
+            15.0,
+            max_pill_w,
+        )
+    } else {
+        0.0
+    };
     let band_rects = [
         (fb_x0, fb_y0, fb_x0 + fb_w, fb_y0 + 15.0),
-        (nb_x0, nb_y0, nb_x0 + nb_w, nb_y0 + 15.0),
+        (nb_x0, nb_y0, nb_x0 + nb_w, nb_y0 + if nb_w > 0.0 { 15.0 } else { 0.0 }),
         (mb_x0, mb_y0, mb_x0 + mb_w, mb_y0 + 15.0),
     ];
 

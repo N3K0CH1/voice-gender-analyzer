@@ -54,7 +54,16 @@ fn draw_vtl_ladder_core(
     pal: ThemePalette,
 ) -> (f32, f32, f32) {
     let li = lang_idx(lang);
-    draw_text_role_c(c, ui_str(li, U_CHART_RES), x + 14.0, y + 9.0, (w - 28.0).max(40.0), 12.5, true, FontRole::Display, pal.text, 255, TextAlign::Left);
+    let title = ui_str(li, U_CHART_RES);
+    let title_max = (w - 28.0).max(40.0);
+    let title_fs = if measure_text_width_role(title, 12.5, true, FontRole::Display) <= title_max {
+        12.5
+    } else if measure_text_width_role(title, 11.0, true, FontRole::Display) <= title_max {
+        11.0
+    } else {
+        10.0
+    };
+    draw_text_role_c(c, title, x + 14.0, y + 9.0, title_max, title_fs, true, FontRole::Display, pal.text, 255, TextAlign::Left);
 
     let ml = 48.0f32;
     let mr = 24.0f32;
@@ -65,9 +74,10 @@ fn draw_vtl_ladder_core(
     let vals = [res.f1_median, res.f2_median, res.f3_median, res.f4_median];
 
     let compact_rows = row_h < 44.0;
+    let tight_rows = row_h < 34.0;
     let norm_fs = if compact_rows { 8.5 } else { 9.5 };
     let you_fs = if compact_rows { 9.0 } else { 10.0 };
-    let norm_dy = if compact_rows { 15.0 } else { 20.0 };
+    let norm_dy = if compact_rows { 14.0 } else { 20.0 };
     let you_dy = if compact_rows { 6.5 } else { 9.0 };
 
     for (i, &(lbl, m_norm, f_norm, max_hz)) in FORMANT_NORMS.iter().enumerate() {
@@ -84,8 +94,10 @@ fn draw_vtl_ladder_core(
         c.fill_circle(xm, cy, 4.5, pal.male.opaque());
         c.fill_circle(xf, cy, 4.5, pal.female.opaque());
 
-        draw_text_role_c(c, &format!("M:{m_norm:.0}"), xm - 66.0, cy - norm_dy, 64.0, norm_fs, true, FontRole::Mono, pal.male, 255, TextAlign::Right);
-        draw_text_role_c(c, &format!("F:{f_norm:.0}"), xf + 4.0, cy - norm_dy, 64.0, norm_fs, true, FontRole::Mono, pal.female, 255, TextAlign::Left);
+        if !tight_rows {
+            draw_text_role_c(c, &format!("M:{m_norm:.0}"), xm - 66.0, cy - norm_dy, 64.0, norm_fs, true, FontRole::Mono, pal.male, 255, TextAlign::Right);
+            draw_text_role_c(c, &format!("F:{f_norm:.0}"), xf + 4.0, cy - norm_dy, 64.0, norm_fs, true, FontRole::Mono, pal.female, 255, TextAlign::Left);
+        }
 
         if val.is_finite() && val > 0.0 {
             let xu = tx0 + ((val / max_hz) as f32).clamp(0.0, 1.0) * tw;
@@ -118,11 +130,23 @@ fn draw_vtl_ladder_core(
     } else {
         0.0
     };
+    let vtl_sub = ui_str(li, U_VTL_SUB);
     if dock_pill_above {
         let sub_max_w = (w - 28.0 - pill_bw - 10.0).max(40.0);
-        draw_text_role_c(c, ui_str(li, U_VTL_SUB), x + 14.0, vy, sub_max_w, 10.5, true, FontRole::Display, pal.text, 255, TextAlign::Left);
+        let sub_fs = if measure_text_width_role(vtl_sub, 10.5, true, FontRole::Display) <= sub_max_w {
+            10.5
+        } else {
+            9.5
+        };
+        draw_text_role_c(c, vtl_sub, x + 14.0, vy, sub_max_w, sub_fs, true, FontRole::Display, pal.text, 255, TextAlign::Left);
     } else {
-        draw_text_role_c(c, ui_str(li, U_VTL_SUB), x + 14.0, vy, (w - 28.0).max(40.0), 11.0, true, FontRole::Display, pal.text, 255, TextAlign::Center);
+        let sub_max_w = (w - 28.0).max(40.0);
+        let sub_fs = if measure_text_width_role(vtl_sub, 11.0, true, FontRole::Display) <= sub_max_w {
+            11.0
+        } else {
+            9.5
+        };
+        draw_text_role_c(c, vtl_sub, x + 14.0, vy, sub_max_w, sub_fs, true, FontRole::Display, pal.text, 255, TextAlign::Center);
     }
     c.fill_round_rect(vx0, bar_y, vw, bar_h, 7.0, pal.chart_bg.opaque());
     let x_vtl = |cm: f64| -> f32 { vx0 + (((cm - 13.0) / 6.0).clamp(0.0, 1.0) as f32) * vw };
@@ -137,10 +161,11 @@ fn draw_vtl_ladder_core(
     c.stroke_round_rect(vx0, bar_y, vw, bar_h, 7.0, pal.grid.opaque(), 1.0);
 
     let narrow_ticks = vw < 240.0;
+    let ultra_narrow_ticks = vw < 200.0;
     for (ti, cm_i) in [135, 145, 155, 165, 175, 185].iter().enumerate() {
         let cm = *cm_i as f64 / 10.0;
         let gx = x_vtl(cm);
-        let t_lbl = if narrow_ticks && ti != 0 && ti != 5 {
+        let t_lbl = if ultra_narrow_ticks || (narrow_ticks && ti != 0 && ti != 5) {
             format!("{cm:.1}")
         } else {
             format!("{cm:.1} cm")

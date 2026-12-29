@@ -314,8 +314,11 @@ pub fn write_export_file(
             opts.custom_flags(libc::O_NOFOLLOW);
             match opts.open(&candidate) {
                 Ok(mut f) => {
-                    f.write_all(bytes)?;
-                    f.flush()?;
+                    if let Err(e) = f.write_all(bytes).and_then(|()| f.flush()) {
+                        drop(f);
+                        let _ = std::fs::remove_file(&candidate);
+                        return Err(e);
+                    }
                     return Ok(candidate);
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -734,6 +737,15 @@ pub fn sync_windows_dark_titlebar(window: &slint::Window, dark: bool) -> bool {
                             std::mem::size_of::<i32>() as u32,
                         );
                     }
+                    // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2 (Windows 11 rounded corners;
+                    // harmlessly ignored on Windows 10 where attribute 33 returns E_INVALIDARG).
+                    let round_pref: i32 = 2;
+                    let _ = DwmSetWindowAttribute(
+                        hwnd,
+                        33,
+                        (&round_pref as *const i32).cast(),
+                        std::mem::size_of::<i32>() as u32,
+                    );
                 }
                 applied = true;
             }

@@ -248,7 +248,7 @@ pub fn render_report_card_png(
         let pt = build_pillar_text(res, i, lang, expl_mode);
         let summary_str = if r.scores.has_prob[i] {
             pt.measured_summary.as_str()
-        } else if measure_text_width(&pt.measured_summary, 11.0, false) > 440.0 {
+        } else if crate::text::measure_text_width_role(&pt.measured_summary, 10.5, false, FontRole::Mono) > 445.0 {
             ui_str(li, U_NOT_MEASURED)
         } else {
             pt.measured_summary.as_str()

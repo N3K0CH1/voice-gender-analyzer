@@ -688,8 +688,10 @@ impl<H: PlatformHost> StudioController<H> {
                     });
 
                     // Defer breakthrough shockwave + Supernova Comet by 1 layout tick so `orb_center`
-                    // settles onto the Result view's Vocal Core before firing!
-                    if is_breakthrough || self.take_ring.len() >= 2 {
+                    // settles onto the Result view's Vocal Core before firing (skipped under Reduced Motion)!
+                    let reduced_motion =
+                        self.prefs.high_contrast || self.prefs.glow_intensity == "none";
+                    if !reduced_motion && (is_breakthrough || self.take_ring.len() >= 2) {
                         self.pending_breakthrough = Some(is_breakthrough);
                         self.motion.wake();
                     }
@@ -704,7 +706,9 @@ impl<H: PlatformHost> StudioController<H> {
                     self.mode = StudioMode::Result;
                     ui.invoke_scroll_content_top();
                 }
-                self.anim_result_t = if is_reanalysis { 1.0 } else { 0.0 };
+                let reduced_motion =
+                    self.prefs.high_contrast || self.prefs.glow_intensity == "none";
+                self.anim_result_t = if is_reanalysis || reduced_motion { 1.0 } else { 0.0 };
                 ui.global::<ModalState>().invoke_close_popovers();
                 self.dirty.insert(
                     DirtyFlags::PREFS

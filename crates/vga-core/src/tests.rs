@@ -2769,3 +2769,53 @@ fn test_v321_extensible_wav_chunk_order_mp4_mkv_and_summary_scrub() {
         );
     }
 }
+
+#[cfg(feature = "full-codecs")]
+#[test]
+fn test_v322_mkv_overflow_guards() {
+    // 1. Cluster Timestamp (0xE7) > i64::MAX must reject as MalformedContainer
+    let mut mkv_ts = valid_mkv_ebml();
+    mkv_ts.extend_from_slice(&[
+        0x18, 0x53, 0x80, 0x67, 0xFF, // Segment (unknown size)
+        0x1F, 0x43, 0xB6, 0x75, 0x8A, // Cluster (len 10)
+        0xE7, 0x88,                   // Timestamp (8 bytes)
+        0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // i64::MAX + 1
+    ]);
+    assert_eq!(
+        decode_memory_file(&mkv_ts, "cluster_ts_i64_ovf.mkv").unwrap_err(),
+        crate::VgaError::MalformedContainer
+    );
+
+    // 2. Non-core SeekHead entry (Chapters 0x1043A770) with SeekPosition u64::MAX must reject
+    let mut mkv_seek = valid_mkv_ebml();
+    let seek_entry: &[u8] = &[
+        0x53, 0xAB, 0x84, 0x10, 0x43, 0xA7, 0x70, // SeekID = Chapters (non-core)
+        0x53, 0xAC, 0x88, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // SeekPosition = u64::MAX
+    ];
+    let mut seek_elem = vec![0x4D, 0xBB, 0x80 | (seek_entry.len() as u8)];
+    seek_elem.extend_from_slice(seek_entry);
+    mkv_seek.extend_from_slice(&[0x18, 0x53, 0x80, 0x67, 0xFF]);
+    mkv_seek.extend_from_slice(&[0x11, 0x4D, 0x9B, 0x74, 0x80 | (seek_elem.len() as u8)]);
+    mkv_seek.extend_from_slice(&seek_elem);
+    assert_eq!(
+        decode_memory_file(&mkv_seek, "seek_noncore_ovf.mkv").unwrap_err(),
+        crate::VgaError::MalformedContainer
+    );
+
+    // 3. Cues CueClusterPosition (0xF1) overflowing segment_start + pos must reject
+    let mut mkv_cues = valid_mkv_ebml();
+    let cue_track_pos: &[u8] = &[
+        0xF1, 0x88, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // CueClusterPosition = u64::MAX
+    ];
+    let mut cue_pt = vec![0xB7, 0x80 | (cue_track_pos.len() as u8)];
+    cue_pt.extend_from_slice(cue_track_pos);
+    let mut cues = vec![0xBB, 0x80 | (cue_pt.len() as u8)];
+    cues.extend_from_slice(&cue_pt);
+    mkv_cues.extend_from_slice(&[0x18, 0x53, 0x80, 0x67, 0xFF]);
+    mkv_cues.extend_from_slice(&[0x1C, 0x53, 0xBB, 0x6B, 0x80 | (cues.len() as u8)]);
+    mkv_cues.extend_from_slice(&cues);
+    assert_eq!(
+        decode_memory_file(&mkv_cues, "cues_pos_ovf.mkv").unwrap_err(),
+        crate::VgaError::MalformedContainer
+    );
+}

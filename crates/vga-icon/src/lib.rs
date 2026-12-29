@@ -297,7 +297,7 @@ fn sample_icon(
                 let span = BAR_HH[i] - BAR_R;
                 let dy = (y - 32.0).abs() - span;
                 let bd = dx.hypot(dy.max(0.0)) - BAR_R;
-                if bd > -0.5 && bd < 10.5 {
+                if bd > -(inv * 0.55).max(0.5) && bd < 10.5 {
                     let d_pos = bd.max(0.0);
                     let tight = (-(d_pos / 2.0).powi(2)).exp() * 0.34;
                     let wide = (-(d_pos / 6.5).powi(2)).exp() * 0.14;

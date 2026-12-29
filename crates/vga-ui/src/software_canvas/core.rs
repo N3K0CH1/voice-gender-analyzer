@@ -54,13 +54,16 @@ fn draw_satellites_pass(
             + if sat.highlighted { 2.2 } else { 0.0 })
         .clamp(2.5, half_extent * 0.14);
 
-        let dim: f32 = if any_hover && !sat.highlighted {
+        let mut dim: f32 = if any_hover && !sat.highlighted {
             0.38
         } else if !is_front {
             0.68
         } else {
             1.0
         };
+        if !hc && !sat.measured {
+            dim *= 0.48;
+        }
 
         let s_rgb = if hc {
             if !sat.measured {
@@ -162,13 +165,7 @@ fn draw_satellites_pass(
         // Satellite jewel orb body
         if let Some(dot) = PathBuilder::from_circle(sx, sy, sat_r) {
             let mut dp = Paint { anti_alias: true, ..Paint::default() };
-            let body_a = if hc {
-                255.0
-            } else if sat.measured {
-                248.0 * dim
-            } else {
-                125.0 * dim
-            };
+            let body_a = if hc { 255.0 } else { 248.0 * dim };
             dp.set_color(Color::from_rgba8(
                 s_rgb[0],
                 s_rgb[1],

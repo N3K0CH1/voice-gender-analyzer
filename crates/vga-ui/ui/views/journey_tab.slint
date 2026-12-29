@@ -73,7 +73,7 @@ component JourneyTakeRow inherits Rectangle {
     row-ta := TouchArea {
         mouse-cursor: pointer;
         changed has-hover => {
-            AppActions.journey-hover-take(self.has-hover ? item.index : -1);
+            AppActions.journey-hover-take(item.index, self.has-hover);
         }
         clicked => { AppActions.select-take(item.index); }
     }
@@ -255,6 +255,8 @@ export component JourneyTab inherits VerticalLayout {
             spacing: 10px;
 
             HorizontalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
                 spacing: 10px;
                 alignment: start;
                 Text {
@@ -264,6 +266,8 @@ export component JourneyTab inherits VerticalLayout {
                     font-weight: 700;
                     color: Theme.text;
                     vertical-alignment: center;
+                    min-width: 0px;
+                    overflow: elide;
                 }
                 VerticalLayout {
                     alignment: center;
@@ -281,6 +285,7 @@ export component JourneyTab inherits VerticalLayout {
 
             StudioButton {
                 label: PrefsState.show-journey-sky ? I18n.s.journey-hide-sky : I18n.s.journey-show-sky;
+                shrinkable: true;
                 min-height: 28px;
                 pad-x: 11px;
                 font-sz: 11px;
@@ -340,9 +345,9 @@ export component JourneyTab inherits VerticalLayout {
             height: 22px;
             width: min(parent.width - 24px, sky-leg.preferred-width + 18px);
             border-radius: 11px;
-            background: Theme.btn-glass-grad;
+            background: Theme.dropdown-grad;
             border-width: Theme.high-contrast ? 1.5px : 1px;
-            border-color: Theme.rim-glass;
+            border-color: Theme.rim-glass-hover;
 
             sky-leg := Text {
                 x: 9px;
@@ -397,8 +402,8 @@ export component JourneyTab inherits VerticalLayout {
             bdr: Theme.gold.with-alpha(Theme.dark ? 0.52 : 0.44);
             VerticalLayout {
                 padding: 12px; spacing: 3px;
-                Text { text: "✦ " + I18n.s.journey-best-align; font-family: Theme.font-mono; font-size: 9.5px; font-weight: 700; color: Theme.gold; }
-                Text { text: ResultState.journey-best-align; font-family: Theme.font-display; font-size: 18px; font-weight: 700; color: Theme.gold; }
+                Text { text: "✦ " + I18n.s.journey-best-align; font-family: Theme.font-mono; font-size: 9.5px; font-weight: 700; color: Theme.gold; overflow: elide; }
+                Text { text: ResultState.journey-best-align; font-family: Theme.font-display; font-size: 18px; font-weight: 700; color: Theme.gold; overflow: elide; }
             }
         }
         HorizontalLayout {
@@ -438,13 +443,15 @@ export component JourneyTab inherits VerticalLayout {
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
-                HorizontalLayout {
+                if !root.compact: HorizontalLayout {
                     alignment: center;
                     spacing: 8px;
                     StudioButton {
                         icon-kind: "mic";
+                        icon-sz: 13px;
                         label: I18n.s.record-live;
                         primary-cta: true;
+                        shrinkable: true;
                         min-height: 32px;
                         radius: 16px;
                         font-sz: 11.5px;
@@ -452,10 +459,36 @@ export component JourneyTab inherits VerticalLayout {
                     }
                     StudioButton {
                         icon-kind: "open";
+                        icon-sz: 13px;
                         label: I18n.s.open-audio;
+                        shrinkable: true;
                         min-height: 32px;
                         radius: 16px;
                         font-sz: 11.5px;
+                        clicked => { AppActions.open-audio(); }
+                    }
+                }
+                if root.compact: VerticalLayout {
+                    spacing: 8px;
+                    StudioButton {
+                        icon-kind: "mic";
+                        icon-sz: 13px;
+                        label: I18n.s.record-live;
+                        primary-cta: true;
+                        shrinkable: true;
+                        min-height: 38px;
+                        radius: 19px;
+                        font-sz: 12px;
+                        clicked => { AppActions.go-live(); }
+                    }
+                    StudioButton {
+                        icon-kind: "open";
+                        icon-sz: 13px;
+                        label: I18n.s.open-audio;
+                        shrinkable: true;
+                        min-height: 36px;
+                        radius: 18px;
+                        font-sz: 12px;
                         clicked => { AppActions.open-audio(); }
                     }
                 }

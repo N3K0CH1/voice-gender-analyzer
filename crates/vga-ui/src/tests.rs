@@ -1208,4 +1208,82 @@ fn verify_onboarding_skip_observatory_hit_test_and_async_workers() {
         c.analyzing = false;
         let _ = std::fs::remove_file(&tmp_f);
     }
+
+    // 7. v3.2.2 Hover ownership guards: leaving row/pillar 0 after entering 1 must NOT wipe 1
+    ui.global::<AppActions>().invoke_pillar_hover(0, true);
+    ui.global::<AppActions>().invoke_pillar_hover(1, true);
+    ui.global::<AppActions>().invoke_pillar_hover(0, false);
+    assert_eq!(ctrl.borrow().hovered_pillar, Some(1));
+    ui.global::<AppActions>().invoke_pillar_hover(1, false);
+    assert_eq!(ctrl.borrow().hovered_pillar, None);
+
+    ui.global::<AppActions>().invoke_journey_hover_take(0, true);
+    ui.global::<AppActions>().invoke_journey_hover_take(1, true);
+    ui.global::<AppActions>().invoke_journey_hover_take(0, false);
+    assert_eq!(ctrl.borrow().hovered_journey_take, Some(1));
+    ui.global::<AppActions>().invoke_journey_hover_take(1, false);
+    assert_eq!(ctrl.borrow().hovered_journey_take, None);
+
+    // 8. v3.2.2 Compact hero toggle (`h` / `run_command("hero")`) gated off on Journey tab
+    {
+        let mut c = ctrl.borrow_mut();
+        c.mode = crate::StudioMode::Result;
+        c.active_tab = crate::ResultTab::Journey;
+        c.prefs.compact_hero = false;
+        c.run_command("hero", &ui);
+        assert!(
+            !c.prefs.compact_hero,
+            "run_command(\"hero\") must be a no-op on Journey tab"
+        );
+        c.handle_key_shortcut("h", false, &ui);
+        assert!(
+            !c.prefs.compact_hero,
+            "`h` shortcut must be a no-op on Journey tab"
+        );
+        c.active_tab = crate::ResultTab::Overview;
+        c.run_command("hero", &ui);
+        assert!(
+            c.prefs.compact_hero,
+            "run_command(\"hero\") must work on wide Overview tab"
+        );
+    }
+}
+
+#[test]
+fn test_v322_reduced_motion_and_satellite_orbit_bounds() {
+    use crate::motion::{compute_satellites_layout, CoreSatellite, MotionEngine};
+
+    // High Contrast and Glow=None (Reduced Motion) must suppress shockwave + supernova FX
+    for (hc, glow) in [(true, "vivid"), (false, "none")] {
+        let mut m = MotionEngine::new(true, "prism", hc, glow);
+        m.trigger_breakthrough([0.5, 0.4], [0.04, 0.4], true);
+        assert!(!m.scene.overlay.shockwave_active);
+        assert!(!m.scene.overlay.supernova_active);
+    }
+
+    // Orbit radii must stay cleanly inside [-0.76, +0.76] so hovered halos never clip FBO borders
+    let mut m = MotionEngine::new(true, "prism", false, "vivid");
+    m.scene.satellites = (0..5)
+        .map(|i| CoreSatellite {
+            index: i,
+            rgb: [0.9, 0.5, 0.8],
+            weight: 0.38,
+            alignment: 0.8,
+            measured: true,
+            highlighted: i == 0,
+            phase_offset: i as f32 * 1.25,
+        })
+        .collect();
+    for step in 0..40 {
+        m.scene.time_secs = step as f32 * 0.25;
+        let proj = compute_satellites_layout(&m.scene);
+        for i in 0..5 {
+            let sx = proj.pos_rad[i * 4];
+            let sy = proj.pos_rad[i * 4 + 1];
+            assert!(
+                sx.abs() <= 0.76 && sy.abs() <= 0.76,
+                "Satellite {i} exceeded safe FBO orbit bound: ({sx}, {sy})"
+            );
+        }
+    }
 }

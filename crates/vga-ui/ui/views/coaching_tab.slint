@@ -182,8 +182,8 @@ export component CoachingTab inherits VerticalLayout {
                 if !compact: HorizontalLayout {
                     spacing: 8px;
                     alignment: start;
-                    if c.current-label != "": PillBadge { label: c.current-label; mono: true; bg: Theme.pill-bg; fg: Theme.text; bdr: Theme.card-border; }
-                    if c.target-label != "": PillBadge { label: "→  " + c.target-label; mono: true; bg: Theme.green-bg; fg: Theme.green; bdr: Theme.green.with-alpha(0.55); }
+                    if c.current-label != "": PillBadge { label: c.current-label; mono: true; max-w: max(140px, (root.width - 72px) / 2); bg: Theme.pill-bg; fg: Theme.text; bdr: Theme.card-border; }
+                    if c.target-label != "": PillBadge { label: "→  " + c.target-label; mono: true; max-w: max(140px, (root.width - 72px) / 2); bg: Theme.green-bg; fg: Theme.green; bdr: Theme.green.with-alpha(0.55); }
                 }
                 if compact: VerticalLayout {
                     spacing: 6px;
@@ -243,6 +243,7 @@ export component CoachingTab inherits VerticalLayout {
                             spacing: 6px;
                             StudioButton {
                                 icon-kind: "focus";
+                                icon-sz: 13px;
                                 label: I18n.s.practice-focus;
                                 primary-cta: true;
                                 min-height: 38px;
@@ -251,6 +252,7 @@ export component CoachingTab inherits VerticalLayout {
                             }
                             StudioButton {
                                 icon-kind: "mic";
+                                icon-sz: 13px;
                                 label: I18n.s.practice-live;
                                 min-height: 36px;
                                 font-sz: 11.5px;

@@ -122,7 +122,7 @@ See LICENSE and NOTICE for complete license and third-party dependency terms.\n\
             std::process::exit(1);
         }
     };
-    ui.set_app_icon(studio_icon_image(64));
+    ui.set_app_icon(studio_icon_image(128));
     ui.global::<LayoutState>()
         .set_use_native_frame(cli_args.native_frame);
     let titlebar_synced = platform::sync_windows_dark_titlebar(ui.window(), prefs.dark);

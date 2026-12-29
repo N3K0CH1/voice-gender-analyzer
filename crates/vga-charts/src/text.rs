@@ -170,7 +170,7 @@ impl FontRole {
         match self {
             Self::Ui => "'Inter', sans-serif",
             Self::Display => "'Space Grotesk', 'Inter', sans-serif",
-            Self::Mono => "'JetBrains Mono', monospace, sans-serif",
+            Self::Mono => "'JetBrains Mono', 'Inter', monospace, sans-serif",
         }
     }
 }
@@ -762,7 +762,13 @@ pub fn draw_pill_badge_c(
     draw_pill_badge_clamped_c(c, x, y, text, font_size, bg, border, fg, pad_x, h, None)
 }
 
-fn measure_wrapped_height(text: &str, max_w: f32, font_size: f32, bold: bool) -> f32 {
+fn measure_wrapped_height_scaled(
+    text: &str,
+    max_w: f32,
+    font_size: f32,
+    bold: bool,
+    scale: f32,
+) -> f32 {
     if text.is_empty()
         || !max_w.is_finite()
         || max_w <= 2.0
@@ -771,9 +777,14 @@ fn measure_wrapped_height(text: &str, max_w: f32, font_size: f32, bold: bool) ->
     {
         return 0.0;
     }
+    let s = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
     with_engine(|eng| {
-        shape_into(eng, text, font_size, 1.36, bold, Some(max_w), true);
-        eng.layout.height().max(font_size * 1.2)
+        shape_into(eng, text, font_size * s, 1.36, bold, Some(max_w * s), true);
+        (eng.layout.height() / s).max(font_size * 1.2)
     })
 }
 
@@ -810,11 +821,12 @@ pub fn draw_tooltip_c(
     let max_bh = (bound_y1 - bound_y0 - 8.0).max(26.0);
     let bw = (w1.max(w2) + 20.0).min(max_bw);
     let inner_w = (bw - 20.0).max(20.0);
+    let l1_fs = if w1 > inner_w { 9.5 } else { 11.0 };
     let wrap_l2 = !line2.is_empty() && w2 > inner_w;
     let bh = if line2.is_empty() {
         26.0f32.min(max_bh)
     } else if wrap_l2 {
-        let wh = measure_wrapped_height(line2, inner_w, 10.5, false);
+        let wh = measure_wrapped_height_scaled(line2, inner_w, 10.5, false, c.scale);
         (21.0 + wh + 7.0).max(42.0).min(max_bh)
     } else {
         42.0f32.min(max_bh)
@@ -894,7 +906,7 @@ pub fn draw_tooltip_c(
             1.0,
         );
     }
-    draw_text_role_c(c, line1, tx + 10.0, ty + 5.0, bw - 16.0, 11.0, true, FontRole::Ui, pal.text, 255, TextAlign::Left);
+    draw_text_role_c(c, line1, tx + 10.0, ty + 5.0, bw - 16.0, l1_fs, true, FontRole::Ui, pal.text, 255, TextAlign::Left);
     if !line2.is_empty() {
         let l2_max_h = (bh - 25.0).max(0.0);
         if wrap_l2 || bh < 36.0 {

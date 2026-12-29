@@ -224,7 +224,7 @@ export component OverviewTab inherits VerticalLayout {
                     text: show-summary-prose ? I18n.s.summary-title : I18n.s.set-expl;
                     font-family: Theme.font-display;
                     color: Theme.text;
-                    font-size: 14.5px * Theme.scale;
+                    font-size: 14.5px * min(Theme.scale, 1.25);
                     font-weight: 700;
                     wrap: word-wrap;
                 }
@@ -249,7 +249,7 @@ export component OverviewTab inherits VerticalLayout {
                 if show-summary-prose: Text {
                     text: summary-text;
                     color: Theme.text;
-                    font-size: 12.5px * Theme.scale;
+                    font-size: 12.5px * min(Theme.scale, 1.25);
                     wrap: word-wrap;
                 }
                 if !show-summary-prose: StudioCard {
@@ -301,7 +301,7 @@ export component OverviewTab inherits VerticalLayout {
                     Text {
                         text: I18n.s.coach-callout;
                         color: Theme.text;
-                        font-size: 12px * Theme.scale;
+                        font-size: 12px * min(Theme.scale, 1.25);
                         font-weight: 600;
                         wrap: word-wrap;
                         horizontal-stretch: 1;
@@ -387,8 +387,8 @@ export component OverviewTab inherits VerticalLayout {
             VerticalLayout {
                 padding: 15px;
                 spacing: 8px;
-                Text { text: I18n.s.obs-title; font-family: Theme.font-display; color: Theme.text; font-size: 14px; font-weight: 700; wrap: word-wrap; }
-                Text { text: observations-text; color: Theme.text-secondary; font-size: 12px; wrap: word-wrap; }
+                Text { text: I18n.s.obs-title; font-family: Theme.font-display; color: Theme.text; font-size: 14px * min(Theme.scale, 1.25); font-weight: 700; wrap: word-wrap; }
+                Text { text: observations-text; color: Theme.text-secondary; font-size: 12px * min(Theme.scale, 1.25); wrap: word-wrap; }
             }
         }
     }

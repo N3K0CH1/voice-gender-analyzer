@@ -1,5 +1,6 @@
 //! **Focus Practice Mirror Glowing Live Pitch Ribbon** (`tiny-skia`):
-//! shaded Voice Goal Target Pitch Band, subtle right-edge Hz reference ticks (`JetBrains Mono`),
+//! shaded Voice Goal Target Pitch Band, aligned horizontal 90 / 165 / 260 Hz gridlines
+//! (matched 1:1 with `pitch_ribbon.frag` and Slint's crisp right-edge `JetBrains Mono` Hz markers),
 //! and glowing pitch ribbon curve with lead bead.
 
 use slint::Image;
@@ -7,8 +8,6 @@ use tiny_skia::{
     Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint, PathBuilder, Pixmap,
     Point, RadialGradient, Rect, SpreadMode, Stroke, Transform,
 };
-use vga_charts::palette::{Canvas, Rgb};
-use vga_charts::text::{draw_text_role_c, FontRole, TextAlign};
 use vga_tokens::{GOLD_DARK_U8, GOLD_LIGHT_U8};
 
 use crate::motion::{semantic_acoustic_rgb, VisualSceneState};
@@ -38,20 +37,21 @@ pub fn render_pitch_ribbon_scaled(
     let wf = w as f32;
     let hf = h as f32;
     let logical_w = wf / s;
-    let logical_h = hf / s;
     let dark = scene.dark_mode;
     let hc = scene.high_contrast;
-    let show_ticks = logical_w >= 260.0 && logical_h >= 52.0;
-    let pad_l = 12.0 * s;
-    let pad_r = if show_ticks { 44.0 * s } else { 12.0 * s };
-    let pad_y = 9.0 * s;
+    let show_ticks = logical_w >= 260.0;
+    // Match `pitch_ribbon.frag` margins 1:1 so Slint's overlaid Hz markers align on BOTH GPU and Software
+    let pad_l = (wf * 0.032).max(10.0 * s);
+    let pad_r = if show_ticks { (wf * 0.072).max(40.0 * s) } else { 12.0 * s };
+    let pad_top = hf * 0.12;
+    let pad_bot = hf * 0.10;
     let plot_w = (wf - pad_l - pad_r).max(1.0);
-    let plot_h = (hf - pad_y * 2.0).max(1.0);
+    let plot_h = (hf - pad_top - pad_bot).max(1.0);
 
     // 1. Shaded Voice Goal Target Pitch Band
     let [lo, hi] = scene.pitch_goal_band;
-    let y_top = pad_y + (1.0 - hi.clamp(0.0, 1.0)) * plot_h;
-    let y_bot = pad_y + (1.0 - lo.clamp(0.0, 1.0)) * plot_h;
+    let y_top = pad_top + (1.0 - hi.clamp(0.0, 1.0)) * plot_h;
+    let y_bot = pad_top + (1.0 - lo.clamp(0.0, 1.0)) * plot_h;
     let gold_u8 = if hc {
         if dark { [255, 214, 102] } else { [113, 63, 18] }
     } else if dark {
@@ -142,22 +142,14 @@ pub fn render_pitch_ribbon_scaled(
         }
     }
 
-    // Subtle horizontal guide lines + crisp HiDPI right-edge JetBrains Mono Hz labels (90 / 165 / 260 Hz)
-    let guides: [(f32, &str); 3] = [
-        ((260.0 - 70.0) / 250.0, "260"),
-        ((165.0 - 70.0) / 250.0, "165"),
-        ((90.0 - 70.0) / 250.0, "90 Hz"),
+    // Subtle horizontal guide lines aligned to 90 / 165 / 260 Hz (crisp Hz labels overlaid in Slint!)
+    let guides: [f32; 3] = [
+        (260.0 - 70.0) / 250.0,
+        (165.0 - 70.0) / 250.0,
+        (90.0 - 70.0) / 250.0,
     ];
-    let tick_col = if hc {
-        if dark { Rgb::new(226, 232, 240) } else { Rgb::new(20, 22, 34) }
-    } else if dark {
-        Rgb::new(156, 168, 194)
-    } else {
-        Rgb::new(84, 91, 112)
-    };
-    let tick_alpha: u8 = if hc { 235 } else if dark { 155 } else { 175 };
-    for (frac, lbl) in guides {
-        let gy = pad_y + (1.0 - frac.clamp(0.02, 0.98)) * plot_h;
+    for frac in guides {
+        let gy = pad_top + (1.0 - frac.clamp(0.02, 0.98)) * plot_h;
         let mut pb = PathBuilder::new();
         pb.move_to(pad_l, gy);
         pb.line_to(pad_l + plot_w, gy);
@@ -172,26 +164,13 @@ pub fn render_pitch_ribbon_scaled(
             pm.stroke_path(
                 &path,
                 &gp,
-                &Stroke { width: s, ..Stroke::default() },
+                &Stroke {
+                    width: s,
+                    dash: tiny_skia::StrokeDash::new(vec![4.0 * s, 4.0 * s], 0.0),
+                    ..Stroke::default()
+                },
                 Transform::identity(),
                 None,
-            );
-        }
-        if show_ticks {
-            let mut c = Canvas::new(&mut pm, s);
-            let ty = (gy / s - 5.5).clamp(2.0, (logical_h - 12.0).max(2.0));
-            draw_text_role_c(
-                &mut c,
-                lbl,
-                (pad_l + plot_w) / s + 4.0,
-                ty,
-                (pad_r / s - 6.0).max(16.0),
-                8.8,
-                false,
-                FontRole::Mono,
-                tick_col,
-                tick_alpha,
-                TextAlign::Left,
             );
         }
     }
@@ -203,7 +182,7 @@ pub fn render_pitch_ribbon_scaled(
         for (i, &v) in scene.pitch_ribbon_samples.iter().enumerate() {
             if v >= 0.0 {
                 let x = pad_l + (i as f32 / (n - 1) as f32) * plot_w;
-                let y = pad_y + (1.0 - v.clamp(0.02, 0.98)) * plot_h;
+                let y = pad_top + (1.0 - v.clamp(0.02, 0.98)) * plot_h;
                 pts.push(Some((x, y)));
             } else {
                 pts.push(None);
@@ -218,7 +197,7 @@ pub fn render_pitch_ribbon_scaled(
             let x = pad_l + u * plot_w;
             let wave = (u * std::f32::consts::TAU * 2.0 + phase_t * 1.4).sin() * 0.08
                 + (u * std::f32::consts::TAU * 4.0 - phase_t * 0.9).cos() * 0.03;
-            let y = pad_y + (1.0 - (mid_y + wave).clamp(0.08, 0.92)) * plot_h;
+            let y = pad_top + (1.0 - (mid_y + wave).clamp(0.08, 0.92)) * plot_h;
             pts.push(Some((x, y)));
         }
     }
@@ -240,7 +219,7 @@ pub fn render_pitch_ribbon_scaled(
 
     // Translucent under-curve area fill matching pitch_ribbon.frag
     if !hc {
-        let baseline_y = pad_y + plot_h;
+        let baseline_y = pad_top + plot_h;
         let mut fill_pb = PathBuilder::new();
         let mut seg_start_x: Option<f32> = None;
         let mut seg_last_x: f32 = pad_l;
@@ -272,7 +251,7 @@ pub fn render_pitch_ribbon_scaled(
             let mut fp = Paint { anti_alias: true, ..Paint::default() };
             let fill_alpha = if dark { 52 } else { 34 };
             if let Some(sh) = LinearGradient::new(
-                Point::from_xy(0.0, pad_y),
+                Point::from_xy(0.0, pad_top),
                 Point::from_xy(0.0, baseline_y),
                 vec![
                     GradientStop::new(0.0, Color::from_rgba8(voice_u8[0], voice_u8[1], voice_u8[2], fill_alpha)),
@@ -334,8 +313,8 @@ pub fn render_pitch_ribbon_scaled(
             line_p.set_color(Color::from_rgba8(voice_u8[0], voice_u8[1], voice_u8[2], 255));
         } else if let Some(grad) = LinearGradient::new(
             // Vertical pitch-height gradient (Female Rose top -> Balanced Violet mid -> Male Blue bottom)
-            Point::from_xy(0.0, pad_y),
-            Point::from_xy(0.0, pad_y + plot_h),
+            Point::from_xy(0.0, pad_top),
+            Point::from_xy(0.0, pad_top + plot_h),
             vec![
                 GradientStop::new(0.15, Color::from_rgba8(fem_u8[0], fem_u8[1], fem_u8[2], 255)),
                 GradientStop::new(0.54, Color::from_rgba8(bal_u8[0], bal_u8[1], bal_u8[2], 255)),

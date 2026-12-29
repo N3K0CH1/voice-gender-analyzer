@@ -16,8 +16,20 @@ use crate::motion::{observatory_goal_band_for_mode, VisualSceneState};
 
 use super::{atmosphere_triad, f32_to_u8_rgb, pixmap_to_image};
 
-/// Renders the **Voice Journey Acoustic Observatory Constellation Star Map** (`tiny-skia`).
+/// Renders the **Voice Journey Acoustic Observatory Constellation Star Map** (`tiny-skia`)
+/// at a default logical height of `210px`.
 pub fn render_observatory_sky(scene: &VisualSceneState, width: u32, height: u32) -> Image {
+    render_observatory_sky_scaled(scene, width, height, 210.0)
+}
+
+/// Renders the **Voice Journey Acoustic Observatory Constellation Star Map** (`tiny-skia`)
+/// with a corner-radius mask scaled to the live logical container height (`logical_h`).
+pub fn render_observatory_sky_scaled(
+    scene: &VisualSceneState,
+    width: u32,
+    height: u32,
+    logical_h: f32,
+) -> Image {
     let w = width.max(240);
     let h = height.max(120);
     let Some(mut pm) = Pixmap::new(w, h) else {
@@ -452,7 +464,7 @@ pub fn render_observatory_sky(scene: &VisualSceneState, width: u32, height: u32)
     }
 
     // 7. Exact `RADIUS_LG` scaled anti-aliased rounded-corner mask matching JourneyTab's `sky-box`
-    let corner_r = (RADIUS_LG * (hf / 210.0).clamp(0.75, 2.5)).min(hf * 0.45);
+    let corner_r = ((RADIUS_LG - 1.0) * (hf / logical_h.max(120.0))).min(hf * 0.45);
     if let (Some(mut clip_mask), Some(rpath)) = (
         tiny_skia::Mask::new(w, h),
         vga_charts::palette::rounded_rect_path(0.0, 0.0, wf, hf, corner_r),

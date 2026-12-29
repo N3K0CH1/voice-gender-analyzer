@@ -33,7 +33,7 @@ use crate::chart_cache::{ChartCache, CommonChartKey, WELCOME_DIMS};
 use crate::host::{AnalysisOutcome, PlatformHost};
 use crate::motion::{is_female_pct_in_goal, pitch_goal_band_for_mode, MotionEngine};
 use crate::software_canvas::{
-    render_observatory_sky, render_pitch_ribbon_scaled, render_vocal_core,
+    render_observatory_sky_scaled, render_pitch_ribbon_scaled, render_vocal_core,
 };
 use crate::ui_model::{build_satellite_pills, rendered_to_slint_image, UiPlatformProfile};
 use crate::{AppWindow, LayoutState, ModalState, ResultState, SegmentRow};
@@ -634,7 +634,7 @@ impl<H: PlatformHost> StudioController<H> {
             || self.mode == StudioMode::Live
             || (self.mode == StudioMode::Result
                 && self.active_tab != ResultTab::Journey
-                && !self.prefs.compact_hero);
+                && (!self.prefs.compact_hero || ui.global::<LayoutState>().get_compact_layout()));
         if core_visible {
             let core_px = if self.focus_mode {
                 (220.0 * scale).round() as u32
@@ -673,9 +673,16 @@ impl<H: PlatformHost> StudioController<H> {
                 && self.active_tab == ResultTab::Journey
                 && self.show_journey_sky)
         {
-            let sw = ((ui.get_starmap_logical_w().max(240.0)) * scale.min(1.5)).round() as u32;
-            let sh = ((ui.get_starmap_logical_h().max(120.0)) * scale.min(1.5)).round() as u32;
-            res_g.set_journey_sky_image(render_observatory_sky(&self.motion.scene, sw, sh));
+            let logical_w = ui.get_starmap_logical_w().max(240.0);
+            let logical_h = ui.get_starmap_logical_h().max(120.0);
+            let sw = (logical_w * scale.min(1.5)).round() as u32;
+            let sh = (logical_h * scale.min(1.5)).round() as u32;
+            res_g.set_journey_sky_image(render_observatory_sky_scaled(
+                &self.motion.scene,
+                sw,
+                sh,
+                logical_h,
+            ));
         }
     }
 

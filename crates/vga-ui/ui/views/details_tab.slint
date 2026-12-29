@@ -230,12 +230,12 @@ export component DetailsTab inherits VerticalLayout {
             accent-top: Theme.male;
             VerticalLayout {
                 padding: 14px; spacing: 8px;
-                Text { text: I18n.s.det-sec1; font-family: Theme.font-display; color: Theme.text; font-size: 14px; font-weight: 700; wrap: word-wrap; }
+                Text { text: I18n.s.det-sec1; font-family: Theme.font-display; color: Theme.text; font-size: 14px * t-scale; font-weight: 700; wrap: word-wrap; }
                 Rectangle { height: 1px; background: Theme.divider; }
                 for r in quality-rows: VerticalLayout {
                     spacing: 2px;
-                    Text { text: r.key; color: Theme.muted; font-size: 11px; overflow: elide; }
-                    Text { text: r.val; font-family: Theme.font-mono; color: r.accent-kind == 1 ? Theme.mint : (r.accent-kind == 2 ? Theme.overlap : Theme.text); font-size: 11px; font-weight: 600; wrap: word-wrap; }
+                    Text { text: r.key; color: Theme.muted; font-size: 11px * t-scale; overflow: elide; }
+                    Text { text: r.val; font-family: Theme.font-mono; color: r.accent-kind == 1 ? Theme.mint : (r.accent-kind == 2 ? Theme.overlap : Theme.text); font-size: 11px * t-scale; font-weight: 600; wrap: word-wrap; }
                 }
             }
         }
@@ -243,7 +243,7 @@ export component DetailsTab inherits VerticalLayout {
             accent-top: Theme.female;
             VerticalLayout {
                 padding: 14px; spacing: 8px;
-                Text { text: I18n.s.det-sec2; font-family: Theme.font-display; color: Theme.text; font-size: 14px; font-weight: 700; wrap: word-wrap; }
+                Text { text: I18n.s.det-sec2; font-family: Theme.font-display; color: Theme.text; font-size: 14px * t-scale; font-weight: 700; wrap: word-wrap; }
                 Rectangle { height: 1px; background: Theme.divider; }
                 for r in metric-rows: VerticalLayout {
                     spacing: 2px;
@@ -261,16 +261,13 @@ export component DetailsTab inherits VerticalLayout {
             padding: compact ? 12px : Theme.card-pad;
             spacing: 8px;
 
-            if !compact: HorizontalLayout {
-                alignment: space-between;
-                spacing: 8px;
-                Text { text: I18n.s.det-sec3; font-family: Theme.font-display; color: Theme.text; font-size: 14px * t-scale; font-weight: 700; horizontal-stretch: 1; overflow: elide; }
-                Text { text: I18n.s.click-timeline-hint; color: Theme.muted; font-size: 11px * t-scale; vertical-alignment: center; overflow: elide; }
-            }
-            if compact: VerticalLayout {
-                spacing: 4px;
-                Text { text: I18n.s.det-sec3; font-family: Theme.font-display; color: Theme.text; font-size: 14px; font-weight: 700; wrap: word-wrap; }
-                Text { text: I18n.s.click-timeline-hint; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+            Text {
+                text: I18n.s.det-sec3;
+                font-family: Theme.font-display;
+                color: Theme.text;
+                font-size: 14px * t-scale;
+                font-weight: 700;
+                wrap: word-wrap;
             }
             Rectangle { height: 1px; background: Theme.divider; }
 

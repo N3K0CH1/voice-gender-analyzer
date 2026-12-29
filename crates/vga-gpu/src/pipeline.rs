@@ -213,6 +213,9 @@ pub(crate) unsafe fn render_all_fbo_canvases(
         gl.uniform_4_f32_slice(uc.u_sat_col.as_ref(), &sat_col);
         gl.uniform_1_f32(uc.u_any_hover.as_ref(), any_hover);
         gl.draw_arrays(glow::TRIANGLES, 0, 3);
+        // Regenerate mipmaps for crisp 8x-24x downscaling into 36-44px sidebar mini-core & 88px verdict core
+        gl.bind_texture(glow::TEXTURE_2D, Some(res.core_target.tex));
+        gl.generate_mipmap(glow::TEXTURE_2D);
 
         // 2. Focus Live Pitch Ribbon FBO (rendered when Focus Mirror is open or initial warmup)
         if render_ribbon {
@@ -256,6 +259,9 @@ pub(crate) unsafe fn render_all_fbo_canvases(
             gl.uniform_1_f32(ur.u_hc.as_ref(), if scene.high_contrast { 1.0 } else { 0.0 });
             gl.uniform_1_f32(ur.u_record.as_ref(), scene.record_flare);
             gl.uniform_1_f32(ur.u_alert.as_ref(), scene.alert_blend);
+            let rib_asp = (res.ribbon_target.width as f32 / res.ribbon_target.height.max(1) as f32)
+                .clamp(2.5, 14.0);
+            gl.uniform_1_f32(ur.u_aspect.as_ref(), rib_asp);
             gl.uniform_1_f32(ur.u_goal_mode.as_ref(), scene.goal_mode as f32);
             gl.uniform_2_f32(
                 ur.u_goal_band.as_ref(),
@@ -338,7 +344,7 @@ pub(crate) unsafe fn render_all_fbo_canvases(
             gl.uniform_2_f32(
                 us.u_parallax.as_ref(),
                 scene.cursor_parallax[0],
-                scene.cursor_parallax[1],
+                -scene.cursor_parallax[1],
             );
             gl.uniform_1_i32(us.u_star_count.as_ref(), scnt as i32);
             gl.uniform_4_f32_slice(us.u_star_pos.as_ref(), &spos);
@@ -400,7 +406,7 @@ pub(crate) unsafe fn render_atmosphere_underlay(
         gl.uniform_2_f32(
             ua.u_parallax.as_ref(),
             scene.cursor_parallax[0],
-            scene.cursor_parallax[1],
+            -scene.cursor_parallax[1],
         );
         gl.uniform_2_f32(
             ua.u_mouse.as_ref(),

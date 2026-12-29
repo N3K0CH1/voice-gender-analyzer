@@ -426,25 +426,28 @@ export component VerdictTransportCard inherits StudioCard {
                 alignment: center;
                 if ResultState.delta-pct-label != "": PillBadge {
                     label: ResultState.delta-pct-label; mono: true; font-sz: 9.5px * hdr-scale; pad-x: 6px;
+                    max-w: max(82px, (root.width - 42px) / 3);
                     bg: ResultState.delta-pct-kind == 1 ? Theme.green-bg : (ResultState.delta-pct-kind == 2 ? Theme.coral-bg : Theme.sec-bg);
                     fg: ResultState.delta-pct-kind == 1 ? Theme.green : (ResultState.delta-pct-kind == 2 ? Theme.coral : Theme.muted);
                     bdr: ResultState.delta-pct-kind == 1 ? Theme.green : (ResultState.delta-pct-kind == 2 ? Theme.coral : Theme.card-border);
                 }
                 if ResultState.delta-f0-label != "": PillBadge {
                     label: ResultState.delta-f0-label; mono: true; font-sz: 9.5px * hdr-scale; pad-x: 6px;
+                    max-w: max(82px, (root.width - 42px) / 3);
                     bg: ResultState.delta-f0-kind == 1 ? Theme.green-bg : (ResultState.delta-f0-kind == 2 ? Theme.coral-bg : Theme.sec-bg);
                     fg: ResultState.delta-f0-kind == 1 ? Theme.green : (ResultState.delta-f0-kind == 2 ? Theme.coral : Theme.text);
                     bdr: ResultState.delta-f0-kind == 1 ? Theme.green : (ResultState.delta-f0-kind == 2 ? Theme.coral : Theme.card-border);
                 }
                 if ResultState.delta-vtl-label != "": PillBadge {
                     label: ResultState.delta-vtl-label; mono: true; font-sz: 9.5px * hdr-scale; pad-x: 6px;
+                    max-w: max(82px, (root.width - 42px) / 3);
                     bg: ResultState.delta-vtl-kind == 1 ? Theme.green-bg : (ResultState.delta-vtl-kind == 2 ? Theme.coral-bg : Theme.sec-bg);
                     fg: ResultState.delta-vtl-kind == 1 ? Theme.green : (ResultState.delta-vtl-kind == 2 ? Theme.coral : Theme.mint);
                     bdr: ResultState.delta-vtl-kind == 1 ? Theme.green : (ResultState.delta-vtl-kind == 2 ? Theme.coral : Theme.mint);
                 }
             }
             if !LayoutState.show-desktop-rail: HorizontalLayout {
-                alignment: end;
+                alignment: center;
                 spacing: 4px;
                 StudioButton { icon-kind: "chevron-left"; icon-sz: 12px; a11y-label: I18n.s.takes-title + " <"; enabled: ResultState.can-prev-take; min-width: LayoutState.mobile-layout ? 38px : 30px; min-height: LayoutState.mobile-layout ? 36px : 28px; pad-x: 4px; clicked => { AppActions.prev-take(); } }
                 StudioButton {

@@ -84,8 +84,11 @@ vec3 pinpointStars(
     }
     float tw = 0.60 + 0.40 * sin(time * (2.2 + mag * 4.0) + rnd * 180.0);
     vec3 darkTint = mix(vec3(0.78, 0.91, 1.0), vec3(1.0, 0.94, 0.82), fract(rnd * 43.1));
-    vec3 lightTint = mix(vec3(0.22, 0.30, 0.54), vec3(0.54, 0.40, 0.18), fract(rnd * 43.1));
-    vec3 tint = mix(lightTint, darkTint, darkMix);
+    // In Light mode we subtract from warm white paper, so convert target dark-indigo / dark-amber
+    // ink into subtractive absorption (1.0 - ink) instead of subtracting RGB directly (CMY negative!).
+    vec3 lightInk = mix(vec3(0.18, 0.28, 0.56), vec3(0.56, 0.36, 0.14), fract(rnd * 43.1));
+    vec3 lightAbsorb = 1.0 - lightInk;
+    vec3 tint = mix(lightAbsorb, darkTint, darkMix);
     return tint * (core + tightHalo + glint) * tw * (0.50 + 0.50 * (1.0 - mag));
 }
 
@@ -259,9 +262,11 @@ void main() {
         float mRate = 1.0 + u_energy * 0.45;
         vec3 mCol1 = mix(vec3(0.18, 0.46, 0.80), mix(vec3(0.86, 0.97, 1.0), goldHi, u_record * 0.8), dMix);
         vec3 mCol2 = mix(vec3(0.45, 0.24, 0.72), nebA * 0.5 + 0.5, dMix);
-        vec3 met = meteorStreak(uvAsp, aspect, px, u_time * mRate, 2.7, 0.4, mCol1)
-                 + meteorStreak(uvAsp, aspect, px, u_time * mRate, 3.9, 2.0, mCol2);
-        col = mix(mix(col, mCol1, clamp(length(met) * 0.55, 0.0, 0.85)), col + met, dMix);
+        vec3 met1 = meteorStreak(uvAsp, aspect, px, u_time * mRate, 2.7, 0.4, mCol1);
+        vec3 met2 = meteorStreak(uvAsp, aspect, px, u_time * mRate, 3.9, 2.0, mCol2);
+        vec3 metLight = mix(col, mCol1, clamp(length(met1) * 0.55, 0.0, 0.85));
+        metLight = mix(metLight, mCol2, clamp(length(met2) * 0.55, 0.0, 0.85));
+        col = mix(metLight, col + met1 + met2, dMix);
     }
 
     // 5. Chronological Take Constellation Filaments + Zipping Acoustic Energy Packets

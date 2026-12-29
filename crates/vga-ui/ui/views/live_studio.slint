@@ -81,10 +81,12 @@ component LivePromptCard inherits StudioCard {
                 }
                 StudioButton {
                     icon-kind: "focus";
+                    icon-sz: 13px;
                     label: I18n.s.focus-title;
                     fg: Theme.accent-a;
                     bdr: Theme.accent-a.with-alpha(0.45);
                     font-sz: 11.5px;
+                    min-height: 30px;
                     clicked => { AppActions.toggle-focus-mode(); }
                 }
             }
@@ -383,6 +385,7 @@ export component LiveStudioView inherits VerticalLayout {
                 spacing: 8px;
                 StudioButton {
                     icon-kind: "mic";
+                    icon-sz: 13.5px;
                     label: I18n.s.start-rec;
                     enabled: !live-active;
                     primary-cta: !live-active;
@@ -391,6 +394,7 @@ export component LiveStudioView inherits VerticalLayout {
                 }
                 StudioButton {
                     icon-kind: "rec-dot";
+                    icon-sz: 13.5px;
                     label: I18n.s.stop-reeval;
                     enabled: live-active;
                     tone: 2;
@@ -406,13 +410,14 @@ export component LiveStudioView inherits VerticalLayout {
             if compact: VerticalLayout {
                 spacing: 8px;
                 if !live-active: StudioButton {
-                    icon-kind: "mic"; label: I18n.s.start-rec;
+                    icon-kind: "mic"; icon-sz: 14px; label: I18n.s.start-rec;
                     primary-cta: true;
                     min-height: 44px * c-scale; radius: 10px; font-sz: 13px * c-scale;
                     clicked => { AppActions.start-live(); }
                 }
                 if live-active: StudioButton {
                     icon-kind: "rec-dot";
+                    icon-sz: 14px;
                     label: I18n.s.stop-reeval;
                     tone: 2;
                     min-height: 44px * c-scale; radius: 10px; font-sz: 13px * c-scale;

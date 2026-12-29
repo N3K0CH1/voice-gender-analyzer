@@ -16,7 +16,7 @@ use tiny_skia::Pixmap;
 use vga_tokens::StudioAtmosphere;
 
 pub use core::render_vocal_core;
-pub use observatory::render_observatory_sky;
+pub use observatory::{render_observatory_sky, render_observatory_sky_scaled};
 pub use pitch_ribbon::{render_pitch_ribbon, render_pitch_ribbon_scaled};
 
 pub(crate) fn pixmap_to_image(pm: Pixmap) -> Image {

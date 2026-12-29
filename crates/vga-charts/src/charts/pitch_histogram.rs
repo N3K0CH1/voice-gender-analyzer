@@ -39,26 +39,45 @@ fn draw_pitch_histogram_static(
     let li = lang_idx(lang);
     let ml = 54.0f32;
     let mr = 22.0f32;
-    let mt = 30.0f32;
     let mb = 30.0f32;
-    let px0 = x + ml;
-    let py0 = y + mt;
-    let pw = (w - ml - mr).max(40.0);
-    let ph = (h - mt - mb).max(40.0);
 
     let title = ui_str(li, U_CHART_HIST);
     let p10 = if res.f0_p10.is_finite() { res.f0_p10 } else { 0.0 };
     let p90 = if res.f0_p90.is_finite() { res.f0_p90 } else { 0.0 };
     let p10_90 = format!("P10–P90: {p10:.0}–{p90:.0} Hz");
     let p10_w = measure_text_width_role(&p10_90, 10.0, false, FontRole::Mono);
-    let title_max = (w - 28.0 - p10_w - 12.0).max(80.0);
-    let title_fs = if measure_text_width_role(title, 12.5, true, FontRole::Display) > title_max {
-        if measure_text_width_role(title, 11.0, true, FontRole::Display) > title_max { 10.0 } else { 11.0 }
+    let single_row_avail = (w - 28.0 - p10_w - 12.0).max(0.0);
+    let title_w_10 = measure_text_width_role(title, 10.0, true, FontRole::Display);
+    let stack_header = single_row_avail < 120.0 || title_w_10 > single_row_avail;
+    let mt = if stack_header { 44.0f32 } else { 30.0f32 };
+    let px0 = x + ml;
+    let py0 = y + mt;
+    let pw = (w - ml - mr).max(40.0);
+    let ph = (h - mt - mb).max(40.0);
+
+    if stack_header {
+        let full_w = (w - 28.0).max(40.0);
+        let title_fs = if measure_text_width_role(title, 11.5, true, FontRole::Display) <= full_w {
+            11.5
+        } else if measure_text_width_role(title, 10.0, true, FontRole::Display) <= full_w {
+            10.0
+        } else {
+            9.0
+        };
+        draw_text_role_c(c, title, x + 14.0, y + 6.0, full_w, title_fs, true, FontRole::Display, pal.text, 255, TextAlign::Left);
+        draw_text_role_c(c, &p10_90, x + 14.0, y + 24.0, full_w, 9.5, false, FontRole::Mono, pal.muted, 255, TextAlign::Right);
     } else {
-        12.5
-    };
-    draw_text_role_c(c, title, x + 14.0, y + 8.0, title_max, title_fs, true, FontRole::Display, pal.text, 255, TextAlign::Left);
-    draw_text_role_c(c, &p10_90, x + 14.0, y + 9.0, (w - 28.0).max(40.0), 10.0, false, FontRole::Mono, pal.muted, 255, TextAlign::Right);
+        let title_max = single_row_avail.max(24.0);
+        let title_fs = if measure_text_width_role(title, 12.5, true, FontRole::Display) <= title_max {
+            12.5
+        } else if measure_text_width_role(title, 11.0, true, FontRole::Display) <= title_max {
+            11.0
+        } else {
+            10.0
+        };
+        draw_text_role_c(c, title, x + 14.0, y + 8.0, title_max, title_fs, true, FontRole::Display, pal.text, 255, TextAlign::Left);
+        draw_text_role_c(c, &p10_90, x + 14.0, y + 9.0, (w - 28.0).max(40.0), 10.0, false, FontRole::Mono, pal.muted, 255, TextAlign::Right);
+    }
 
     c.fill_round_rect(px0, py0, pw, ph, 5.0, pal.chart_bg.opaque());
     c.stroke_round_rect(px0, py0, pw, ph, 5.0, pal.grid.opaque(), 1.0);

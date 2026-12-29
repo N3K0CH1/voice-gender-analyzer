@@ -49,10 +49,10 @@ fn draw_vowel_space_static(
     let title = ui_str(li, U_CHART_VOWEL);
     let lf = ui_str(li, U_TYP_FEMALE);
     let lm = ui_str(li, U_TYP_MALE);
-    let title_w = measure_text_width_role(title, 12.5, true, FontRole::Display);
     let wf_l = measure_text_width(lf, 10.0, true);
     let wm_l = measure_text_width(lm, 10.0, true);
     let leg_top_w = wf_l + 22.0 + wm_l + 14.0;
+    let title_w = measure_text_width_role(title, 12.5, true, FontRole::Display);
     let legend_in_header = title_w + leg_top_w + 36.0 <= w;
 
     if legend_in_header {
@@ -65,7 +65,15 @@ fn draw_vowel_space_static(
         draw_text_c(c, lm, mx_l, y + 10.0, wm_l + 4.0, 10.0, true, pal.male, TextAlign::Left);
         c.fill_circle(mx_l - 7.0, y + 16.0, 3.5, pal.male.opaque());
     } else {
-        draw_text_role_c(c, title, x + 14.0, y + 9.0, (w - 28.0).max(80.0), 12.5, true, FontRole::Display, pal.text, 255, TextAlign::Left);
+        let title_max = (w - 28.0).max(80.0);
+        let title_fs = if title_w <= title_max {
+            12.5
+        } else if measure_text_width_role(title, 11.0, true, FontRole::Display) <= title_max {
+            11.0
+        } else {
+            10.0
+        };
+        draw_text_role_c(c, title, x + 14.0, y + 9.0, title_max, title_fs, true, FontRole::Display, pal.text, 255, TextAlign::Left);
     }
 
     c.fill_round_rect(px0, py0, pw, ph, 5.0, pal.chart_bg.opaque());
@@ -111,7 +119,9 @@ fn draw_vowel_space_static(
         if !vp.f1.is_finite() || !vp.f2.is_finite() {
             continue;
         }
-        c.fill_circle(x_of(vp.f2), y_of(vp.f1), 2.8, pal.mint.color(198));
+        let vx = x_of(vp.f2).clamp(px0 + 3.5, px0 + pw - 3.5);
+        let vy = y_of(vp.f1).clamp(py0 + 3.5, py0 + ph - 3.5);
+        c.fill_circle(vx, vy, 2.8, pal.mint.color(198));
     }
 
     let badge_a = if pal.high_contrast { 255 } else { 225 };

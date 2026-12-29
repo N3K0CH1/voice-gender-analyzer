@@ -104,7 +104,7 @@ export component KeyCap inherits Rectangle {
     border-color: Theme.keycap-rim;
     drop-shadow-blur: Theme.high-contrast ? 0px : 3px;
     drop-shadow-offset-y: Theme.high-contrast ? 0px : 1.5px;
-    drop-shadow-color: Theme.high-contrast ? transparent : rgba(0, 0, 0, 0.36);
+    drop-shadow-color: Theme.high-contrast ? transparent : (Theme.dark ? rgba(0, 0, 0, 0.36) : rgba(20, 22, 34, 0.16));
 
     kc-txt := Text {
         text: root.text;
@@ -184,9 +184,11 @@ export component ModalCloseBtn inherits Rectangle {
         : (ta.has-hover ? Theme.btn-coral-hover-grad : Theme.btn-glass-grad);
     border-width: Theme.high-contrast ? 1.5px : 1px;
     border-color: ta.has-hover ? Theme.rim-cta : Theme.rim-glass;
-    drop-shadow-blur: (ta.has-hover && !Theme.high-contrast) ? 10px * Theme.halo-strength : (Theme.high-contrast ? 0px : 3px);
+    drop-shadow-blur: Theme.high-contrast ? 0px : (ta.has-hover ? 10px * Theme.halo-strength + 4px : 3px);
     drop-shadow-offset-y: Theme.high-contrast ? 0px : 1px;
-    drop-shadow-color: ta.has-hover ? Theme.coral.with-alpha(0.45) : Theme.card-shadow-color;
+    drop-shadow-color: Theme.high-contrast
+        ? transparent
+        : (ta.has-hover ? Theme.coral.with-alpha(Theme.dark ? 0.45 : 0.28) : Theme.card-shadow-color);
     animate transform-scale { duration: Theme.motion-enabled ? 150ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
     accessible-role: button;
     accessible-label: I18n.s.close-lbl != "" ? I18n.s.close-lbl : "Close";
@@ -247,7 +249,9 @@ export component ModalShell inherits Rectangle {
     }
 
     private property <length> max-avail-h: max(240px, root.height - LayoutState.eff-safe-top - LayoutState.eff-safe-bottom - (LayoutState.mobile-layout ? 24px : 36px));
-    private property <length> fit-h: body-col.preferred-height + (LayoutState.mobile-layout ? 32px : 44px);
+    private property <length> fit-h: body-col.preferred-height
+        + (LayoutState.mobile-layout ? 32px : 44px)
+        + (custom-header ? 0px : (LayoutState.mobile-layout ? 54px : 28px * Theme.scale + 12px));
 
     GlassSurface {
         width: min(max(260px, parent.width - LayoutState.eff-safe-left - LayoutState.eff-safe-right - (LayoutState.mobile-layout ? 20px : 36px)), max-card-w * Theme.scale);

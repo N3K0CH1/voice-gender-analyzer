@@ -173,9 +173,20 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
     });
     wire1!(on_select_take, |c, u, i| { c.select_take(i as usize, &u); });
     wire1!(on_select_baseline_take, |c, u, i| { c.set_baseline_take(i as usize, &u); });
-    wire1!(on_journey_hover_take, |c, u, i| {
-        c.set_journey_hover(if i >= 0 { Some(i as usize) } else { None }, &u);
-    });
+    {
+        let c_rc = Rc::clone(&ctrl);
+        let u_w = ui.as_weak();
+        actions.on_journey_hover_take(move |i, inside| {
+            let Some(u) = u_w.upgrade() else { return };
+            if let Ok(mut c) = c_rc.try_borrow_mut() {
+                if i >= 0 {
+                    c.set_journey_hover_owned(i as usize, inside, &u);
+                } else if !inside {
+                    c.set_journey_hover(None, &u);
+                }
+            }
+        });
+    }
     {
         let c_rc = Rc::clone(&ctrl);
         let u_w = ui.as_weak();
@@ -232,7 +243,11 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
         actions.on_pillar_hover(move |idx, inside| {
             let Some(u) = u_w.upgrade() else { return };
             if let Ok(mut c) = c_rc.try_borrow_mut() {
-                c.set_pillar_hover(if inside && idx >= 0 { Some(idx as usize) } else { None }, &u);
+                if idx >= 0 {
+                    c.set_pillar_hover_owned(idx as usize, inside, &u);
+                } else if !inside {
+                    c.set_pillar_hover(None, &u);
+                }
             }
         });
     }
