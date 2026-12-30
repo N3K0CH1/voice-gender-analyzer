@@ -3337,5 +3337,26 @@
       "sv": "Gränssnittsskala",
       "id": "Skala Antarmuka"
     }
+  },
+  {
+    "key": "U_TOAST_EXPORT_CANCELLED",
+    "values": {
+      "en": "In-progress export cancelled.",
+      "de": "Laufender Export abgebrochen.",
+      "es": "Exportación en curso cancelada.",
+      "fr": "Exportation en cours annulée.",
+      "it": "Esportazione in corso annullata.",
+      "pt": "Exportação em andamento cancelada.",
+      "nl": "Lopende export geannuleerd.",
+      "pl": "Anulowano trwający eksport.",
+      "ru": "Текущий экспорт отменён.",
+      "ja": "進行中のエクスポートをキャンセルしました。",
+      "zh": "已取消正在进行的导出。",
+      "ko": "진행 중인 내보내기가 취소되었습니다.",
+      "tr": "Devam eden dışa aktarma iptal edildi.",
+      "uk": "Поточний експорт скасовано.",
+      "sv": "Pågående export avbröts.",
+      "id": "Ekspor yang sedang berlangsung dibatalkan."
+    }
   }
 ]

@@ -4,6 +4,31 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux**, **
 
 ---
 
+## [v3.2.3](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v3.2.3) — 2026-12-30
+
+### Acoustic DSP, Localization & Controller Hardening (`vga-core`, `vga-ui`, `vga-android`, `android/`)
+- **Exact-Fit DSP Boundaries, VTL Consistency & `fmt_c_template` (`vga-core`)**:
+  - Fixed off-by-one boundary guards in `yin_pitch_track` (`need > n_samples`, `end <= n_samples`) and `lpc_autocorr_batch` (`s.checked_add(win_len).is_none_or(|last| last >= x.len())`) so exact-fitting terminal frames are tracked rather than dropped.
+  - Derived `vtl_cm` directly from median formant spacing `df_med_raw` (`35000.0 / (2.0 * df_med_raw)`) so `vtl_cm == 17500 / delta_f_hz` holds identically across both odd and even frame counts; documented intentional non-denoised `a.x44` sibilant path and transactional `denoise_live_pcm_f32` semantics.
+  - Fixed `fmt_c_template` `%u` formatting to emit unsigned `u64` (ignoring `+` sign) and added proper significant-digit general float formatting for `%g`; added 16-language `U_TOAST_EXPORT_CANCELLED` toast key.
+- **UI State Integrity, Negative-Index Guards & Export Feedback (`vga-ui`)**:
+  - Guarded all Slint `i32` index callbacks (`on_set_lang`, `on_select_take`, `on_select_baseline_take`, `on_practice_drill`, `on_practice_drill_focus`, `on_select_prompt`, `on_seek_segment`) against negative sentinel values before `usize` casts.
+  - Returned early on `start_live_recording` failure so a failed microphone open preserves the active studio mode instead of forcing `StudioMode::Live`.
+  - Kept `ResultState.hovered_journey_idx` synced across `clear_hovers()` and mode/focus transitions; surfaced localized `U_TOAST_EXPORT_CANCELLED` toast whenever an in-flight async PNG/WAV export is cancelled by starting Live recording or a new analysis (and `U_ANALYZING` when export is clicked during analysis).
+- **Android Event Queue Bounds, Sample-Rate Clamp & Share Edge Case (`vga-android`, `android/`)**:
+  - Enforced strict `<= 64` event queue cap in `push_event` even when injecting a synthetic `AudioErrorCode`, and prioritized preserving `ExportResult` toasts over non-export events during overflow.
+  - Unified `nativeOnAudioPcm` sample-rate clamping (`sr.clamp(4000, 48_000)`) across buffer length cap and stored sample rate; surfaced `nativeOnExportResult(false, ...)` if `ExportController.shareBytes` aborts on a destroyed/finishing activity mid-write.
+
+### Build, CI & QA Verification Improvements (`vga-qa`, `Makefile`, `scripts/`, `.github/`)
+- **Base-10 `versionCode` Arithmetic & Shared Feature Matrix**:
+  - Propagated base-10 (`10#$`) and prerelease/build-metadata stripping (`%%[-+]*`) to `.github/workflows/release.yml` and `scripts/build_android_apk.sh`.
+  - Factored the duplicated 7-command feature-matrix suite into a single `make test-matrix` target shared by `tests/run_qa_all.sh`, `.github/workflows/ci.yml`, and `.github/workflows/release.yml`.
+- **Structural `aapt2` Verification, Expanded `vga-qa` Unit Tests & API 35 Smoke Polling**:
+  - Replaced loose substring checks in `crates/vga-qa/src/android.rs` with structural `aapt2 dump badging` and indented `aapt2 dump xmltree` `<application>` attribute parsing plus unit tests; added unit tests in `crates/vga-qa/src/main.rs` for `check_no_builder_path_leak`, `check_no_duplicate_embedded_fonts`, and `parse_version_parts`.
+  - Replaced fixed `sleep 6` in `.github/workflows/ci.yml` `android-emulator-smoke` with a `pidof` startup poll loop + 3s stability check and upgraded the emulator smoke test to Android API 35.
+
+---
+
 ## [v3.2.2](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v3.2.2) — 2026-12-29
 
 ### Visual Craft, WCAG AAA High Contrast, OpenGL Shaders & Chart Rendering (`vga-tokens`, `vga-gpu`, `vga-charts`, `vga-icon`, `vga-ui`)

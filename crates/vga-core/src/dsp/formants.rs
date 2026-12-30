@@ -151,7 +151,7 @@ pub(crate) fn lpc_autocorr_batch(
 
     for f in 0..n_frames {
         let s = frame_starts[f];
-        if s + win_len + 1 >= x.len() {
+        if s.checked_add(win_len).is_none_or(|last| last >= x.len()) {
             continue;
         }
         for n in 0..win_len {

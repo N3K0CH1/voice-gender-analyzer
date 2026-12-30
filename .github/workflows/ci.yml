@@ -62,14 +62,7 @@ jobs:
         run: cargo test --workspace
 
       - name: Feature-matrix tests (no-default-features & optional features)
-        run: |
-          cargo test -p vga-tokens --no-default-features
-          cargo test -p vga-core --no-default-features
-          cargo test -p vga-core --no-default-features --features png-export
-          cargo test -p vga-charts --no-default-features
-          cargo test -p vga-app --no-default-features
-          cargo test -p vga-app --no-default-features --features desktop-audio
-          cargo test -p vga-icon --features png
+        run: make test-matrix
 
   linux-build-qa:
     name: Linux Build (GLIBC <= 2.28) & QA
@@ -240,13 +233,28 @@ jobs:
           adb logcat -c
           adb install -r VoiceGenderAnalyzer-android-x86_64.apk
           adb shell am start -W -n com.n3k0ch1.voicegenderanalyzer/com.n3k0ch1.vga.MainActivity
-          sleep 6
-          PID="$(adb shell pidof com.n3k0ch1.voicegenderanalyzer 2>/dev/null | tr -d '\r' || true)"
+          PID=""
+          for _ in $(seq 1 20); do
+            PID="$(adb shell pidof com.n3k0ch1.voicegenderanalyzer 2>/dev/null | tr -d '\r' || true)"
+            if [ -n "$PID" ]; then
+              break
+            fi
+            sleep 1
+          done
           if [ -z "$PID" ]; then
             adb logcat -d | tail -n 120
-            echo "ERROR: App process died after launch!" >&2
+            echo "ERROR: App process failed to start within 20s!" >&2
             exit 1
           fi
+          # Confirm the process stays alive across initial Slint/Skia frame setup
+          sleep 3
+          PID_AFTER="$(adb shell pidof com.n3k0ch1.voicegenderanalyzer 2>/dev/null | tr -d '\r' || true)"
+          if [ -z "$PID_AFTER" ]; then
+            adb logcat -d | tail -n 120
+            echo "ERROR: App process died shortly after launch (initial PID=$PID)!" >&2
+            exit 1
+          fi
+          PID="$PID_AFTER"
           echo "Android app alive with PID=$PID"
           LOGCAT="$(adb logcat -d)"
           if printf '%s\n' "$LOGCAT" | grep -iE "VgaNative.*(failed|error|panic)"; then
@@ -261,10 +269,10 @@ jobs:
           EOF
           chmod +x smoke.sh
 
-      - name: Boot Android API 34 x86_64 emulator & verify clean app launch
+      - name: Boot Android API 35 x86_64 emulator & verify clean app launch
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
-          api-level: 34
+          api-level: 35
           arch: x86_64
           target: default
           disable-animations: true

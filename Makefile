@@ -1,4 +1,4 @@
-.PHONY: default all linux windows android toolchain test test-core run clean distclean
+.PHONY: default all linux windows android toolchain test test-core test-matrix run clean distclean
 
 default: linux
 	@if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 || uname -s | grep -q '^MINGW64_NT'; then \
@@ -40,6 +40,15 @@ test:
 
 test-core:
 	bash tests/run_qa_all.sh --core-only
+
+test-matrix:
+	cargo test -p vga-tokens --no-default-features
+	cargo test -p vga-core --no-default-features
+	cargo test -p vga-core --no-default-features --features png-export
+	cargo test -p vga-charts --no-default-features
+	cargo test -p vga-app --no-default-features
+	cargo test -p vga-app --no-default-features --features desktop-audio
+	cargo test -p vga-icon --features png
 
 clean:
 	rm -rf android/build build tests/build target scripts/__pycache__

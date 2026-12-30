@@ -15,7 +15,7 @@ use vga_core::X_AND_UNREADABLE_URI_ERROR;
 use vga_core::{
     analyze_audio, build_playable_pcm16_pair, decode_owned_bytes, denoise_live_pcm_f32, ext_str,
     lang_idx, prepare_audio_from_pcm_with_options, ui_str, AudioData, ConditionOptions,
-    U_SHORT_REC, U_TOAST_REANALYZING, X_WORKER_CRASH_ERR,
+    U_SHORT_REC, U_TOAST_EXPORT_CANCELLED, U_TOAST_REANALYZING, X_WORKER_CRASH_ERR,
 };
 
 use super::{DirtyFlags, StudioController, StudioMode};
@@ -138,7 +138,11 @@ impl<H: PlatformHost> StudioController<H> {
             return false;
         }
         self.reanalyze_pending = false;
-        self.export_rx = None;
+        if self.export_rx.take().is_some() {
+            let li = lang_idx(&self.prefs.lang);
+            self.set_toast(ui_str(li, U_TOAST_EXPORT_CANCELLED), false, 3000);
+            self.dirty.insert(DirtyFlags::PREFS);
+        }
         self.stop_playback_now();
         if self.is_capturing_effective() {
             self.host.stop_live_mic();

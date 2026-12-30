@@ -217,6 +217,7 @@ pub struct MockHost {
     pub occluded: bool,
     pub active_dialog: bool,
     pub fail_exports: bool,
+    pub fail_live_mic: Option<String>,
     pub unhandled_backs: usize,
     pub async_workers: bool,
 }
@@ -237,6 +238,7 @@ impl MockHost {
             occluded: false,
             active_dialog: false,
             fail_exports: false,
+            fail_live_mic: None,
             unhandled_backs: 0,
             async_workers: false,
         }
@@ -299,6 +301,9 @@ impl PlatformHost for MockHost {
         device_id: Option<&str>,
         _android_mic_mode: u8,
     ) -> Result<Option<u64>, String> {
+        if let Some(ref err) = self.fail_live_mic {
+            return Err(err.clone());
+        }
         self.audio.start_capture(device_id)?;
         Ok(Some(self.audio.capture_starts as u64))
     }

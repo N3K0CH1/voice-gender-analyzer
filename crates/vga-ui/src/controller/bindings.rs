@@ -75,7 +75,12 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
     wire1!(on_cmd_query_changed, |c, u, q| { c.update_cmd_query(q.as_str(), &u); });
     wire1!(on_run_command, |c, u, id| { c.run_command(id.as_str(), &u); });
 
-    wire1!(on_set_lang, |c, u, idx| { c.set_language(idx as usize, &u); });
+    wire1!(on_set_lang, |c, u, idx| {
+        if idx < 0 {
+            return;
+        }
+        c.set_language(idx as usize, &u);
+    });
     wire1!(on_set_expl, |c, u, mode| { c.set_expl(mode.as_str(), &u); });
     wire1!(on_set_scale, |c, u, sc| { c.set_scale(sc, &u); });
     wire1!(on_set_identity, |c, u, id| { c.set_identity(id.as_str(), false, &u); });
@@ -171,8 +176,18 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
             }
         }
     });
-    wire1!(on_select_take, |c, u, i| { c.select_take(i as usize, &u); });
-    wire1!(on_select_baseline_take, |c, u, i| { c.set_baseline_take(i as usize, &u); });
+    wire1!(on_select_take, |c, u, i| {
+        if i < 0 {
+            return;
+        }
+        c.select_take(i as usize, &u);
+    });
+    wire1!(on_select_baseline_take, |c, u, i| {
+        if i < 0 {
+            return;
+        }
+        c.set_baseline_take(i as usize, &u);
+    });
     {
         let c_rc = Rc::clone(&ctrl);
         let u_w = ui.as_weak();
@@ -215,14 +230,27 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
     wire0!(on_export_json, |c, u| { c.export(ExportKind::Json, &u); });
     wire0!(on_copy_report, |c, u| { c.copy_report_to_clipboard(&u); });
 
-    wire1!(on_practice_drill, |c, u, idx| { c.start_drill_practice(idx as usize, false, &u); });
-    wire1!(on_practice_drill_focus, |c, u, idx| { c.start_drill_practice(idx as usize, true, &u); });
+    wire1!(on_practice_drill, |c, u, idx| {
+        if idx < 0 {
+            return;
+        }
+        c.start_drill_practice(idx as usize, false, &u);
+    });
+    wire1!(on_practice_drill_focus, |c, u, idx| {
+        if idx < 0 {
+            return;
+        }
+        c.start_drill_practice(idx as usize, true, &u);
+    });
     wire0!(on_dismiss_drill, |c, u| {
         c.active_drill = None;
         c.dirty.insert(DirtyFlags::PREFS);
         c.sync_to_ui(&u);
     });
     wire1!(on_select_prompt, |c, u, idx| {
+        if idx < 0 {
+            return;
+        }
         c.prefs.prompt_idx = (idx as usize).min(3);
         c.dirty.insert(DirtyFlags::PREFS);
         c.sync_to_ui(&u);
@@ -395,6 +423,9 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
         });
     }
     wire1!(on_seek_segment, |c, u, idx| {
+        if idx < 0 {
+            return;
+        }
         let ts = c
             .result
             .as_ref()

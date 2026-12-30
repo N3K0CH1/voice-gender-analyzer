@@ -37,7 +37,7 @@ pub fn yin_pitch_track(
         || w_len == 0
         || tau_min == 0
         || tau_min > tau_max
-        || w_len.checked_add(tau_max).is_none_or(|need| need >= n_samples)
+        || w_len.checked_add(tau_max).is_none_or(|need| need > n_samples)
     {
         return YinOutput {
             f0: out_f0,
@@ -85,7 +85,7 @@ pub fn yin_pitch_track(
         let valid_end = f
             .checked_mul(hop)
             .and_then(|st| st.checked_add(w_len).and_then(|e| e.checked_add(tau_max)))
-            .is_some_and(|end| end < n_samples);
+            .is_some_and(|end| end <= n_samples);
         if !valid_end {
             out_f0[f] = -1.0;
             out_ap[f] = 1.0;

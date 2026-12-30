@@ -74,23 +74,14 @@ fn verify_one_apk(
         }
         let bs = String::from_utf8_lossy(&badg.stdout);
         let (vmaj, vmin, vpat) = pkg_version_parts();
-        let exp_code = format!(
-            "versionCode='{}'",
-            (vmaj as u32) * 10000 + (vmin as u32) * 100 + (vpat as u32)
-        );
-        let exp_name = format!("versionName='{}'", env!("CARGO_PKG_VERSION"));
-        if !bs.contains(&exp_code) || !bs.contains(&exp_name) {
-            return Err(format!(
-                "Unexpected APK versionCode/versionName in {} (expected {exp_code} {exp_name})",
-                apk.display()
-            ));
-        }
-        if bs.contains("android.permission.INTERNET") {
-            return Err(format!(
-                "PRIVACY VIOLATION: {} declares android.permission.INTERNET!",
-                apk.display()
-            ));
-        }
+        let exp_code = (vmaj as u32) * 10000 + (vmin as u32) * 100 + (vpat as u32);
+        verify_aapt2_badging(
+            &bs,
+            "com.n3k0ch1.voicegenderanalyzer",
+            exp_code,
+            env!("CARGO_PKG_VERSION"),
+            &apk.display().to_string(),
+        )?;
 
         let xml = Command::new(&aapt2)
             .args([
@@ -110,37 +101,7 @@ fn verify_one_apk(
             ));
         }
         let xs = String::from_utf8_lossy(&xml.stdout);
-        if xs.contains("android.permission.INTERNET") {
-            return Err(format!(
-                "PRIVACY VIOLATION: {} manifest contains android.permission.INTERNET!",
-                apk.display()
-            ));
-        }
-        let has_no_backup = xs
-            .lines()
-            .any(|l| l.contains("allowBackup") && l.contains("=false"));
-        if !has_no_backup {
-            return Err(format!(
-                "PRIVACY VIOLATION: {} missing android:allowBackup=false!",
-                apk.display()
-            ));
-        }
-        let has_data_extraction = xs.lines().any(|l| l.contains("dataExtractionRules"));
-        if !has_data_extraction {
-            return Err(format!(
-                "PRIVACY VIOLATION: {} missing android:dataExtractionRules!",
-                apk.display()
-            ));
-        }
-        let has_no_extract = xs
-            .lines()
-            .any(|l| l.contains("extractNativeLibs") && l.contains("=false"));
-        if !has_no_extract {
-            return Err(format!(
-                "APK PACKAGING ERROR: {} missing android:extractNativeLibs=false!",
-                apk.display()
-            ));
-        }
+        verify_aapt2_xmltree(&xs, &apk.display().to_string())?;
         sig_verified = true;
     } else if env::var("VGA_QA_ALLOW_UNVERIFIED_SIG").as_deref() != Ok("1") {
         return Err(format!(
@@ -442,4 +403,185 @@ pub(crate) fn verify_android(root: &Path) -> Result<String, String> {
         t0.elapsed().as_secs_f64(),
         msgs.join("\n  - ")
     ))
+}
+
+fn extract_badging_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let prefix = format!("{key}='");
+    let start = line.find(&prefix)? + prefix.len();
+    let rest = &line[start..];
+    let end = rest.find('\'')?;
+    Some(&rest[..end])
+}
+
+pub(crate) fn verify_aapt2_badging(
+    bs: &str,
+    exp_pkg: &str,
+    exp_code: u32,
+    exp_name: &str,
+    apk_label: &str,
+) -> Result<(), String> {
+    let pkg_line = bs
+        .lines()
+        .find(|l| l.starts_with("package:"))
+        .ok_or_else(|| format!("aapt2 badging missing `package:` header for {apk_label}"))?;
+    let pkg_name = extract_badging_field(pkg_line, "name").unwrap_or("");
+    let got_code = extract_badging_field(pkg_line, "versionCode")
+        .and_then(|s| s.parse::<u32>().ok());
+    let got_name = extract_badging_field(pkg_line, "versionName").unwrap_or("");
+    if pkg_name != exp_pkg || got_code != Some(exp_code) || got_name != exp_name {
+        return Err(format!(
+            "Unexpected APK package/version in {apk_label}: name='{pkg_name}' versionCode={got_code:?} versionName='{got_name}' (expected '{exp_pkg}' {exp_code} '{exp_name}')"
+        ));
+    }
+    for line in bs.lines() {
+        let is_perm_line = line.starts_with("uses-permission:")
+            || line.starts_with("uses-permission-sdk-23:");
+        if (is_perm_line && extract_badging_field(line, "name") == Some("android.permission.INTERNET"))
+            || line.contains("android.permission.INTERNET")
+        {
+            return Err(format!(
+                "PRIVACY VIOLATION: {apk_label} declares android.permission.INTERNET!"
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn verify_aapt2_xmltree(xs: &str, apk_label: &str) -> Result<(), String> {
+    if xs.contains("android.permission.INTERNET") {
+        return Err(format!(
+            "PRIVACY VIOLATION: {apk_label} manifest contains android.permission.INTERNET!"
+        ));
+    }
+
+    let mut in_application = false;
+    let mut app_indent = 0usize;
+    let mut app_child_seen = false;
+    let mut has_no_backup = false;
+    let mut has_data_extraction = false;
+    let mut has_no_extract = false;
+
+    for line in xs.lines() {
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        let trimmed = line.trim_start();
+
+        if let Some(rest) = trimmed.strip_prefix("E: ") {
+            let elem_name = rest.split_whitespace().next().unwrap_or("");
+            if !in_application && elem_name == "application" {
+                in_application = true;
+                app_indent = indent;
+                app_child_seen = false;
+            } else if in_application {
+                if indent <= app_indent {
+                    in_application = false;
+                } else {
+                    app_child_seen = true;
+                }
+            }
+            continue;
+        }
+
+        if in_application && !app_child_seen && indent > app_indent {
+            if let Some(attr) = trimmed.strip_prefix("A: ") {
+                if let Some((lhs, rhs)) = attr.split_once('=') {
+                    let key_part = lhs.split('(').next().unwrap_or(lhs);
+                    let attr_name = key_part.rsplit(':').next().unwrap_or(key_part);
+                    let val = rhs.trim();
+                    let is_false = val == "false" || val == "(type 0x12)0x0";
+                    match attr_name {
+                        "allowBackup" if is_false => has_no_backup = true,
+                        "extractNativeLibs" if is_false => has_no_extract = true,
+                        "dataExtractionRules" if !val.is_empty() => has_data_extraction = true,
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    if !has_no_backup {
+        return Err(format!(
+            "PRIVACY VIOLATION: {apk_label} <application> missing android:allowBackup=false!"
+        ));
+    }
+    if !has_data_extraction {
+        return Err(format!(
+            "PRIVACY VIOLATION: {apk_label} <application> missing android:dataExtractionRules!"
+        ));
+    }
+    if !has_no_extract {
+        return Err(format!(
+            "APK PACKAGING ERROR: {apk_label} <application> missing android:extractNativeLibs=false!"
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_aapt2_badging_structural_validation() {
+        let good = "package: name='com.n3k0ch1.voicegenderanalyzer' versionCode='30203' versionName='3.2.3'\nuses-permission: name='android.permission.RECORD_AUDIO'\n";
+        assert!(verify_aapt2_badging(
+            good,
+            "com.n3k0ch1.voicegenderanalyzer",
+            30203,
+            "3.2.3",
+            "test.apk"
+        )
+        .is_ok());
+
+        let wrong_ver = "package: name='com.n3k0ch1.voicegenderanalyzer' versionCode='30202' versionName='3.2.2'\n";
+        assert!(verify_aapt2_badging(
+            wrong_ver,
+            "com.n3k0ch1.voicegenderanalyzer",
+            30203,
+            "3.2.3",
+            "test.apk"
+        )
+        .is_err());
+
+        let internet = format!("{good}uses-permission: name='android.permission.INTERNET'\n");
+        assert!(verify_aapt2_badging(
+            &internet,
+            "com.n3k0ch1.voicegenderanalyzer",
+            30203,
+            "3.2.3",
+            "test.apk"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn test_aapt2_xmltree_structural_validation() {
+        let good = "\
+  E: manifest (line=2)
+      E: uses-permission (line=11)
+        A: http://schemas.android.com/apk/res/android:name(0x01010003)=\"android.permission.RECORD_AUDIO\"
+      E: application (line=17)
+        A: http://schemas.android.com/apk/res/android:allowBackup(0x01010280)=false
+        A: http://schemas.android.com/apk/res/android:extractNativeLibs(0x010104ea)=false
+        A: http://schemas.android.com/apk/res/android:dataExtractionRules(0x0101063e)=@0x7f060000
+        E: activity (line=25)
+          A: http://schemas.android.com/apk/res/android:name(0x01010003)=\"com.n3k0ch1.vga.MainActivity\"
+";
+        assert!(verify_aapt2_xmltree(good, "test.apk").is_ok());
+
+        // An attribute nested under a child element must NOT satisfy <application> invariants
+        let spoofed_child = "\
+  E: manifest (line=2)
+      E: application (line=17)
+        A: http://schemas.android.com/apk/res/android:extractNativeLibs(0x010104ea)=false
+        A: http://schemas.android.com/apk/res/android:dataExtractionRules(0x0101063e)=@0x7f060000
+        E: activity (line=25)
+          A: http://schemas.android.com/apk/res/android:allowBackup(0x01010280)=false
+";
+        assert!(verify_aapt2_xmltree(spoofed_child, "test.apk").is_err());
+
+        // allowBackup=true must fail
+        let bad_backup = good.replace("allowBackup(0x01010280)=false", "allowBackup(0x01010280)=true");
+        assert!(verify_aapt2_xmltree(&bad_backup, "test.apk").is_err());
+    }
 }

@@ -617,6 +617,14 @@ impl<H: PlatformHost> StudioController<H> {
             res_g.set_hovered_pillar_idx(hov.map(|i| i as i32).unwrap_or(-1));
             self.last_satellite_sig = Some(sat_sig);
         }
+
+        // Keep `hovered_journey_idx` synced even across `clear_hovers()` / mode transitions
+        // that do not rebuild `DirtyFlags::RESULT_MODELS`.
+        let desired_journey_hov = self.hovered_journey_take.map(|i| i as i32).unwrap_or(-1);
+        let res_g = ui.global::<ResultState>();
+        if res_g.get_hovered_journey_idx() != desired_journey_hov {
+            res_g.set_hovered_journey_idx(desired_journey_hov);
+        }
     }
 
     /// Render the software-canvas Vocal Core, Mini Core, Pitch Ribbon & Observatory Sky into `ResultState`.

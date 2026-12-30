@@ -1287,3 +1287,100 @@ fn test_v322_reduced_motion_and_satellite_orbit_bounds() {
         }
     }
 }
+
+#[test]
+fn test_v323_audit_regression_guards() {
+    let (win, ui) = create_test_window();
+    win.set_size(PhysicalSize::new(1220, 880));
+    let mut host = MockHost::new(UiPlatformProfile::Desktop);
+    host.async_workers = true;
+    let prefs = AppPrefs {
+        identity: "female".to_string(),
+        identity_confirmed: true,
+        prompt_idx: 1,
+        ..AppPrefs::default()
+    };
+    let ctrl = Rc::new(RefCell::new(StudioController::new(host, prefs)));
+    ctrl.borrow_mut().init_ui(&ui);
+    bind_ui_callbacks(&ui, Rc::clone(&ctrl));
+
+    // Seed two takes so take/journey/prompt/segment callbacks have real targets
+    let r1 = sample_result(215.0, "take1.wav");
+    let r2 = sample_result(120.0, "take2.wav");
+    {
+        let mut c = ctrl.borrow_mut();
+        c.take_ring.push_take(SessionTake {
+            res: r1,
+            proc_ms: 10.0,
+            analysis_date: "2026-12-30".into(),
+            analysis_stamp: "20261230_120000".into(),
+            cached_audio: None,
+            pcm_raw: None,
+            pcm_boost: None,
+            sr: LIVE_SR,
+        });
+        c.take_ring.push_take(SessionTake {
+            res: Arc::clone(&r2),
+            proc_ms: 10.0,
+            analysis_date: "2026-12-30".into(),
+            analysis_stamp: "20261230_120100".into(),
+            cached_audio: None,
+            pcm_raw: None,
+            pcm_boost: None,
+            sr: LIVE_SR,
+        });
+        c.set_result_arc(r2);
+        c.mode = crate::StudioMode::Result;
+        c.sync_all_to_ui(&ui);
+    }
+
+    // 1. Negative sentinel indices must be ignored (not wrapped via `as usize`)
+    let lang_before = ctrl.borrow().prefs.lang.clone();
+    let prompt_before = ctrl.borrow().prefs.prompt_idx;
+    let take_before = ctrl.borrow().take_ring.current;
+    ui.global::<AppActions>().invoke_select_prompt(-1);
+    ui.global::<AppActions>().invoke_set_lang(-1);
+    ui.global::<AppActions>().invoke_select_take(-1);
+    ui.global::<AppActions>().invoke_select_baseline_take(-1);
+    ui.global::<AppActions>().invoke_practice_drill(-1);
+    ui.global::<AppActions>().invoke_practice_drill_focus(-1);
+    ui.global::<AppActions>().invoke_seek_segment(-1);
+    assert_eq!(ctrl.borrow().prefs.prompt_idx, prompt_before, "negative prompt idx must not clamp to 3");
+    assert_eq!(ctrl.borrow().prefs.lang, lang_before);
+    assert_eq!(ctrl.borrow().take_ring.current, take_before);
+
+    // 2. Stale `ResultState.hovered_journey_idx` must clear on mode transition / clear_hovers()
+    ui.global::<AppActions>().invoke_journey_hover_take(1, true);
+    assert_eq!(ui.global::<ResultState>().get_hovered_journey_idx(), 1);
+    ctrl.borrow_mut().transition_mode(crate::StudioMode::Settings, &ui);
+    assert_eq!(
+        ui.global::<ResultState>().get_hovered_journey_idx(),
+        -1,
+        "Mode transition must clear ResultState.hovered_journey_idx"
+    );
+    ctrl.borrow_mut().transition_mode(crate::StudioMode::Result, &ui);
+
+    // 3. Failed mic start must NOT switch mode to StudioMode::Live
+    assert_eq!(ctrl.borrow().mode, crate::StudioMode::Result);
+    ctrl.borrow_mut().host.fail_live_mic = Some("No input device".to_string());
+    ui.global::<AppActions>().invoke_start_live();
+    assert_eq!(
+        ctrl.borrow().mode,
+        crate::StudioMode::Result,
+        "Failed mic start must preserve current mode instead of forcing StudioMode::Live"
+    );
+    assert!(ui.get_toast_is_error() && ui.get_toast_msg().contains("No input device"));
+    ctrl.borrow_mut().host.fail_live_mic = None;
+
+    // 4. Starting Live recording while an async PNG export is in flight cancels it & shows localized toast
+    ui.global::<AppActions>().invoke_export_png();
+    assert!(ctrl.borrow().export_rx.is_some());
+    ui.global::<AppActions>().invoke_start_live();
+    assert!(ctrl.borrow().export_rx.is_none());
+    assert_eq!(
+        ui.get_toast_msg().as_str(),
+        vga_core::ui_str(0, vga_core::U_TOAST_EXPORT_CANCELLED),
+        "Cancelling in-flight export must surface U_TOAST_EXPORT_CANCELLED toast"
+    );
+    ui.global::<AppActions>().invoke_cancel_live();
+}

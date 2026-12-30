@@ -7,9 +7,9 @@ TOOLCHAIN_ROOT="${VGA_ANDROID_TOOLCHAIN:-$HOME/.local/vga-android-toolchain}"
 
 # Single source of truth for versionName & monotonic versionCode (maj*10000 + min*100 + pat)
 CARGO_VER="$(awk -F'"' '/^version =/{print $2; exit}' "$ROOT_DIR/Cargo.toml")"
-BASE_VER="${CARGO_VER%%-*}"
+BASE_VER="${CARGO_VER%%[-+]*}"
 IFS='.' read -r VER_MAJ VER_MIN VER_PAT <<< "$BASE_VER"
-VER_CODE="$(( VER_MAJ * 10000 + VER_MIN * 100 + ${VER_PAT:-0} ))"
+VER_CODE="$(( 10#$VER_MAJ * 10000 + 10#$VER_MIN * 100 + 10#${VER_PAT:-0} ))"
 
 # Auto-detect JDK 17+: prefer local user-space toolchain, fall back to system JAVA_HOME / PATH (e.g. GitHub Actions)
 JDK_DIR=""

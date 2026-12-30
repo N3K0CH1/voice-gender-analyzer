@@ -545,14 +545,18 @@ mod android_app {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::Ordering;
+    use std::sync::Mutex;
 
     use crate::bridge::{
         clear_stale_events_preserving_exports, drain_events, live_capture_shared, push_event,
         AndroidEvent,
     };
 
+    static QUEUE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn test_android_event_queue_export_preservation_and_live_ring() {
+        let _guard = QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let _ = drain_events();
         push_event(AndroidEvent::UriSelected("content://media/audio/42".to_string()));
         push_event(AndroidEvent::ExportResult {
@@ -577,5 +581,56 @@ mod tests {
         assert_eq!(cap.len(), 512);
         cap.active.store(false, Ordering::SeqCst);
         cap.reset();
+    }
+
+    #[test]
+    fn test_android_event_queue_strict_cap_64_and_export_priority() {
+        let _guard = QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = drain_events();
+
+        // 1. ExportResult at index 0 must NOT be evicted when non-export events exist
+        push_event(AndroidEvent::ExportResult {
+            ok: true,
+            msg: "keep-me".to_string(),
+        });
+        for i in 0..64 {
+            push_event(AndroidEvent::UriSelected(format!("content://item/{i}")));
+        }
+        let evs = drain_events();
+        assert_eq!(evs.len(), 64, "Queue must stay strictly <= 64");
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, AndroidEvent::ExportResult { ok: true, msg } if msg == "keep-me")),
+            "ExportResult must survive overflow when non-export events can be evicted"
+        );
+
+        // 2. Evicting the sole AudioBytes event with a non-audio event must inject synthetic
+        //    AudioErrorCode while STILL staying strictly <= 64 (never 65!)
+        push_event(AndroidEvent::AudioBytes {
+            filename: "a.wav".to_string(),
+            uri_str: String::new(),
+            bytes: vec![0u8; 4],
+        });
+        for i in 0..63 {
+            push_event(AndroidEvent::ExportResult {
+                ok: true,
+                msg: format!("exp-{i}"),
+            });
+        }
+        push_event(AndroidEvent::ExportResult {
+            ok: true,
+            msg: "exp-63".to_string(),
+        });
+        let evs2 = drain_events();
+        assert_eq!(
+            evs2.len(),
+            64,
+            "Injecting synthetic AudioErrorCode must NOT grow queue past 64"
+        );
+        assert!(
+            evs2.iter()
+                .any(|e| matches!(e, AndroidEvent::AudioErrorCode { code, .. } if code == "io")),
+            "Evicting sole audio payload must enqueue synthetic AudioErrorCode"
+        );
     }
 }

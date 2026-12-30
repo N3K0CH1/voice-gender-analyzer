@@ -240,6 +240,11 @@ pub(crate) fn spectral_denoise_unchecked_f64(buf: &mut [f64], sr: u32) -> bool {
 }
 
 /// Optional live-recording denoiser (DC remove + 70 Hz HPF + conservative STFT Wiener).
+///
+/// Transactional semantics: returns `true` only when STFT spectral denoising was applied and
+/// written back into `pcm`. On `false` (clean or too-short recordings), `pcm` is intentionally
+/// left untouched so callers (e.g. `ConditionOptions::default()`) apply DC removal + 70 Hz HPF
+/// exactly once without double-filtering.
 pub fn denoise_live_pcm_f32(pcm: &mut [f32], sr: u32) -> bool {
     if pcm.len() < 2048 || sr < 8000 {
         return false;

@@ -188,11 +188,15 @@ final class ExportController {
                         File out = new File(dir, safeName);
                         AudioMediaHelper.writeBytesToFile(out, data);
                     }
-                    if (act.isDestroyed()) return;
+                    if (act.isDestroyed()) {
+                        MainActivity.nativeOnExportResult(false, fallbackErrMsg(errMsg));
+                        return;
+                    }
                     final Uri uri = VgaShareProvider.uriForFile(safeName);
                     act.runOnUiThread(new Runnable() {
                         @Override public void run() {
                             if (act.isFinishing() || act.isDestroyed()) {
+                                MainActivity.nativeOnExportResult(false, fallbackErrMsg(errMsg));
                                 return;
                             }
                             try {

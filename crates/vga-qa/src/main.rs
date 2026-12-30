@@ -155,8 +155,7 @@ pub(crate) fn check_no_duplicate_embedded_fonts(
     Ok(())
 }
 
-pub(crate) fn pkg_version_parts() -> (u16, u16, u16) {
-    let raw = env!("CARGO_PKG_VERSION");
+pub(crate) fn parse_version_parts(raw: &str) -> (u16, u16, u16) {
     let base = raw.split(['-', '+']).next().unwrap_or(raw);
     let mut it = base.split('.').filter_map(|p| p.parse::<u16>().ok());
     (
@@ -164,6 +163,10 @@ pub(crate) fn pkg_version_parts() -> (u16, u16, u16) {
         it.next().unwrap_or(1),
         it.next().unwrap_or(0),
     )
+}
+
+pub(crate) fn pkg_version_parts() -> (u16, u16, u16) {
+    parse_version_parts(env!("CARGO_PKG_VERSION"))
 }
 
 fn main() {
@@ -258,5 +261,53 @@ fn main() {
             eprintln!("QA FAILURE: {e}");
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_version_parts_handles_semver_and_prerelease() {
+        assert_eq!(parse_version_parts("3.2.3"), (3, 2, 3));
+        assert_eq!(parse_version_parts("3.08.09-rc.1"), (3, 8, 9));
+        assert_eq!(parse_version_parts("4.10.2+build.99"), (4, 10, 2));
+        let (maj, min, pat) = pkg_version_parts();
+        assert!(maj >= 3 && min <= 99 && pat <= 99);
+    }
+
+    #[test]
+    fn test_check_no_builder_path_leak_catches_workspace_and_shadowed_paths() {
+        let fake_root = PathBuf::from("/tmp/vga-test-workspace");
+        assert!(check_no_builder_path_leak(b"clean /vga/crates/vga-core/src/lib.rs", &fake_root, "bin").is_ok());
+        assert!(check_no_builder_path_leak(b"leak /tmp/vga-test-workspace/crates/foo.rs", &fake_root, "bin").is_err());
+        if let Ok(home) = env::var("HOME") {
+            if home.len() >= 5 && home != "/home/builder" {
+                let under_home = PathBuf::from(&home).join("project-vga");
+                let shadowed = b"panic at /home/builder/project-vga/src/main.rs";
+                assert!(
+                    check_no_builder_path_leak(shadowed, &under_home, "bin").is_err(),
+                    "Must catch shadowed /home/builder/<rel>/ leak"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_check_no_duplicate_embedded_fonts_detects_double_embed() {
+        let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .expect("workspace root")
+            .to_path_buf();
+        let inter = fs::read(repo_root.join("assets/fonts/Inter.ttf")).expect("read Inter.ttf");
+        assert!(check_no_duplicate_embedded_fonts(b"no fonts here", &repo_root, "bin").is_ok());
+        assert!(check_no_duplicate_embedded_fonts(&inter, &repo_root, "bin").is_ok());
+        let mut doubled = Vec::with_capacity(inter.len() * 2 + 16);
+        doubled.extend_from_slice(&inter);
+        doubled.extend_from_slice(b"PADDING!");
+        doubled.extend_from_slice(&inter);
+        assert!(check_no_duplicate_embedded_fonts(&doubled, &repo_root, "bin").is_err());
     }
 }

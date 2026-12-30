@@ -502,6 +502,9 @@ pub fn analyze_audio(
         let mut sib_frames = 0usize;
         let mut sib_cog_hz = 0.0f64;
         let mut sib_peak_hz = 0.0f64;
+        // Sibilant /s/-/sh/ energy intentionally reads un-denoised `a.x44` because STFT Wiener
+        // denoising attenuates voiceless HF frication while `compute_sibilants` estimates its own
+        // high-frequency background noise floor (`bg_hf_samples`).
         if out.effective_bandwidth_hz >= 9200 && a.orig_sr >= 22050 && a.x44.len() >= 2048 {
             const NFFT_S: usize = 512;
             const SPAN44: usize = 768;
@@ -852,7 +855,6 @@ pub fn analyze_audio(
     let mut f2_v: Vec<f64> = Vec::new();
     let mut f3_v: Vec<f64> = Vec::new();
     let mut f4_v: Vec<f64> = Vec::new();
-    let mut vtl_v: Vec<f64> = Vec::new();
     let mut df_v: Vec<f64> = Vec::new();
 
     let eff_bw = out.effective_bandwidth_hz;
@@ -942,9 +944,8 @@ pub fn analyze_audio(
             }
             if eff_bw >= 5000 && f4 > 0.0 {
                 f4_v.push(f4);
-                if let Some((df, vtl)) = estimate_vtl_4f(f1, f2, f3, f4) {
+                if let Some((df, _vtl)) = estimate_vtl_4f(f1, f2, f3, f4) {
                     df_v.push(df);
-                    vtl_v.push(vtl);
                 }
             }
         }
@@ -956,13 +957,15 @@ pub fn analyze_audio(
     } else {
         -1.0
     };
-    let mut df_med_raw = if out.effective_bandwidth_hz >= 5000 && !vtl_v.is_empty() {
+    let mut df_med_raw = if out.effective_bandwidth_hz >= 5000 && !df_v.is_empty() {
         median_in_place(&mut df_v)
     } else {
         -1.0
     };
-    let mut vtl_med_raw = if out.effective_bandwidth_hz >= 5000 && !vtl_v.is_empty() {
-        median_in_place(&mut vtl_v)
+    // Derive VTL directly from the median formant spacing ΔF so `vtl_cm == 17500 / delta_f_hz`
+    // holds identically for both odd and even frame counts.
+    let mut vtl_med_raw = if df_med_raw > 0.0 {
+        35000.0 / (2.0 * df_med_raw)
     } else {
         -1.0
     };

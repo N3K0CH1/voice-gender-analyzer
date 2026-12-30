@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to validate/publish (e.g. v3.2.2)'
+        description: 'Release tag to validate/publish (e.g. v3.2.3)'
         required: true
         type: string
       dry_run:
@@ -65,9 +65,9 @@ jobs:
             exit 1
           fi
           VER="${TAG#v}"
-          BASE_VER="${VER%%-*}"
+          BASE_VER="${VER%%[-+]*}"
           IFS='.' read -r VMAJ VMIN VPAT <<< "$BASE_VER"
-          EXP_CODE="$(( VMAJ * 10000 + VMIN * 100 + ${VPAT:-0} ))"
+          EXP_CODE="$(( 10#$VMAJ * 10000 + 10#$VMIN * 100 + 10#${VPAT:-0} ))"
 
           CARGO_VER="$(awk -F'"' '/^version =/{print $2; exit}' Cargo.toml)"
           ANDROID_VER="$(grep -oE 'android:versionName="[^"]+"' android/AndroidManifest.xml | head -n1 | cut -d'"' -f2)"
@@ -114,13 +114,7 @@ jobs:
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
-          cargo test -p vga-tokens --no-default-features
-          cargo test -p vga-core --no-default-features
-          cargo test -p vga-core --no-default-features --features png-export
-          cargo test -p vga-charts --no-default-features
-          cargo test -p vga-app --no-default-features
-          cargo test -p vga-app --no-default-features --features desktop-audio
-          cargo test -p vga-icon --features png
+          make test-matrix
 
   build-linux:
     name: Build Linux (GLIBC <= 2.28)

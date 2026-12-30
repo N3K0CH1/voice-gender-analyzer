@@ -1,7 +1,7 @@
 //! Pure-Rust 5-pillar psychoacoustic DSP engine (YIN, Goertzel, Burg LPC, spectral denoise, calibrated scoring).
 
 mod denoise;
-mod formants;
+pub(crate) mod formants;
 mod live;
 mod math;
 mod offline;

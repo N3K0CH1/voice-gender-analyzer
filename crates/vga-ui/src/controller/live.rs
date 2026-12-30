@@ -12,7 +12,7 @@ use vga_core::{
     ui_str, FmtArg, LiveSnapshot, DS_GOAL_LBL, DS_LIVE_PITCH, DS_LIVE_RES, DS_ONB_FEMALE,
     DS_ONB_MALE, DS_ONB_NB, DS_SIG_GOOD, DS_SIG_HOT, DS_SIG_LOW, DS_SIG_READY, DS_SIG_SILENT,
     U_AUTOSTOP_FMT, U_ELAPSED_WORD, U_INPUT_WORD, U_LISTENING, U_LIVE_WAIT, U_NO_MIC, U_SYS_DEF,
-    U_VOICED_WORD, X_STREAK_IN_GOAL,
+    U_TOAST_EXPORT_CANCELLED, U_VOICED_WORD, X_STREAK_IN_GOAL,
 };
 
 use super::{DirtyFlags, StudioController, StudioMode};
@@ -36,7 +36,7 @@ impl<H: PlatformHost> StudioController<H> {
         }
         self.stop_playback_now();
         ui.global::<ResultState>().set_is_playing(false);
-        self.export_rx = None;
+        let had_export = self.export_rx.take().is_some();
         self.drop_queue.clear();
         self.clear_hovers();
         self.clear_live_capture_state();
@@ -50,6 +50,10 @@ impl<H: PlatformHost> StudioController<H> {
                     self.last_live_seq = seq;
                 }
                 self.live_active_flag = true;
+                if had_export {
+                    let li = lang_idx(&self.prefs.lang);
+                    self.set_toast(ui_str(li, U_TOAST_EXPORT_CANCELLED), false, 3000);
+                }
             }
             Err(e) => {
                 self.clear_live_capture_state();
@@ -59,7 +63,13 @@ impl<H: PlatformHost> StudioController<H> {
                 if !e.is_empty() {
                     let li = lang_idx(&self.prefs.lang);
                     self.set_toast(format!("{} ({e})", ui_str(li, U_NO_MIC)), true, 4500);
+                } else if had_export {
+                    let li = lang_idx(&self.prefs.lang);
+                    self.set_toast(ui_str(li, U_TOAST_EXPORT_CANCELLED), false, 3000);
                 }
+                self.dirty.insert(DirtyFlags::PREFS.union(DirtyFlags::LIVE));
+                self.sync_to_ui(ui);
+                return;
             }
         }
         if !self.focus_mode {

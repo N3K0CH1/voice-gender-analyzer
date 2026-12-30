@@ -2819,3 +2819,81 @@ fn test_v322_mkv_overflow_guards() {
         crate::VgaError::MalformedContainer
     );
 }
+
+#[test]
+fn test_v323_yin_and_lpc_exact_fit_last_frame() {
+    use crate::dsp::formants::lpc_autocorr_batch;
+    use crate::dsp::yin::yin_pitch_track;
+
+    // 1. YIN exact-fit: x.len() == w_len + tau_max (single frame fitting exact buffer end)
+    let sr = 16_000u32;
+    let w_len = 320usize;
+    let tau_min = 32usize;
+    let tau_max = 266usize;
+    let n_exact = w_len + tau_max;
+    let tone: Vec<f64> = (0..n_exact)
+        .map(|i| 0.4 * (2.0 * PI * 200.0 * i as f64 / sr as f64).sin())
+        .collect();
+    let yin = yin_pitch_track(&tone, sr, 160, w_len, tau_min, tau_max, 1);
+    assert!(
+        (yin.f0[0] - 200.0).abs() < 4.0,
+        "YIN must track exact-fitting last frame (got f0={})",
+        yin.f0[0]
+    );
+
+    // 2. LPC exact-fit: x.len() == s + win_len + 1
+    let win_len = 250usize;
+    let x_lpc: Vec<f64> = (0..(win_len + 1))
+        .map(|i| {
+            0.3 * (2.0 * PI * 500.0 * i as f64 / 10_000.0).sin()
+                + 0.2 * (2.0 * PI * 1500.0 * i as f64 / 10_000.0).sin()
+        })
+        .collect();
+    let (_coeffs, valid) = lpc_autocorr_batch(&x_lpc, &[0], win_len, 12, 0.97);
+    assert!(
+        valid[0],
+        "LPC must accept exact-fitting last frame (s + win_len + 1 == x.len())"
+    );
+    let (_coeffs2, valid2) = lpc_autocorr_batch(&x_lpc[..win_len], &[0], win_len, 12, 0.97);
+    assert!(
+        !valid2[0],
+        "LPC must reject frame short by 1 sample (s + win_len + 1 > x.len())"
+    );
+}
+
+#[test]
+fn test_v323_fmt_c_template_unsigned_and_general_float() {
+    use crate::i18n::{fmt_c_template, FmtArg};
+
+    // %u formats unsigned without '+' sign and handles wrapping negative i64 to u64
+    assert_eq!(fmt_c_template("%u", &[FmtArg::Int(42)]), "42");
+    assert_eq!(fmt_c_template("%+u", &[FmtArg::Int(42)]), "42");
+    assert_eq!(fmt_c_template("%04u", &[FmtArg::Int(7)]), "0007");
+    assert_eq!(
+        fmt_c_template("%u", &[FmtArg::Int(-1)]),
+        u64::MAX.to_string()
+    );
+    assert_eq!(fmt_c_template("%u", &[FmtArg::Float(-5.0)]), "0");
+    assert_eq!(fmt_c_template("%u", &[FmtArg::Float(12.6)]), "13");
+
+    // %g strips trailing zeros and switches to scientific notation for extreme exponents
+    assert_eq!(fmt_c_template("%g", &[FmtArg::Float(123.4500)]), "123.45");
+    assert_eq!(fmt_c_template("%g", &[FmtArg::Float(42.0)]), "42");
+    assert_eq!(fmt_c_template("%.3g", &[FmtArg::Float(1234.0)]), "1.23e+03");
+    assert_eq!(fmt_c_template("%g", &[FmtArg::Float(0.0000123)]), "1.23e-05");
+    assert_eq!(fmt_c_template("%+g", &[FmtArg::Float(-0.0)]), "+0");
+}
+
+#[test]
+fn test_v323_vtl_matches_delta_f_exactly() {
+    let fem = synth_voice_clip(44100, 2.2, 220.0, 560.0, 1980.0, 2950.0, 4150.0, 0.0, 0.7, 0.4);
+    let audio = prepare_audio_from_pcm(&fem, 44100, 1, 44100 * 16, 2.2, "wav", "pcm_s16le").unwrap();
+    let res = analyze_audio(&audio, "fem.wav", "fem.wav", 1.0).unwrap();
+    assert!(res.delta_f_hz > 0.0 && res.vtl_cm > 0.0);
+    let expected_vtl = ((35000.0 / (2.0 * res.delta_f_hz)) * 100.0).round() / 100.0;
+    assert!(
+        (res.vtl_cm - expected_vtl).abs() <= 0.02,
+        "vtl_cm ({}) should match 17500 / delta_f_hz ({expected_vtl})",
+        res.vtl_cm
+    );
+}

@@ -108,52 +108,60 @@ pub fn has_pending_events() -> bool {
 
 pub fn push_event(ev: AndroidEvent) {
     if let Ok(mut q) = event_queue().lock() {
-        if q.len() >= 64 {
-            // Prefer evicting non-terminal events first; never drop a terminal audio payload
-            // silently without ensuring an error/replacement event unblocks the spinner.
-            let evict_idx = q
-                .iter()
+        let is_audio = |e: &AndroidEvent| {
+            matches!(
+                e,
+                AndroidEvent::AudioFd { .. }
+                    | AndroidEvent::AudioBytes { .. }
+                    | AndroidEvent::AudioPcm { .. }
+                    | AndroidEvent::AudioErrorCode { .. }
+            )
+        };
+        let pick_evict_idx = |q: &VecDeque<AndroidEvent>| -> usize {
+            q.iter()
                 .position(|e| {
                     matches!(
                         e,
                         AndroidEvent::BackPressed | AndroidEvent::LifecyclePause { .. }
                     )
                 })
-                .unwrap_or(0);
+                .or_else(|| {
+                    q.iter()
+                        .position(|e| !is_audio(e) && !matches!(e, AndroidEvent::ExportResult { .. }))
+                })
+                .or_else(|| {
+                    q.iter()
+                        .position(|e| !matches!(e, AndroidEvent::ExportResult { .. }))
+                })
+                .unwrap_or(0)
+        };
+        let ev_is_audio = is_audio(&ev);
+        let mut need_synthetic_audio_err = false;
+        while q.len() >= 64 {
+            // Prefer evicting non-terminal events first and preserve `ExportResult` toasts
+            // whenever any non-export event can be evicted instead.
+            let evict_idx = pick_evict_idx(&q);
             if let Some(evicted) = q.remove(evict_idx) {
                 // `OwnedFd` inside any evicted `AudioFd` drops and closes automatically.
-                let evicted_audio = matches!(
-                    evicted,
-                    AndroidEvent::AudioFd { .. }
-                        | AndroidEvent::AudioBytes { .. }
-                        | AndroidEvent::AudioPcm { .. }
-                        | AndroidEvent::AudioErrorCode { .. }
-                );
-                let ev_is_audio = matches!(
-                    ev,
-                    AndroidEvent::AudioFd { .. }
-                        | AndroidEvent::AudioBytes { .. }
-                        | AndroidEvent::AudioPcm { .. }
-                        | AndroidEvent::AudioErrorCode { .. }
-                );
-                if evicted_audio
-                    && !ev_is_audio
-                    && !q.iter().any(|e| {
-                        matches!(
-                            e,
-                            AndroidEvent::AudioFd { .. }
-                                | AndroidEvent::AudioBytes { .. }
-                                | AndroidEvent::AudioPcm { .. }
-                                | AndroidEvent::AudioErrorCode { .. }
-                        )
-                    })
-                {
-                    q.push_back(AndroidEvent::AudioErrorCode {
-                        code: "io".to_string(),
-                        detail: String::new(),
-                    });
+                if is_audio(&evicted) && !ev_is_audio && !q.iter().any(is_audio) {
+                    need_synthetic_audio_err = true;
+                }
+            } else {
+                break;
+            }
+        }
+        if need_synthetic_audio_err {
+            // Keep total queue length strictly <= 64 even when injecting a synthetic error.
+            while q.len() >= 63 {
+                let evict_idx = pick_evict_idx(&q);
+                if q.remove(evict_idx).is_none() {
+                    break;
                 }
             }
+            q.push_back(AndroidEvent::AudioErrorCode {
+                code: "io".to_string(),
+                detail: String::new(),
+            });
         }
         q.push_back(ev);
     }
@@ -732,8 +740,10 @@ mod jni_impl {
             let codec_s = codec_name
                 .try_to_string(env)
                 .unwrap_or_else(|_| "pcm".to_string());
-            // MediaCodec decimates >48 kHz on the fly, keeping peak buffer <= 48 kHz * 95s (~18 MB)
-            let max_len = (sr.clamp(4000, 48_000) as usize).saturating_mul(95);
+            // MediaCodec decimates >48 kHz on the fly, keeping peak buffer <= 48 kHz * 95s (~18 MB).
+            // Clamp sample rate once so buffer cap and stored `sr` always agree.
+            let clamped_sr = sr.clamp(4000, 48_000);
+            let max_len = (clamped_sr as usize).saturating_mul(95);
             let n = pcm_arr.len(env)?.min(max_len);
             let mut pcm = vec![0.0f32; n];
             if n > 0 {
@@ -743,7 +753,7 @@ mod jni_impl {
                 filename: fname,
                 uri_str: uri,
                 pcm,
-                sr: sr.clamp(4000, 384_000) as u32,
+                sr: clamped_sr as u32,
                 ch: ch.max(1) as u32,
                 bit_rate: bit_rate.max(0) as u32,
                 total_dur_s: if total_dur_s.is_finite() && total_dur_s > 0.0 {

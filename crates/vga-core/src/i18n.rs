@@ -385,7 +385,7 @@ pub enum FmtArg<'a> {
 }
 
 /// Safely format a C `printf`-style localized template (supporting `%%`, `%s`, `%d`, `%i`, `%u`,
-/// `%f`, `%+f`, `%.Nf`, `%+.Nf`, `%02d`) without any unsafe varargs or panics.
+/// `%f`, `%+f`, `%.Nf`, `%+.Nf`, `%g`, `%02d`) without any unsafe varargs or panics.
 pub fn fmt_c_template(tmpl: &str, args: &[FmtArg<'_>]) -> String {
     let bytes = tmpl.as_bytes();
     let n = bytes.len();
@@ -459,7 +459,7 @@ pub fn fmt_c_template(tmpl: &str, args: &[FmtArg<'_>]) -> String {
                     }
                     out.push_str(&s);
                 }
-                (b'd' | b'i' | b'u', Some(FmtArg::Int(v))) => {
+                (b'd' | b'i', Some(FmtArg::Int(v))) => {
                     let s = match (plus_sign, zero_pad, width) {
                         (true, true, Some(w)) => format!("{v:+0w$}"),
                         (true, false, Some(w)) => format!("{v:+w$}"),
@@ -470,15 +470,41 @@ pub fn fmt_c_template(tmpl: &str, args: &[FmtArg<'_>]) -> String {
                     };
                     out.push_str(&s);
                 }
-                (b'd' | b'i' | b'u', Some(FmtArg::Float(v))) => {
+                (b'd' | b'i', Some(FmtArg::Float(v))) => {
                     let iv = if v.is_finite() { v.round() as i64 } else { 0 };
-                    if plus_sign {
-                        out.push_str(&format!("{iv:+}"));
-                    } else {
-                        out.push_str(&format!("{iv}"));
-                    }
+                    let s = match (plus_sign, zero_pad, width) {
+                        (true, true, Some(w)) => format!("{iv:+0w$}"),
+                        (true, false, Some(w)) => format!("{iv:+w$}"),
+                        (true, _, None) => format!("{iv:+}"),
+                        (false, true, Some(w)) => format!("{iv:0w$}"),
+                        (false, false, Some(w)) => format!("{iv:w$}"),
+                        (false, _, None) => format!("{iv}"),
+                    };
+                    out.push_str(&s);
                 }
-                (b'f' | b'g', Some(FmtArg::Float(v))) => {
+                (b'u', Some(FmtArg::Int(v))) => {
+                    let uv = v as u64;
+                    let s = match (zero_pad, width) {
+                        (true, Some(w)) => format!("{uv:0w$}"),
+                        (false, Some(w)) => format!("{uv:w$}"),
+                        (_, None) => format!("{uv}"),
+                    };
+                    out.push_str(&s);
+                }
+                (b'u', Some(FmtArg::Float(v))) => {
+                    let uv = if v.is_finite() && v > 0.0 {
+                        v.round() as u64
+                    } else {
+                        0
+                    };
+                    let s = match (zero_pad, width) {
+                        (true, Some(w)) => format!("{uv:0w$}"),
+                        (false, Some(w)) => format!("{uv:w$}"),
+                        (_, None) => format!("{uv}"),
+                    };
+                    out.push_str(&s);
+                }
+                (b'f', Some(FmtArg::Float(v))) => {
                     let fv = if v.is_finite() && v != 0.0 { v } else { 0.0 };
                     let p = prec.unwrap_or(6);
                     let mut s = if plus_sign {
@@ -495,7 +521,7 @@ pub fn fmt_c_template(tmpl: &str, args: &[FmtArg<'_>]) -> String {
                     }
                     out.push_str(&s);
                 }
-                (b'f' | b'g', Some(FmtArg::Int(v))) => {
+                (b'f', Some(FmtArg::Int(v))) => {
                     let fv = v as f64;
                     let p = prec.unwrap_or(0);
                     if plus_sign {
@@ -503,6 +529,12 @@ pub fn fmt_c_template(tmpl: &str, args: &[FmtArg<'_>]) -> String {
                     } else {
                         out.push_str(&format!("{fv:.p$}"));
                     }
+                }
+                (b'g', Some(FmtArg::Float(v))) => {
+                    out.push_str(&fmt_general_float(v, prec.unwrap_or(6), plus_sign));
+                }
+                (b'g', Some(FmtArg::Int(v))) => {
+                    out.push_str(&fmt_general_float(v as f64, prec.unwrap_or(6), plus_sign));
                 }
                 _ => {}
             }
@@ -513,4 +545,56 @@ pub fn fmt_c_template(tmpl: &str, args: &[FmtArg<'_>]) -> String {
         }
     }
     out
+}
+
+fn fmt_general_float(v: f64, sig_digits: usize, plus_sign: bool) -> String {
+    let fv = if v.is_finite() && v != 0.0 { v } else { 0.0 };
+    if fv == 0.0 {
+        return if plus_sign {
+            "+0".to_string()
+        } else {
+            "0".to_string()
+        };
+    }
+    let p = sig_digits.max(1);
+    let exp = fv.abs().log10().floor() as i32;
+    let mut s = if exp < -4 || exp >= (p as i32) {
+        let dec = p - 1;
+        let raw = if plus_sign {
+            format!("{fv:+.dec$e}")
+        } else {
+            format!("{fv:.dec$e}")
+        };
+        if let Some((mant, exp_part)) = raw.split_once('e') {
+            let trimmed = if mant.contains('.') {
+                mant.trim_end_matches('0').trim_end_matches('.')
+            } else {
+                mant
+            };
+            let exp_val: i32 = exp_part.parse().unwrap_or(0);
+            format!("{trimmed}e{exp_val:+03}")
+        } else {
+            raw
+        }
+    } else {
+        let dec = ((p as i32) - 1 - exp).max(0) as usize;
+        let raw = if plus_sign {
+            format!("{fv:+.dec$}")
+        } else {
+            format!("{fv:.dec$}")
+        };
+        if raw.contains('.') {
+            raw.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            raw
+        }
+    };
+    if s == "-0" {
+        s = if plus_sign {
+            "+0".to_string()
+        } else {
+            "0".to_string()
+        };
+    }
+    s
 }

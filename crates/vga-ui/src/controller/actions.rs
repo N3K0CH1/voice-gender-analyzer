@@ -12,9 +12,9 @@ use vga_charts::render_report_card_png;
 use vga_core::{
     desk_str, fmt_c_template, format_json, format_markdown_ex, lang_idx, ui_str, FmtArg,
     DS_GOAL_TOAST_FMT, DS_MODE_TOAST, DS_ONB_FEMALE, DS_ONB_MALE, DS_ONB_NB, DS_RESET_TOAST,
-    U_COPIED, U_EXP_AUDIO_T, U_EXP_IMG_T, U_EXP_JSON_T, U_EXP_TXT_T, U_LISTENING, U_SYS_DEF,
-    U_TOAST_NEED_AUDIO, U_TOAST_SAVED_AUD, U_TOAST_SAVED_IMG, U_TOAST_SAVED_JSON,
-    U_TOAST_SAVED_TXT, U_TOAST_SAVE_ERR, VGA_LANG_CODES,
+    U_ANALYZING, U_COPIED, U_EXP_AUDIO_T, U_EXP_IMG_T, U_EXP_JSON_T, U_EXP_TXT_T, U_LISTENING,
+    U_SYS_DEF, U_TOAST_EXPORT_CANCELLED, U_TOAST_NEED_AUDIO, U_TOAST_SAVED_AUD,
+    U_TOAST_SAVED_IMG, U_TOAST_SAVED_JSON, U_TOAST_SAVED_TXT, U_TOAST_SAVE_ERR, VGA_LANG_CODES,
 };
 
 use super::{DirtyFlags, ResultTab, StudioController, StudioMode};
@@ -545,11 +545,12 @@ impl<H: PlatformHost> StudioController<H> {
         };
         self.export_rx = None;
         self.dirty.insert(DirtyFlags::PREFS);
+        let li = lang_idx(&self.prefs.lang);
         if self.analyzing || self.is_capturing_effective() {
+            self.set_toast(ui_str(li, U_TOAST_EXPORT_CANCELLED), false, 3000);
             self.sync_to_ui(ui);
             return true;
         }
-        let li = lang_idx(&self.prefs.lang);
         match done {
             Ok(payload) => {
                 if let Some(res) = self.host.dispatch_export(payload) {
@@ -576,6 +577,10 @@ impl<H: PlatformHost> StudioController<H> {
             if self.is_capturing_effective() {
                 let li = lang_idx(&self.prefs.lang);
                 self.set_toast(ui_str(li, U_LISTENING), true, 2600);
+                self.sync_to_ui(ui);
+            } else if self.analyzing {
+                let li = lang_idx(&self.prefs.lang);
+                self.set_toast(ui_str(li, U_ANALYZING), false, 2200);
                 self.sync_to_ui(ui);
             }
             return;
@@ -1040,7 +1045,10 @@ impl<H: PlatformHost> StudioController<H> {
                     {
                         ui.global::<ModalState>().invoke_close_all();
                         self.reanalyze_pending = false;
-                        self.export_rx = None;
+                        if self.export_rx.take().is_some() {
+                            let li = lang_idx(&self.prefs.lang);
+                            self.set_toast(ui_str(li, U_TOAST_EXPORT_CANCELLED), false, 3000);
+                        }
                         self.stop_playback_now();
                         self.pending_uri = Some(uri.clone());
                         self.analyzing = true;
