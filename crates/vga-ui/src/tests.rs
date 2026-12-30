@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
@@ -302,10 +302,7 @@ fn create_test_window() -> (Rc<MinimalSoftwareWindow>, AppWindow) {
             Ok(w)
         }
     }
-    static INSTALLED: OnceLock<()> = OnceLock::new();
-    let _ = INSTALLED.set(()).map(|()| {
-        let _ = slint::platform::set_platform(Box::new(TestPlatform));
-    });
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
     let win = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     NEXT_WIN.with(|cell| *cell.borrow_mut() = Some(win.clone()));
     let ui = AppWindow::new().expect("AppWindow::new failed");
