@@ -1331,20 +1331,29 @@ fn test_v323_audit_regression_guards() {
         c.sync_all_to_ui(&ui);
     }
 
-    // 1. Negative sentinel indices must be ignored (not wrapped via `as usize`)
+    // 1. Negative sentinel AND positive out-of-range indices must be ignored safely
     let lang_before = ctrl.borrow().prefs.lang.clone();
     let prompt_before = ctrl.borrow().prefs.prompt_idx;
     let take_before = ctrl.borrow().take_ring.current;
+    let base_before = ctrl.borrow().baseline_take_idx;
+    let pos_before = ctrl.borrow().play_pos_s;
+    for bad_idx in [-1, -99, 9999] {
+        ui.global::<AppActions>().invoke_set_lang(bad_idx);
+        ui.global::<AppActions>().invoke_select_take(bad_idx);
+        ui.global::<AppActions>().invoke_select_baseline_take(bad_idx);
+        ui.global::<AppActions>().invoke_practice_drill(bad_idx);
+        ui.global::<AppActions>().invoke_practice_drill_focus(bad_idx);
+        ui.global::<AppActions>().invoke_seek_segment(bad_idx);
+    }
     ui.global::<AppActions>().invoke_select_prompt(-1);
-    ui.global::<AppActions>().invoke_set_lang(-1);
-    ui.global::<AppActions>().invoke_select_take(-1);
-    ui.global::<AppActions>().invoke_select_baseline_take(-1);
-    ui.global::<AppActions>().invoke_practice_drill(-1);
-    ui.global::<AppActions>().invoke_practice_drill_focus(-1);
-    ui.global::<AppActions>().invoke_seek_segment(-1);
     assert_eq!(ctrl.borrow().prefs.prompt_idx, prompt_before, "negative prompt idx must not clamp to 3");
     assert_eq!(ctrl.borrow().prefs.lang, lang_before);
     assert_eq!(ctrl.borrow().take_ring.current, take_before);
+    assert_eq!(ctrl.borrow().baseline_take_idx, base_before);
+    assert!(ctrl.borrow().active_drill.is_none());
+    assert!(!ctrl.borrow().focus_mode);
+    assert_eq!(ctrl.borrow().mode, crate::StudioMode::Result);
+    assert!((ctrl.borrow().play_pos_s - pos_before).abs() < 1e-9);
 
     // 2. Stale `ResultState.hovered_journey_idx` must clear on mode transition / clear_hovers()
     ui.global::<AppActions>().invoke_journey_hover_take(1, true);
@@ -1369,7 +1378,9 @@ fn test_v323_audit_regression_guards() {
     assert!(ui.get_toast_is_error() && ui.get_toast_msg().contains("No input device"));
     ctrl.borrow_mut().host.fail_live_mic = None;
 
-    // 4. Starting Live recording while an async PNG export is in flight cancels it & shows localized toast
+    // 4. Starting Live recording while an async PNG export is in flight cancels it, shows localized
+    //    toast, AND never dispatches the late export worker payload.
+    let exports_before = ctrl.borrow().host.exports.len();
     ui.global::<AppActions>().invoke_export_png();
     assert!(ctrl.borrow().export_rx.is_some());
     ui.global::<AppActions>().invoke_start_live();
@@ -1379,5 +1390,75 @@ fn test_v323_audit_regression_guards() {
         vga_core::ui_str(0, vga_core::U_TOAST_EXPORT_CANCELLED),
         "Cancelling in-flight export must surface U_TOAST_EXPORT_CANCELLED toast"
     );
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    assert!(!ctrl.borrow_mut().poll_export_worker(&ui));
+    assert_eq!(
+        ctrl.borrow().host.exports.len(),
+        exports_before,
+        "Cancelled async export must never dispatch late payload"
+    );
     ui.global::<AppActions>().invoke_cancel_live();
+}
+
+mod font_dedup_under_test {
+    include!("../font_dedup.rs");
+}
+
+#[test]
+fn test_v324_slint_font_dedup_handles_multiline_wrapped_statements() {
+    let deep_prefix = "/var/home/niki/.config/CherryStudio/Data/Agents/system/2026-12-19/79a73c01-18a5-47fb-b191-9dc8d40fb4e6/audit-workspace/voice-gender-analyzer";
+    let generated = format!(
+        "mod slint_generatedAppWindow {{\n\
+             static SLINT_EMBEDDED_RESOURCE_0 : & 'static [u8] = include_bytes ! (\"{deep_prefix}/assets/fonts/Inter.ttf\")\n\
+             ;\n\
+             static SLINT_EMBEDDED_RESOURCE_1 : & 'static [u8] =\n\
+                 include_bytes ! (\"{deep_prefix};semi/assets/fonts/JetBrainsMono.ttf\")\n\
+             ;\n\
+             static SLINT_EMBEDDED_RESOURCE_2 : & 'static [u8] = include_bytes ! (\"{deep_prefix}/assets/fonts/SpaceGrotesk.ttf\") ;\n\
+         }}\n"
+    );
+    let patched = font_dedup_under_test::deduplicate_slint_embedded_fonts(&generated)
+        .expect("font deduplication must succeed on multi-line wrapped items");
+    assert!(patched.contains("::vga_tokens::FONT_INTER_BYTES ;"));
+    assert!(patched.contains("::vga_tokens::FONT_JETBRAINS_MONO_BYTES ;"));
+    assert!(patched.contains("::vga_tokens::FONT_SPACE_GROTESK_BYTES ;"));
+    assert!(!patched.contains("include_bytes"));
+    assert!(
+        !patched.lines().any(|l| l.trim() == ";"),
+        "No stray standalone `;` lines may remain:\n{patched}"
+    );
+}
+
+#[test]
+fn test_v324_android_failed_mic_restart_stops_active_host_recorder() {
+    let (win, ui) = create_test_window();
+    win.set_size(PhysicalSize::new(390, 844));
+    let host = MockHost::new(UiPlatformProfile::Android);
+    let prefs = AppPrefs {
+        identity: "female".to_string(),
+        identity_confirmed: true,
+        ..AppPrefs::default()
+    };
+    let ctrl = Rc::new(RefCell::new(StudioController::new(host, prefs)));
+    ctrl.borrow_mut().init_ui(&ui);
+    bind_ui_callbacks(&ui, Rc::clone(&ctrl));
+
+    // Start Android live capture cleanly
+    ui.global::<AppActions>().invoke_start_live();
+    assert!(ctrl.borrow().is_capturing_effective());
+    assert!(ctrl.borrow().host.is_capturing());
+
+    // Simulate a rejected second start while host recorder is active (e.g. race where Rust flag
+    // was out of sync with Java AudioRecord): failed-start cleanup MUST call `stop_live_mic()`.
+    {
+        let mut c = ctrl.borrow_mut();
+        c.live_active_flag = false;
+        c.host.fail_live_mic = Some("recorder busy".to_string());
+    }
+    ui.global::<AppActions>().invoke_start_live();
+    assert!(
+        !ctrl.borrow().host.is_capturing(),
+        "Failed mic start cleanup must stop any already-active host recorder"
+    );
+    assert!(!ctrl.borrow().is_capturing_effective());
 }

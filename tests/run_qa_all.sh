@@ -23,9 +23,9 @@ for arg in "$@"; do
 done
 
 EXPECTED_RAW="$(awk -F'"' '/^version =/{print $2; exit}' "$ROOT_DIR/Cargo.toml")"
-EXPECTED_BASE="${EXPECTED_RAW%%-*}"
+EXPECTED_BASE="${EXPECTED_RAW%%[-+]*}"
 EXPECTED_VER="v${EXPECTED_RAW}"
-EXPECTED_VER_RE="${EXPECTED_VER//./\\.}"
+EXPECTED_VER_RE="$(printf '%s' "$EXPECTED_VER" | sed 's/[.[\*^$()+?{}|]/\\&/g')"
 
 echo "==================================================================="
 echo " [Phase 1/4] i18n Codegen, Clippy (-D warnings) & Feature-Matrix Tests"

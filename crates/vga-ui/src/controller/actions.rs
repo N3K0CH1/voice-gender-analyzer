@@ -438,12 +438,13 @@ impl<H: PlatformHost> StudioController<H> {
         if self.analyzing || self.is_capturing_effective() {
             return;
         }
+        let Some(drill) = self.coach_items.get(idx).cloned() else {
+            return;
+        };
         self.stop_playback_now();
         self.clear_hovers();
-        if let Some(drill) = self.coach_items.get(idx).cloned() {
-            self.prefs.prompt_idx = drill.suggested_prompt_idx.clamp(0, 3) as usize;
-            self.active_drill = Some(drill);
-        }
+        self.prefs.prompt_idx = drill.suggested_prompt_idx.clamp(0, 3) as usize;
+        self.active_drill = Some(drill);
         if in_focus {
             self.focus_mode = true;
             self.motion.set_focus_mode(true);

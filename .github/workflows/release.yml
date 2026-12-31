@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to validate/publish (e.g. v3.2.3)'
+        description: 'Release tag to validate/publish (e.g. v3.2.4)'
         required: true
         type: string
       dry_run:
@@ -60,7 +60,7 @@ jobs:
             fi
           fi
 
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
             echo "ERROR: Invalid release tag '$TAG' (expected vX.Y.Z)." >&2
             exit 1
           fi
@@ -271,7 +271,7 @@ jobs:
     name: macOS Release Compile & CoreAudio Check
     needs: validate-version
     runs-on: macos-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

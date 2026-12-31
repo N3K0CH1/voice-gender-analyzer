@@ -4,6 +4,26 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux**, **
 
 ---
 
+## [v3.2.4](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v3.2.4) — 2026-12-31
+
+### Build Portability, Acoustic DSP Boundaries & Controller Hardening (`vga-ui`, `vga-core`, `android/`)
+- **Multi-Line Font Deduplication for Deep Checkout Paths (`vga-ui`)**:
+  - Replaced line-based `include_bytes!` font deduplication in `crates/vga-ui/build.rs` with a statement-level scanner (`crates/vga-ui/font_dedup.rs`) that tracks terminating `;` outside string literals across wrapped lines, fixing hard `rustc` syntax errors when checkout paths exceed `i-slint-compiler`'s 200-column formatter wrap threshold (`MAX_LINE_LENGTH`).
+- **Exact-Fit Terminal YIN Frames & ISO C99 `%g` Rounding (`vga-core`)**:
+  - Updated caller frame-count guards in `offline.rs` (`analyze_audio`) and `live.rs` (`eval_live_buffer`, `count_voiced_sec_i16`, including the `< 581` -> `< 580` guard) to use `< w + tau_max` and `(len - (w + tau_max)) / hop + 1` so exact-fitting terminal YIN frames are preserved end-to-end.
+  - Updated `fmt_c_template` `%g` formatting (`fmt_general_float`) to choose fixed vs. scientific notation from the post-rounding exponent per ISO C99 §7.19.6.1p8 (fixing boundary cases such as `%.3g` on `999.9` -> `1e+03` and `%.1g` on `0.00009999` -> `0.0001`).
+- **Controller, Android Recorder & Export Parity (`vga-ui`, `android/`)**:
+  - Stopped any already-active host recorder on failed mic start (and before restarting) in `crates/vga-ui/src/controller/live.rs` so rejected Android restarts cannot leak an active `AudioRecord` session.
+  - Guarded `start_drill_practice` in `crates/vga-ui/src/controller/actions.rs` to return early on out-of-range drill indices before changing playback, focus mode, or `StudioMode::Live`.
+  - Emitted `nativeOnExportResult(false, ...)` in `MainActivity.saveExport()` when the Activity is finishing or destroyed, matching `ExportController.shareBytes`.
+
+### Release Tagging, QA Scripts & CI (`tests/`, `.github/`)
+- **SemVer Build-Metadata Support & CI Stability**:
+  - Expanded `.github/workflows/release.yml` tag validation regex and `tests/run_qa_all.sh` version-stripping/regex escaping to accept SemVer build metadata (`+build...`) and hyphenated prerelease identifiers cleanly.
+  - Raised `macos-check` timeout from 25 to 40 minutes in `.github/workflows/ci.yml` and `.github/workflows/release.yml` to avoid cold-cache timeouts, and expanded `vga-core` and `vga-ui` unit tests for multi-line font dedup, exact-fit live/offline YIN frames, `%g` rounding boundaries, odd/even VTL medians, out-of-range drill/index guards, late export-worker cancellation, and failed Android mic restart cleanup.
+
+---
+
 ## [v3.2.3](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v3.2.3) — 2026-12-30
 
 ### Acoustic DSP, Localization & Controller Hardening (`vga-core`, `vga-ui`, `vga-android`, `android/`)

@@ -22,7 +22,7 @@ final class ExportController {
     private static final Object SHARE_LOCK = new Object();
     private static volatile String lastErrMsg = "";
 
-    private static String fallbackErrMsg(String candidate) {
+    static String fallbackErrMsg(String candidate) {
         if (candidate != null && !candidate.isEmpty()) return candidate;
         return (lastErrMsg != null) ? lastErrMsg : "";
     }

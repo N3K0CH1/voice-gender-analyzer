@@ -74,13 +74,10 @@ pub fn analyze_audio(
     let w16 = 320usize;
     let tau_min = 36usize;
     let tau_max = 260usize;
-    if a.x16.len() <= w16 + tau_max {
+    if a.x16.len() < w16 + tau_max {
         return Err(VgaError::AnalysisFailed("Audio too short for frame analysis."));
     }
-    let n_frames = (a.x16.len() - w16 - tau_max) / hop16;
-    if n_frames == 0 {
-        return Err(VgaError::AnalysisFailed("Audio too short for frame analysis."));
-    }
+    let n_frames = (a.x16.len() - (w16 + tau_max)) / hop16 + 1;
 
     let (x16_w, x12_w, x10_w) =
         if !a.pre_denoised && should_spectral_denoise_f64(&a.x16, 16000) {

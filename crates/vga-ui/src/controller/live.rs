@@ -39,6 +39,9 @@ impl<H: PlatformHost> StudioController<H> {
         let had_export = self.export_rx.take().is_some();
         self.drop_queue.clear();
         self.clear_hovers();
+        if self.is_capturing_effective() {
+            self.host.stop_live_mic();
+        }
         self.clear_live_capture_state();
         let cap = self.host.capture_shared();
         cap.active.store(true, Ordering::Release);
@@ -56,6 +59,10 @@ impl<H: PlatformHost> StudioController<H> {
                 }
             }
             Err(e) => {
+                // Always stop the host recorder on failed start so a rejected restart (e.g.
+                // Android `AudioRecord` still active when `live_active_flag` is cleared) never
+                // leaks an active capture session.
+                self.host.stop_live_mic();
                 self.clear_live_capture_state();
                 if self.result.is_some() {
                     self.dirty.insert(DirtyFlags::RESULT_MODELS);

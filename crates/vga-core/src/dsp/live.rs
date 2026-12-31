@@ -107,13 +107,10 @@ pub fn eval_live_buffer(pcm: &[f32], sr_in: u32, noise_gate_mult: f64) -> LiveSn
     let w = 320usize;
     let tau_min = 36usize;
     let tau_max = 260usize;
-    if win_n <= w + tau_max {
+    if win_n < w + tau_max {
         return out;
     }
-    let nf = (win_n - w - tau_max) / hop;
-    if nf == 0 {
-        return out;
-    }
+    let nf = (win_n - (w + tau_max)) / hop + 1;
 
     let yin = yin_pitch_track(&x, 16000, hop, w, tau_min, tau_max, nf);
     let gate = compute_adaptive_voicing_gate(
@@ -445,7 +442,7 @@ pub fn count_voiced_sec_i16(raw_pcm: &[i16], sr: u32, ref_peak: f64, noise_gate_
         return 0.0;
     };
     let win_n = x.len();
-    if win_n < 581 {
+    if win_n < 580 {
         return 0.0;
     }
     butterworth_hp70_f64(&mut x, 16000);
@@ -470,13 +467,10 @@ pub fn count_voiced_sec_i16(raw_pcm: &[i16], sr: u32, ref_peak: f64, noise_gate_
     let w = 320usize;
     let tau_min = 36usize;
     let tau_max = 260usize;
-    if win_n <= w + tau_max {
+    if win_n < w + tau_max {
         return 0.0;
     }
-    let nf = (win_n - w - tau_max) / hop;
-    if nf == 0 {
-        return 0.0;
-    }
+    let nf = (win_n - (w + tau_max)) / hop + 1;
 
     let yin = yin_pitch_track(&x, 16000, hop, w, tau_min, tau_max, nf);
     let gm = if noise_gate_mult > 0.1 { noise_gate_mult } else { 1.0 };

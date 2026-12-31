@@ -638,7 +638,10 @@ public class MainActivity extends NativeActivity {
                            final String okMsg, final String errMsg) {
         runOnUiThread(new Runnable() {
             @Override public void run() {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed()) {
+                    nativeOnExportResult(false, ExportController.fallbackErrMsg(errMsg));
+                    return;
+                }
                 ExportController.startSave(
                     MainActivity.this,
                     new ExportController.PendingSave(data, filename, mime, okMsg, errMsg)

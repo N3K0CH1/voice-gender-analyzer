@@ -557,44 +557,58 @@ fn fmt_general_float(v: f64, sig_digits: usize, plus_sign: bool) -> String {
         };
     }
     let p = sig_digits.max(1);
-    let exp = fv.abs().log10().floor() as i32;
-    let mut s = if exp < -4 || exp >= (p as i32) {
-        let dec = p - 1;
-        let raw = if plus_sign {
-            format!("{fv:+.dec$e}")
-        } else {
-            format!("{fv:.dec$e}")
-        };
-        if let Some((mant, exp_part)) = raw.split_once('e') {
-            let trimmed = if mant.contains('.') {
-                mant.trim_end_matches('0').trim_end_matches('.')
-            } else {
-                mant
-            };
-            let exp_val: i32 = exp_part.parse().unwrap_or(0);
-            format!("{trimmed}e{exp_val:+03}")
-        } else {
-            raw
-        }
+    let dec_sci = p - 1;
+    let abs_v = fv.abs();
+    let sign = if fv.is_sign_negative() {
+        "-"
+    } else if plus_sign {
+        "+"
     } else {
-        let dec = ((p as i32) - 1 - exp).max(0) as usize;
-        let raw = if plus_sign {
-            format!("{fv:+.dec$}")
-        } else {
-            format!("{fv:.dec$}")
-        };
-        if raw.contains('.') {
-            raw.trim_end_matches('0').trim_end_matches('.').to_string()
-        } else {
-            raw
-        }
+        ""
     };
-    if s == "-0" {
-        s = if plus_sign {
-            "+0".to_string()
+    // Follow ISO C99 §7.19.6.1p8: round to `p` significant digits in scientific form first so
+    // the fixed-vs-scientific decision uses the post-rounding exponent `exp_post`.
+    let raw_sci = format!("{abs_v:.dec_sci$e}");
+    let Some((mant, exp_part)) = raw_sci.split_once('e') else {
+        return format!("{sign}{raw_sci}");
+    };
+    let exp_post: i32 = exp_part.parse().unwrap_or(0);
+
+    if exp_post < -4 || exp_post >= (p as i32) {
+        let trimmed = if mant.contains('.') {
+            mant.trim_end_matches('0').trim_end_matches('.')
         } else {
-            "0".to_string()
+            mant
         };
+        format!("{sign}{trimmed}e{exp_post:+03}")
+    } else {
+        let digits: String = mant.chars().filter(|&c| c != '.').collect();
+        if exp_post >= 0 {
+            let int_len = (exp_post as usize) + 1;
+            let (int_part, frac_part) = if int_len <= digits.len() {
+                digits.split_at(int_len)
+            } else {
+                (digits.as_str(), "")
+            };
+            let frac_trimmed = frac_part.trim_end_matches('0');
+            if frac_trimmed.is_empty() {
+                format!("{sign}{int_part}")
+            } else {
+                format!("{sign}{int_part}.{frac_trimmed}")
+            }
+        } else {
+            let leading_zeros = (-exp_post - 1) as usize;
+            let mut frac = String::with_capacity(leading_zeros + digits.len());
+            for _ in 0..leading_zeros {
+                frac.push('0');
+            }
+            frac.push_str(&digits);
+            let frac_trimmed = frac.trim_end_matches('0');
+            if frac_trimmed.is_empty() {
+                format!("{sign}0")
+            } else {
+                format!("{sign}0.{frac_trimmed}")
+            }
+        }
     }
-    s
 }

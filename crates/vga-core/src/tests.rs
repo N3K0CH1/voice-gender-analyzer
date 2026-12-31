@@ -2876,24 +2876,79 @@ fn test_v323_fmt_c_template_unsigned_and_general_float() {
     assert_eq!(fmt_c_template("%u", &[FmtArg::Float(-5.0)]), "0");
     assert_eq!(fmt_c_template("%u", &[FmtArg::Float(12.6)]), "13");
 
-    // %g strips trailing zeros and switches to scientific notation for extreme exponents
+    // %g strips trailing zeros, switches to scientific notation for extreme exponents,
+    // and chooses fixed vs. scientific from the POST-ROUNDING exponent (ISO C99 §7.19.6.1p8).
     assert_eq!(fmt_c_template("%g", &[FmtArg::Float(123.4500)]), "123.45");
     assert_eq!(fmt_c_template("%g", &[FmtArg::Float(42.0)]), "42");
     assert_eq!(fmt_c_template("%.3g", &[FmtArg::Float(1234.0)]), "1.23e+03");
     assert_eq!(fmt_c_template("%g", &[FmtArg::Float(0.0000123)]), "1.23e-05");
     assert_eq!(fmt_c_template("%+g", &[FmtArg::Float(-0.0)]), "+0");
+    assert_eq!(fmt_c_template("%.3g", &[FmtArg::Float(999.9)]), "1e+03");
+    assert_eq!(fmt_c_template("%.1g", &[FmtArg::Float(0.00009999)]), "0.0001");
+    assert_eq!(fmt_c_template("%.3g", &[FmtArg::Float(0.09999)]), "0.1");
+    assert_eq!(fmt_c_template("%.2g", &[FmtArg::Float(-99.6)]), "-1e+02");
 }
 
 #[test]
 fn test_v323_vtl_matches_delta_f_exactly() {
+    // Deterministic odd & even formant-spacing median consistency (`vtl = 17500 / df_med`)
+    let mut odd_df = vec![1000.0, 1100.0, 1200.0];
+    let odd_med = median_in_place(&mut odd_df);
+    assert!((35000.0 / (2.0 * odd_med) - 17500.0 / 1100.0).abs() < 1e-12);
+
+    let mut even_df = vec![1000.0, 1200.0];
+    let even_med = median_in_place(&mut even_df);
+    let derived_vtl = 35000.0 / (2.0 * even_med);
+    let independent_vtl_med = median_copy(&[17500.0 / 1000.0, 17500.0 / 1200.0]);
+    assert!(
+        (derived_vtl * even_med - 17500.0).abs() < 1e-12
+            && (derived_vtl - independent_vtl_med).abs() > 0.1,
+        "Even-length VTL must satisfy exact 17500 / df_med identity"
+    );
+
     let fem = synth_voice_clip(44100, 2.2, 220.0, 560.0, 1980.0, 2950.0, 4150.0, 0.0, 0.7, 0.4);
     let audio = prepare_audio_from_pcm(&fem, 44100, 1, 44100 * 16, 2.2, "wav", "pcm_s16le").unwrap();
     let res = analyze_audio(&audio, "fem.wav", "fem.wav", 1.0).unwrap();
     assert!(res.delta_f_hz > 0.0 && res.vtl_cm > 0.0);
-    let expected_vtl = ((35000.0 / (2.0 * res.delta_f_hz)) * 100.0).round() / 100.0;
+    // Allow only 0.005 cm rounding slack from 0.1 Hz `delta_f_hz` quantization + 0.01 cm `vtl_cm` rounding
+    let vtl_lo = 17500.0 / (res.delta_f_hz + 0.05);
+    let vtl_hi = 17500.0 / (res.delta_f_hz - 0.05);
     assert!(
-        (res.vtl_cm - expected_vtl).abs() <= 0.02,
-        "vtl_cm ({}) should match 17500 / delta_f_hz ({expected_vtl})",
-        res.vtl_cm
+        res.vtl_cm >= vtl_lo - 0.01 && res.vtl_cm <= vtl_hi + 0.01,
+        "vtl_cm ({}) outside quantization interval [{vtl_lo:.3}, {vtl_hi:.3}] for delta_f_hz={}",
+        res.vtl_cm,
+        res.delta_f_hz
+    );
+}
+
+#[test]
+fn test_v324_live_and_offline_exact_fit_terminal_yin_frames() {
+    // 1. `count_voiced_sec_i16` on exact-fit 580-sample 16 kHz voiced tone (w=320 + tau_max=260)
+    let sr = 16_000u32;
+    let exact_580_i16: Vec<i16> = (0..580)
+        .map(|i| (16000.0 * (2.0 * PI * 210.0 * i as f64 / sr as f64).sin()) as i16)
+        .collect();
+    let voiced_s = count_voiced_sec_i16(&exact_580_i16, sr, 0.5, 1.0);
+    assert!(
+        voiced_s >= 0.019,
+        "count_voiced_sec_i16 must score exact-fit 580-sample frame (got {voiced_s}s)"
+    );
+    let short_579_i16 = &exact_580_i16[..579];
+    assert_eq!(
+        count_voiced_sec_i16(short_579_i16, sr, 0.5, 1.0),
+        0.0,
+        "579-sample input (< w + tau_max) must return 0.0s"
+    );
+
+    // 2. `eval_live_buffer` exact-fit terminal frame: 580 + 2 * 320 = 1220 samples (>= 1024)
+    // yields 3 frames (0, 320, 640) instead of dropping frame 2 via floor division.
+    let exact_1220_f32: Vec<f32> = (0..1220)
+        .map(|i| 0.45 * (2.0 * PI * 210.0 * i as f64 / sr as f64).sin() as f32)
+        .collect();
+    let snap = eval_live_buffer(&exact_1220_f32, sr, 1.0);
+    assert_eq!(
+        snap.voiced_count, 3,
+        "eval_live_buffer on 1220-sample exact-fit 16 kHz tone must track all 3 frames (got {})",
+        snap.voiced_count
     );
 }
