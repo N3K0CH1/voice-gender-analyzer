@@ -259,6 +259,10 @@ def generate(root: pathlib.Path) -> str:
     emit_2d("VGA_PILLAR_NAME_IDX", pillar_name_idx)
     emit_2d("VGA_PILLAR_NORMS_IDX", pillar_norms_idx)
 
+    if len(pillar_msg_idx) != 5 or any(len(p) != 5 for p in pillar_msg_idx):
+        raise ValueError(
+            f"Expected 5x5 pillar_msg_idx shape, got {len(pillar_msg_idx)}x{[len(p) for p in pillar_msg_idx]}"
+        )
     lines.append("pub(crate) const VGA_PILLAR_MSG_IDX: [[[u16; 16]; 5]; 5] = [")
     for p in pillar_msg_idx:
         lines.append("    [")
@@ -332,6 +336,10 @@ def generate_ui_strings(root: pathlib.Path) -> tuple[str, str]:
     def parse_spec(spec: str) -> tuple[str, str]:
         if spec == "version":
             return ("ver", "VGA_APP_VERSION")
+        if ":" not in spec:
+            raise ValueError(
+                f"Invalid ui_strings_manifest.json spec {spec!r} (expected 'kind:KEY' or 'version')"
+            )
         kind, val = spec.split(":", 1)
         return (kind, val)
 

@@ -664,8 +664,13 @@ impl<H: PlatformHost> StudioController<H> {
             let layout = ui.global::<LayoutState>();
             let mobile = layout.get_mobile_layout();
             let rib_scale = scale.min(2.0);
-            let pad_h = if mobile { 28.0 } else { 64.0 };
-            let logical_w = (layout.get_inner_width() - pad_h).clamp(240.0, 760.0);
+            let measured_w = ui.get_ribbon_logical_w();
+            let logical_w = if measured_w >= 120.0 {
+                measured_w.clamp(120.0, 760.0)
+            } else {
+                let pad_h = if mobile { 28.0 } else { 64.0 };
+                (layout.get_inner_width() - pad_h).clamp(240.0, 760.0)
+            };
             let logical_h = if mobile { 64.0 } else { 84.0 };
             let rw = (logical_w * rib_scale).round() as u32;
             let rh = (logical_h * rib_scale).round() as u32;
@@ -676,11 +681,7 @@ impl<H: PlatformHost> StudioController<H> {
                 rib_scale,
             ));
         }
-        if force_all
-            || (self.mode == StudioMode::Result
-                && self.active_tab == ResultTab::Journey
-                && self.show_journey_sky)
-        {
+        if ui.get_starmap_visible() {
             let logical_w = ui.get_starmap_logical_w().max(240.0);
             let logical_h = ui.get_starmap_logical_h().max(120.0);
             let sw = (logical_w * scale.min(1.5)).round() as u32;

@@ -332,7 +332,8 @@ pub const X_TAKE_NEXT: usize = 159;
 pub const X_WORKER_CRASH_ERR: usize = 160;
 pub const X_PEAK_RMS_LBL: usize = 161;
 pub const X_BASE_SHORT: usize = 162;
-pub const X_EXT_COUNT: usize = 163;
+pub const X_NO_FILE_PICKER: usize = 163;
+pub const X_EXT_COUNT: usize = 164;
 
 /// Typed coaching advice catalog identifier (1:1 index into 16-language coaching table).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -2885,10 +2886,23 @@ static STR_BLOB: &str = concat!(
     "Proces analizy zakończył się nieoczekiwanie.Процесс анализа неожиданно завершился.解析ワーカーが予期せず終了しました。分析进程意外终止。분석 작업이 예기치 않게 종료되었습니다.",
     "Analiz işlemi beklenmedik şekilde sonlandı.Процес аналізу несподівано завершився.Analysprocessen avslutades oväntat.",
     "Proses analisis berhenti secara tidak terduga.Peak / RMSSpitze / RMSPico / RMSCrête / RMSPicco / RMSPiek / RMSSzczyt / RMSПик / RMSピーク / RMS峰值 / RMS피크 / RMS",
-    "Tepe / RMSПік / RMSTopp / RMSPuncak / RMSBasisBazaБаза基準基准기준BazBas",
+    "Tepe / RMSПік / RMSTopp / RMSPuncak / RMSBasisBazaБаза基準基准기준BazBasNo system file picker (zenity/kdialog) found — drag & drop an audio file onto the window.",
+    "Kein System-Dateidialog (zenity/kdialog) gefunden — Audiodatei einfach ins Fenster ziehen.",
+    "No se encontró selector de archivos (zenity/kdialog) — arrastra un archivo de audio a la ventana.",
+    "Aucun sélecteur de fichiers système (zenity/kdialog) trouvé — glissez-déposez un fichier audio dans la fenêtre.",
+    "Nessun selettore file di sistema (zenity/kdialog) trovato — trascina un file audio nella finestra.",
+    "Nenhum seletor de arquivos do sistema (zenity/kdialog) encontrado — arraste um arquivo de áudio para a janela.",
+    "Geen systeembestandskiezer (zenity/kdialog) gevonden — sleep een audiobestand naar het venster.",
+    "Nie znaleziono systemowego okna wyboru plików (zenity/kdialog) — przeciągnij plik audio do okna.",
+    "Системный диалог выбора файлов (zenity/kdialog) не найден — перетащите аудиофайл в окно.システムファイル選択ダイアログ（zenity/kdialog）が見つかりません — 音声ファイルをウィンドウにドラッグ＆ドロップしてください。",
+    "未找到系统文件选择器（zenity/kdialog）— 请直接将音频文件拖放到窗口中。시스템 파일 선택기(zenity/kdialog)를 찾을 수 없습니다 — 오디오 파일을 창으로 끌어다 놓으세요.",
+    "Sistem dosya seçicisi (zenity/kdialog) bulunamadı — bir ses dosyasını pencereye sürükleyip bırakın.",
+    "Системний діалог вибору файлів (zenity/kdialog) не знайдено — перетягніть аудіофайл у вікно.",
+    "Ingen systemfilväljare (zenity/kdialog) hittades — dra och släpp en ljudfil i fönstret.",
+    "Pemilih berkas sistem (zenity/kdialog) tidak ditemukan — seret & lepas berkas audio ke jendela.",
 );
 
-static STR_OFFS: [u32; 7887] = [
+static STR_OFFS: [u32; 7903] = [
     0, 32, 59, 98, 126, 156, 184, 212, 240, 298, 334, 364, 398, 432, 486, 512,
     540, 550, 563, 574, 586, 596, 608, 620, 633, 658, 673, 685, 701, 708, 735, 746,
     756, 767, 780, 798, 817, 830, 844, 856, 873, 907, 922, 934, 950, 963, 984, 997,
@@ -3381,7 +3395,8 @@ static STR_OFFS: [u32; 7887] = [
     403484, 403499, 403514, 403530, 403544, 403575, 403595, 403613, 403622, 403639, 403653, 403667, 403685, 403700, 403715, 403733,
     403762, 403777, 403792, 403808, 403822, 403851, 403865, 403883, 403923, 403967, 404017, 404078, 404133, 404186, 404226, 404273,
     404345, 404399, 404426, 404482, 404528, 404600, 404636, 404682, 404692, 404704, 404714, 404726, 404737, 404747, 404759, 404771,
-    404786, 404798, 404810, 404820, 404832, 404842, 404854, 404859, 404863, 404871, 404877, 404883, 404889, 404892, 404895,
+    404786, 404798, 404810, 404820, 404832, 404842, 404854, 404859, 404863, 404871, 404877, 404883, 404889, 404892, 404895, 404986,
+    405078, 405178, 405296, 405396, 405509, 405606, 405706, 405855, 406036, 406135, 406262, 406371, 406528, 406620, 406717,
 ];
 
 pub(crate) const VGA_UI_STRS_IDX: [[u16; 16]; 160] = [
@@ -4464,7 +4479,7 @@ pub(crate) const VGA_MD_LBL_IDX: [[u16; 16]; 6] = [
 
 pub(crate) const VGA_DIAG_NOISE_REDUCED_IDX: [u16; 16] = [5497, 5498, 5499, 5500, 5501, 5502, 5503, 5504, 5505, 5506, 5507, 5508, 5509, 5510, 5511, 5512];
 
-pub(crate) const VGA_EXT_STRS_IDX: [[u16; 16]; 163] = [
+pub(crate) const VGA_EXT_STRS_IDX: [[u16; 16]; 164] = [
     [5513, 5514, 5515, 5516, 5517, 5518, 5519, 1076, 1077, 5520, 5521, 5522, 5523, 5524, 5525, 5526],
     [5527, 5528, 5529, 5530, 5531, 5532, 5533, 5534, 5535, 5536, 5537, 5538, 5539, 5540, 5541, 5542],
     [5543, 5544, 5545, 5546, 5547, 5548, 5549, 102, 103, 5550, 5551, 5552, 5553, 5554, 5555, 5556],
@@ -4628,5 +4643,6 @@ pub(crate) const VGA_EXT_STRS_IDX: [[u16; 16]; 163] = [
     [7847, 7848, 7849, 7850, 7851, 7852, 7853, 7854, 7855, 7856, 7857, 7858, 7859, 7860, 7861, 7862],
     [7863, 7864, 7865, 7866, 7867, 7865, 7868, 7869, 7870, 7871, 7872, 7873, 7874, 7875, 7876, 7877],
     [1640, 7878, 1640, 1640, 1640, 1640, 7878, 7879, 7880, 7881, 7882, 7883, 7884, 7880, 7885, 7878],
+    [7886, 7887, 7888, 7889, 7890, 7891, 7892, 7893, 7894, 7895, 7896, 7897, 7898, 7899, 7900, 7901],
 ];
 

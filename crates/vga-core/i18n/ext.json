@@ -3424,6 +3424,27 @@
         "sv": "Bas",
         "id": "Basis"
       }
+    },
+    {
+      "key": "X_NO_FILE_PICKER",
+      "values": {
+        "en": "No system file picker (zenity/kdialog) found — drag & drop an audio file onto the window.",
+        "de": "Kein System-Dateidialog (zenity/kdialog) gefunden — Audiodatei einfach ins Fenster ziehen.",
+        "es": "No se encontró selector de archivos (zenity/kdialog) — arrastra un archivo de audio a la ventana.",
+        "fr": "Aucun sélecteur de fichiers système (zenity/kdialog) trouvé — glissez-déposez un fichier audio dans la fenêtre.",
+        "it": "Nessun selettore file di sistema (zenity/kdialog) trovato — trascina un file audio nella finestra.",
+        "pt": "Nenhum seletor de arquivos do sistema (zenity/kdialog) encontrado — arraste um arquivo de áudio para a janela.",
+        "nl": "Geen systeembestandskiezer (zenity/kdialog) gevonden — sleep een audiobestand naar het venster.",
+        "pl": "Nie znaleziono systemowego okna wyboru plików (zenity/kdialog) — przeciągnij plik audio do okna.",
+        "ru": "Системный диалог выбора файлов (zenity/kdialog) не найден — перетащите аудиофайл в окно.",
+        "ja": "システムファイル選択ダイアログ（zenity/kdialog）が見つかりません — 音声ファイルをウィンドウにドラッグ＆ドロップしてください。",
+        "zh": "未找到系统文件选择器（zenity/kdialog）— 请直接将音频文件拖放到窗口中。",
+        "ko": "시스템 파일 선택기(zenity/kdialog)를 찾을 수 없습니다 — 오디오 파일을 창으로 끌어다 놓으세요.",
+        "tr": "Sistem dosya seçicisi (zenity/kdialog) bulunamadı — bir ses dosyasını pencereye sürükleyip bırakın.",
+        "uk": "Системний діалог вибору файлів (zenity/kdialog) не знайдено — перетягніть аудіофайл у вікно.",
+        "sv": "Ingen systemfilväljare (zenity/kdialog) hittades — dra och släpp en ljudfil i fönstret.",
+        "id": "Pemilih berkas sistem (zenity/kdialog) tidak ditemukan — seret & lepas berkas audio ke jendela."
+      }
     }
   ]
 }

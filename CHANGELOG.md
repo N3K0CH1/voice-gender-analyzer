@@ -4,6 +4,28 @@ All notable changes to **Voice Gender & Acoustic Analyzer** across **Linux**, **
 
 ---
 
+## [v3.2.5](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v3.2.5) — 2027-01-01
+
+### Live Studio State, DSP Edge Cases & Localization (`vga-core`, `vga-charts`, `vga-app`, `vga-ui`, `vga-gpu`)
+- **Live Goal Streak, Worker Race & Playback Guards (`vga-ui`, `vga-app`)**:
+  - Added gentle silence decay for the Champagne Gold `>= 3.0s` goal streak in `controller/live.rs` so brief breaths preserve momentum while sustained silence clears the badge (and resets when coaching goal is off).
+  - Prevented unread completed live-DSP snapshots in `live_dsp_rx` from being overwritten on overlapping `tick_100ms` cycles, and moved `spawn_analyze_pcm`'s single-flight guard ahead of the short-PCM check so concurrent file analyses never receive spurious `U_SHORT_REC` toasts.
+  - Made `start_playback_at` return `false` with a localized toast when PCM buffers are absent; persisted selected reading passage `prompt_idx` in `AppPrefs` INI (`serialize_ini`/`parse_ini`) and `save_prefs()`.
+  - Gated software Observatory Sky rendering on `ui.get_starmap_visible()` (skipping hidden raster work on `force_all` syncs), passed measured Focus Pitch Ribbon container width (`ribbon-logical-w`) into software canvas rendering to avoid `image-fit: fill` stretch, and lowered `vga-gpu` ribbon FBO height floor to `48 px`.
+- **DSP Boundary Polish, Chart Monotonicity & `fmt_c_template` (`vga-core`, `vga-charts`)**:
+  - Included the final full 320-sample frame in `conditioning.rs` SNR estimation (`x16.len() / step`), evaluated exact-fitting terminal windows in `estimate_bandwidth` (`while s + win_s <= n_sig`), anchored a final STFT frame at `n - nfft` in `spectral_denoise_unchecked_f64` to cover `< hop` tails, added a `debug_assert!` guard on `cached_real_fft_plans`, skipped the live octave guard when `s + 640 > win_n` instead of shifting the window early, and preserved `-1.0` sibilant sentinel in `VgaSummary::scrubbed()` when `sibilant_peak_hz <= 0.0`.
+  - Verified full monotonicity in `vga-charts` `nearest_voiced_f0` before taking the binary-search fast path; honored `width`/`zero_pad` flags for `%s`/`%f`/`%g` in `fmt_c_template`; localized Desktop's missing file-picker toast (`X_NO_FILE_PICKER`) across all 16 languages.
+
+### Android, Tooling & Release CI Hardening (`vga-android`, `android/`, `scripts/`, `.github/`)
+- **Android Playback Position & Export/Provider Polish**:
+  - Returned `None` from `AndroidPlatformHost::playback_pos_sec` when playback is inactive (matching Desktop and preserving paused playhead position across `LifecyclePause`).
+  - Standardized `ExportController.fallbackErrMsg(...)` across all Android export error paths, reported `nativeOnExportResult(false, ...)` if SAF returns `RESULT_OK` with a null URI (while keeping normal user Cancel silent), and returned an empty `MatrixCursor` instead of `null` from `VgaShareProvider.query()` on missing files.
+- **Scripts & Strict SemVer 2.0.0 Release Metadata**:
+  - Validated `PATH`-detected `JDK_DIR` (`javac` + `keytool`) and checked all 5 mipmap densities for icon regeneration in `scripts/build_android_apk.sh`; added `zipalign`, `apksigner`, `d8`, and `sdkmanager` checks to `scripts/setup_android_toolchain.sh`'s fast-path; added `5x5` shape and `:` spec validation in `scripts/gen_i18n.py`.
+  - Tightened `.github/workflows/release.yml` SemVer 2.0.0 tag regex (rejecting leading zeros / trailing `-` or `.`) and fixed `--prerelease` detection (`[[ "${TAG%%+*}" == *-* ]]`) so hyphens inside `+build-1` metadata are not treated as prereleases.
+
+---
+
 ## [v3.2.4](https://github.com/N3K0CH1/voice-gender-analyzer/releases/tag/v3.2.4) — 2026-12-31
 
 ### Build Portability, Acoustic DSP Boundaries & Controller Hardening (`vga-ui`, `vga-core`, `android/`)

@@ -483,7 +483,7 @@ pub fn prepare_audio_from_pcm_with_options(
 
     // SNR estimate on 20 ms non-overlapping frames of x16
     let step = 320usize;
-    let n_frm = x16.len().saturating_sub(step) / step;
+    let n_frm = x16.len() / step;
     let snr_db = if n_frm >= 10 {
         let mut frm = Vec::with_capacity(n_frm);
         for f in 0..n_frm {

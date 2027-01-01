@@ -449,15 +449,19 @@ pub fn fmt_c_template(tmpl: &str, args: &[FmtArg<'_>]) -> String {
             let arg = args.get(arg_idx).copied();
             arg_idx += 1;
             match (conv, arg) {
-                (b's', Some(FmtArg::Str(s))) => out.push_str(s),
-                (b's', Some(FmtArg::Int(v))) => out.push_str(&v.to_string()),
+                (b's', Some(FmtArg::Str(s))) => {
+                    out.push_str(&pad_formatted(s, width, false, false));
+                }
+                (b's', Some(FmtArg::Int(v))) => {
+                    out.push_str(&pad_formatted(&v.to_string(), width, false, false));
+                }
                 (b's', Some(FmtArg::Float(v))) => {
                     let fv = if v.is_finite() && v != 0.0 { v } else { 0.0 };
                     let mut s = format!("{fv:.1}");
                     if s.starts_with('-') && s[1..].bytes().all(|b| b == b'0' || b == b'.') {
                         s = s[1..].to_string();
                     }
-                    out.push_str(&s);
+                    out.push_str(&pad_formatted(&s, width, false, false));
                 }
                 (b'd' | b'i', Some(FmtArg::Int(v))) => {
                     let s = match (plus_sign, zero_pad, width) {
@@ -519,22 +523,25 @@ pub fn fmt_c_template(tmpl: &str, args: &[FmtArg<'_>]) -> String {
                             s = s[1..].to_string();
                         }
                     }
-                    out.push_str(&s);
+                    out.push_str(&pad_formatted(&s, width, zero_pad, true));
                 }
                 (b'f', Some(FmtArg::Int(v))) => {
                     let fv = v as f64;
                     let p = prec.unwrap_or(0);
-                    if plus_sign {
-                        out.push_str(&format!("{fv:+.p$}"));
+                    let s = if plus_sign {
+                        format!("{fv:+.p$}")
                     } else {
-                        out.push_str(&format!("{fv:.p$}"));
-                    }
+                        format!("{fv:.p$}")
+                    };
+                    out.push_str(&pad_formatted(&s, width, zero_pad, true));
                 }
                 (b'g', Some(FmtArg::Float(v))) => {
-                    out.push_str(&fmt_general_float(v, prec.unwrap_or(6), plus_sign));
+                    let s = fmt_general_float(v, prec.unwrap_or(6), plus_sign);
+                    out.push_str(&pad_formatted(&s, width, zero_pad, true));
                 }
                 (b'g', Some(FmtArg::Int(v))) => {
-                    out.push_str(&fmt_general_float(v as f64, prec.unwrap_or(6), plus_sign));
+                    let s = fmt_general_float(v as f64, prec.unwrap_or(6), plus_sign);
+                    out.push_str(&pad_formatted(&s, width, zero_pad, true));
                 }
                 _ => {}
             }
@@ -543,6 +550,38 @@ pub fn fmt_c_template(tmpl: &str, args: &[FmtArg<'_>]) -> String {
             out.push('%');
             i += 1;
         }
+    }
+    out
+}
+
+fn pad_formatted(s: &str, width: Option<usize>, zero_pad: bool, numeric: bool) -> String {
+    let Some(w) = width else {
+        return s.to_string();
+    };
+    let char_len = s.chars().count();
+    if char_len >= w {
+        return s.to_string();
+    }
+    let pad = w - char_len;
+    let mut out = String::with_capacity(s.len() + pad);
+    if numeric && zero_pad {
+        if let Some(rest) = s.strip_prefix(['+', '-']) {
+            out.push(s.as_bytes()[0] as char);
+            for _ in 0..pad {
+                out.push('0');
+            }
+            out.push_str(rest);
+            return out;
+        }
+        for _ in 0..pad {
+            out.push('0');
+        }
+        out.push_str(s);
+    } else {
+        for _ in 0..pad {
+            out.push(' ');
+        }
+        out.push_str(s);
     }
     out
 }

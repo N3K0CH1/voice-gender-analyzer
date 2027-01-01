@@ -256,7 +256,11 @@ mod android_app {
         }
 
         fn playback_pos_sec(&self) -> Option<f64> {
-            Some(self.jni.playback_pos_sec())
+            if self.jni.is_playback_active() {
+                Some(self.jni.playback_pos_sec())
+            } else {
+                None
+            }
         }
 
         fn request_mediacodec_fallback(&mut self, uri: &str) {

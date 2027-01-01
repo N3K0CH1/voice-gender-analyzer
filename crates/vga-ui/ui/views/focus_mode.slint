@@ -22,6 +22,7 @@ export component FocusModeOverlay inherits Rectangle {
     // Exported DPI-exact geometric center of the monumental Focus Vocal Core
     out property <length> orb-abs-x: core-stage.absolute-position.x + core-stage.width / 2;
     out property <length> orb-abs-y: core-stage.absolute-position.y + core-stage.height / 2;
+    out property <length> ribbon-width: ribbon-stage.width;
 
     private property <bool> is-mobile: LayoutState.mobile-layout;
     private property <bool> compact: LayoutState.compact-layout;
@@ -396,7 +397,7 @@ export component FocusModeOverlay inherits Rectangle {
             // Wide Glowing Catmull-Rom Live Pitch Ribbon (clip-content: false!)
             HorizontalLayout {
                 alignment: center;
-                Rectangle {
+                ribbon-stage := Rectangle {
                     width: min(parent.width, 760px);
                     height: is-mobile ? 64px : 84px;
                     border-radius: 16px;

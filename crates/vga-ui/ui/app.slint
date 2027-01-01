@@ -191,11 +191,12 @@ export component AppWindow inherits Window {
     out property <float> rail-journey-x: LayoutState.show-desktop-rail ? (rail.journey-abs-x / max(1px, root.width)) : 0.04;
     out property <float> rail-journey-y: LayoutState.show-desktop-rail ? (rail.journey-abs-y / max(1px, root.height)) : 0.42;
 
-    // Exported 1:1 Observatory Sky dimensions for Desktop GPU FBO crispness
+    // Exported 1:1 Observatory Sky & Focus Pitch Ribbon dimensions for crisp rendering
     out property <bool> starmap-visible: !PrefsState.focus-mode && mode == 1 && active-tab == 5 && PrefsState.show-journey-sky;
     out property <float> starmap-aspect: journey-view.sky-aspect;
     out property <float> starmap-logical-w: journey-view.sky-width / 1px;
     out property <float> starmap-logical-h: journey-view.sky-height / 1px;
+    out property <float> ribbon-logical-w: focus-view.ribbon-width / 1px;
 
     changed mode => {
         LayoutState.mode = self.mode;

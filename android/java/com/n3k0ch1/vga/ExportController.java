@@ -95,7 +95,7 @@ final class ExportController {
             return;
         }
         if (act.pendingSave != null) {
-            MainActivity.nativeOnExportResult(false, save.errMsg);
+            MainActivity.nativeOnExportResult(false, fallbackErrMsg(save.errMsg));
             return;
         }
         final String safeName = sanitizeFilename(save.filename);
@@ -117,16 +117,16 @@ final class ExportController {
                             AudioMediaHelper.saveToDownloadsMediaStore(appCtx, safeName, save.mime, save.data);
                             MainActivity.nativeOnExportResult(true, save.okMsg);
                         } catch (Throwable t) {
-                            MainActivity.nativeOnExportResult(false, save.errMsg);
+                            MainActivity.nativeOnExportResult(false, fallbackErrMsg(save.errMsg));
                         }
                     }
                 }, "VgaSaveDownloads").start();
             } else {
-                MainActivity.nativeOnExportResult(false, save.errMsg);
+                MainActivity.nativeOnExportResult(false, fallbackErrMsg(save.errMsg));
             }
         } catch (Exception e) {
             act.pendingSave = null;
-            MainActivity.nativeOnExportResult(false, save.errMsg);
+            MainActivity.nativeOnExportResult(false, fallbackErrMsg(save.errMsg));
         }
     }
 
@@ -153,7 +153,7 @@ final class ExportController {
                     MainActivity.nativeOnExportResult(true, save.okMsg);
                 } catch (Throwable t) {
                     try { DocumentsContract.deleteDocument(appCtx.getContentResolver(), uri); } catch (Throwable ignored) {}
-                    MainActivity.nativeOnExportResult(false, save.errMsg);
+                    MainActivity.nativeOnExportResult(false, fallbackErrMsg(save.errMsg));
                 }
             }
         }, "VgaWriteExport").start();
@@ -208,12 +208,12 @@ final class ExportController {
                                 share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                                 act.startActivity(Intent.createChooser(share, chooserTitle));
                             } catch (Exception e) {
-                                MainActivity.nativeOnExportResult(false, errMsg);
+                                MainActivity.nativeOnExportResult(false, fallbackErrMsg(errMsg));
                             }
                         }
                     });
                 } catch (Throwable t) {
-                    MainActivity.nativeOnExportResult(false, errMsg);
+                    MainActivity.nativeOnExportResult(false, fallbackErrMsg(errMsg));
                 }
             }
         }, "VgaShareWorker").start();

@@ -220,7 +220,7 @@ where
                     core_target = Some(OffscreenTarget::create(&gl, core_sz, core_sz, true)?);
                     // 760x84 desktop display aspect = 9.05:1 -> render at 1520x168 (2x HiDPI crispness, 1:1 circular beacon)
                     let rib_w = 1520u32.min(max_tex_size);
-                    let rib_h = ((rib_w as f32 / (760.0 / 84.0)).round() as u32).max(84);
+                    let rib_h = ((rib_w as f32 / (760.0 / 84.0)).round() as u32).max(48);
                     ribbon_target = Some(OffscreenTarget::create(&gl, rib_w, rib_h, false)?);
                     starmap_target = Some(OffscreenTarget::create(&gl, sm_w, sm_h, false)?);
                     Ok(())

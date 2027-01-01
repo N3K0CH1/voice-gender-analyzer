@@ -251,7 +251,9 @@ pub fn bind_ui_callbacks<H: PlatformHost + 'static>(
         if idx < 0 {
             return;
         }
+        let c = &mut *c;
         c.prefs.prompt_idx = (idx as usize).min(3);
+        c.host.save_prefs(&c.prefs);
         c.dirty.insert(DirtyFlags::PREFS);
         c.sync_to_ui(&u);
     });

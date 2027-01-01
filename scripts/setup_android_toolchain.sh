@@ -186,9 +186,13 @@ NDK_VER="${VGA_ANDROID_NDK_VER:-30.0.16248370}"
 PINNED_NDK="$SDK_DIR/ndk/$NDK_VER"
 
 if [ "${FORCE_SDK_UPDATE:-0}" != "1" ] \
+    && [ -x "$SDKMANAGER" ] \
     && [ -x "$SDK_DIR/platform-tools/adb" ] \
     && [ -f "$SDK_DIR/platforms/android-35/android.jar" ] \
     && [ -x "$SDK_DIR/build-tools/35.0.0/aapt2" ] \
+    && [ -x "$SDK_DIR/build-tools/35.0.0/d8" ] \
+    && [ -x "$SDK_DIR/build-tools/35.0.0/zipalign" ] \
+    && [ -x "$SDK_DIR/build-tools/35.0.0/apksigner" ] \
     && [ -x "$PINNED_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]; then
     NDK_DIR="$PINNED_NDK"
     echo "$NDK_DIR" > "$TOOLCHAIN_ROOT/ndk_path.txt"

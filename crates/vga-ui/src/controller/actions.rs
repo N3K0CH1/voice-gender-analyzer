@@ -444,6 +444,7 @@ impl<H: PlatformHost> StudioController<H> {
         self.stop_playback_now();
         self.clear_hovers();
         self.prefs.prompt_idx = drill.suggested_prompt_idx.clamp(0, 3) as usize;
+        self.host.save_prefs(&self.prefs);
         self.active_drill = Some(drill);
         if in_focus {
             self.focus_mode = true;

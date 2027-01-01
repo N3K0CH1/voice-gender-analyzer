@@ -151,15 +151,21 @@ impl<H: PlatformHost> StudioController<H> {
 
         // Track scarce Champagne Gold >= 3.0s continuous in-goal voiced streak!
         let goal_mode = self.goal_mode_code();
-        if snap.cur_f0 > 0.0
+        if goal_mode == 0 {
+            self.goal_streak_s = 0.0;
+        } else if snap.cur_f0 > 0.0
             && snap.voiced_count > 0
             && is_female_pct_in_goal(snap.overall_female_pct as f32, goal_mode)
         {
             if dt > 0.0 {
                 self.goal_streak_s += dt;
             }
-        } else if snap.cur_f0 > 0.0 && goal_mode > 0 {
+        } else if snap.cur_f0 > 0.0 {
             self.goal_streak_s = (self.goal_streak_s - dt * 0.6).max(0.0);
+        } else if dt > 0.0 {
+            // Decay gently on silence/unvoiced pauses so brief breaths preserve momentum
+            // while sustained silence clears the Champagne Gold badge cleanly.
+            self.goal_streak_s = (self.goal_streak_s - dt * 0.45).max(0.0);
         }
 
         if self.live_hist.len() >= 240 {
@@ -217,6 +223,13 @@ impl<H: PlatformHost> StudioController<H> {
             let snap = eval_live_buffer(&tail_pcm, LIVE_SR, gate);
             self.apply_live_snapshot(snap, total_elapsed_s, ui);
             return;
+        }
+        // Never overwrite an unread completed snapshot waiting in `live_dsp_rx`.
+        if self.live_dsp_rx.is_some() {
+            self.poll_live_dsp_worker(ui);
+            if self.live_dsp_rx.is_some() {
+                return;
+            }
         }
         if self
             .live_dsp_busy

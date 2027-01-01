@@ -377,7 +377,13 @@ public class MainActivity extends NativeActivity {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
             if (requestCode == ExportController.REQ_SAVE_EXPORT) {
+                ExportController.PendingSave dropped = pendingSave;
                 pendingSave = null;
+                // Keep normal user Cancel (`RESULT_CANCELED`) silent (matching Desktop);
+                // only report an error if SAF returned RESULT_OK without a destination URI.
+                if (resultCode == RESULT_OK && dropped != null) {
+                    nativeOnExportResult(false, ExportController.fallbackErrMsg(dropped.errMsg));
+                }
             }
             return;
         }

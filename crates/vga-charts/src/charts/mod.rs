@@ -148,9 +148,9 @@ pub(crate) fn nearest_voiced_f0(
         return None;
     }
     let can_bsearch = pts.len() > 32
-        && pts[0].t.is_finite()
-        && pts[pts.len() - 1].t.is_finite()
-        && pts[pts.len() - 1].t >= pts[0].t;
+        && pts
+            .windows(2)
+            .all(|w| w[0].t.is_finite() && w[1].t.is_finite() && w[0].t <= w[1].t);
     let slice = if can_bsearch {
         let lo = target_t - max_dt;
         let start = pts.partition_point(|p| p.t.is_finite() && p.t < lo);
@@ -174,4 +174,29 @@ pub(crate) fn nearest_voiced_f0(
         }
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::nearest_voiced_f0;
+    use vga_core::PitchPt;
+
+    #[test]
+    fn nearest_voiced_f0_handles_non_monotonic_pitch_curve() {
+        let mut pts: Vec<PitchPt> = (0..40)
+            .map(|i| PitchPt {
+                t: i as f64 * 0.1,
+                f0: 200.0,
+                rms: 0.2,
+            })
+            .collect();
+        // Insert a non-monotonic dip while keeping pts[0].t <= pts[last].t
+        pts[25] = PitchPt {
+            t: 0.42,
+            f0: 245.0,
+            rms: 0.2,
+        };
+        let got = nearest_voiced_f0(&pts, 0.43, 0.05);
+        assert_eq!(got, Some((0.42, 245.0)));
+    }
 }

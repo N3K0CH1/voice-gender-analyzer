@@ -18,7 +18,10 @@ if [ -x "$TOOLCHAIN_ROOT/jdk-17/bin/javac" ]; then
 elif [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ]; then
     JDK_DIR="$JAVA_HOME"
 elif command -v javac >/dev/null 2>&1; then
-    JDK_DIR="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"
+    CAND_JDK="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"
+    if [ -x "$CAND_JDK/bin/javac" ] && [ -x "$CAND_JDK/bin/keytool" ]; then
+        JDK_DIR="$CAND_JDK"
+    fi
 fi
 
 # Auto-detect Android SDK: prefer local user-space toolchain, fall back to ANDROID_HOME / ANDROID_SDK_ROOT
@@ -106,11 +109,22 @@ echo "JDK:  $JDK_DIR"
 echo "SDK:  $SDK_DIR (android-35 / build-tools $(basename "$BT_DIR"))"
 echo "NDK:  $NDK_DIR"
 
-# 1. Regenerate unified Rust icons if missing, stale vs vga-icon source, or requested
-if [ ! -f "$AND_DIR/res/mipmap-xxxhdpi/ic_launcher.png" ] \
-    || [ "$ROOT_DIR/crates/vga-icon/src/lib.rs" -nt "$AND_DIR/res/mipmap-xxxhdpi/ic_launcher.png" ] \
-    || [ "$ROOT_DIR/crates/vga-icon/src/bin/gen_android_icons.rs" -nt "$AND_DIR/res/mipmap-xxxhdpi/ic_launcher.png" ] \
-    || [ "${REGEN_ANDROID_ICONS:-0}" = "1" ]; then
+# 1. Regenerate unified Rust icons if any mipmap density is missing, stale vs vga-icon source, or requested
+NEED_ICON_REGEN=0
+if [ "${REGEN_ANDROID_ICONS:-0}" = "1" ]; then
+    NEED_ICON_REGEN=1
+else
+    for DENSITY in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+        ICON_F="$AND_DIR/res/mipmap-${DENSITY}/ic_launcher.png"
+        if [ ! -f "$ICON_F" ] \
+            || [ "$ROOT_DIR/crates/vga-icon/src/lib.rs" -nt "$ICON_F" ] \
+            || [ "$ROOT_DIR/crates/vga-icon/src/bin/gen_android_icons.rs" -nt "$ICON_F" ]; then
+            NEED_ICON_REGEN=1
+            break
+        fi
+    done
+fi
+if [ "$NEED_ICON_REGEN" = "1" ]; then
     (
         cd "$ROOT_DIR"
         cargo run --quiet --profile qa -p vga-icon --features png --bin vga-gen-android-icons -- "$AND_DIR/res"

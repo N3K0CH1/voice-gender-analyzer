@@ -372,13 +372,16 @@ impl<H: PlatformHost> StudioController<H> {
         codec_name: String,
         ui: &AppWindow,
     ) {
+        // Respect single-flight guard before short-PCM handling so stale/concurrent events
+        // never pop spurious toasts while another analysis worker is in flight.
+        if self.worker_rx.is_some() || (self.analyzing && self.pending_uri.is_none()) {
+            return;
+        }
         if pcm.len() < 1024 || sr == 0 {
-            if self.worker_rx.is_none() {
-                self.analyzing = false;
-                self.pending_uri = None;
-                ui.set_is_analyzing(false);
-                self.dirty.insert(DirtyFlags::PREFS);
-            }
+            self.analyzing = false;
+            self.pending_uri = None;
+            ui.set_is_analyzing(false);
+            self.dirty.insert(DirtyFlags::PREFS);
             let li = lang_idx(&self.prefs.lang);
             self.set_toast(ui_str(li, U_SHORT_REC), true, 4000);
             self.sync_to_ui(ui);

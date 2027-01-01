@@ -1462,3 +1462,125 @@ fn test_v324_android_failed_mic_restart_stops_active_host_recorder() {
     );
     assert!(!ctrl.borrow().is_capturing_effective());
 }
+
+#[test]
+fn test_v325_live_streak_decay_rx_guard_short_pcm_and_sky_gating() {
+    let (win, ui) = create_test_window();
+    win.set_size(PhysicalSize::new(1220, 880));
+    let mut host = MockHost::new(UiPlatformProfile::Desktop);
+    host.async_workers = true;
+    let prefs = AppPrefs {
+        identity: "female".to_string(),
+        identity_confirmed: true,
+        prompt_idx: 0,
+        ..AppPrefs::default()
+    };
+    let ctrl = Rc::new(RefCell::new(StudioController::new(host, prefs)));
+    ctrl.borrow_mut().init_ui(&ui);
+    bind_ui_callbacks(&ui, Rc::clone(&ctrl));
+
+    // 1. Selecting a reading prompt persists `prompt_idx` via `host.save_prefs`
+    let saves_before = ctrl.borrow().host.saved_prefs.len();
+    ui.global::<AppActions>().invoke_select_prompt(2);
+    assert_eq!(ctrl.borrow().prefs.prompt_idx, 2);
+    assert_eq!(ctrl.borrow().host.saved_prefs.len(), saves_before + 1);
+    assert_eq!(ctrl.borrow().host.saved_prefs.last().unwrap().prompt_idx, 2);
+
+    // 2. `toggle_playback` when PCM buffers are missing must NOT report success or start playing
+    ui.global::<AppActions>().invoke_play_toggle();
+    assert!(!ctrl.borrow().is_playing_effective());
+    assert!(ui.get_toast_is_error());
+
+    // 3. Hidden observatory sky is NOT re-rendered on `force_all` when `starmap_visible == false`
+    {
+        let mut c = ctrl.borrow_mut();
+        c.mode = crate::StudioMode::Result;
+        c.active_tab = crate::ResultTab::Overview;
+        ui.set_mode(1);
+        ui.set_active_tab(0);
+        ui.global::<ResultState>().set_journey_sky_image(slint::Image::default());
+        c.render_kinetic_canvases_to_ui(&ui, true);
+        assert_eq!(
+            ui.global::<ResultState>().get_journey_sky_image().size(),
+            slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(0, 0).size(),
+            "Hidden observatory sky must not be rendered on Overview tab"
+        );
+    }
+
+    // 4. Short-PCM arrival while another worker is in flight must NOT pop spurious U_SHORT_REC toast
+    {
+        let mut c = ctrl.borrow_mut();
+        let (_tx, rx) = std::sync::mpsc::channel();
+        c.worker_rx = Some(rx);
+        c.analyzing = true;
+        c.set_toast("", false, 0);
+        c.sync_to_ui(&ui);
+        c.spawn_analyze_pcm(
+            "short.wav".into(),
+            vec![0.0; 128],
+            16_000,
+            1,
+            0,
+            0.0,
+            "wav".into(),
+            "pcm".into(),
+            &ui,
+        );
+        assert!(c.analyzing && c.worker_rx.is_some());
+        assert!(
+            ui.get_toast_msg().is_empty(),
+            "Short PCM while another analysis is in flight must not emit spurious toast"
+        );
+        c.worker_rx = None;
+        c.analyzing = false;
+    }
+
+    // 5. Goal streak decays during silence (`cur_f0 <= 0.0`) so Champagne Gold badge turns off
+    ui.global::<AppActions>().invoke_start_live();
+    {
+        let mut c = ctrl.borrow_mut();
+        c.goal_streak_s = 3.2;
+        c.live_last_elapsed_s = 4.0;
+        let silent = vga_core::LiveSnapshot {
+            cur_f0: -1.0,
+            voiced_count: 0,
+            ..vga_core::LiveSnapshot::default()
+        };
+        for step in 1..=8 {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let gen = c.live_capture_gen;
+            tx.send((silent, 4.0 + step as f64 * 0.5, gen)).unwrap();
+            c.live_dsp_rx = Some(rx);
+            assert!(c.poll_live_dsp_worker(&ui));
+        }
+        assert!(
+            c.goal_streak_s < 3.0,
+            "Goal streak must decay during sustained silence (got {})",
+            c.goal_streak_s
+        );
+        assert!(!ui.global::<ResultState>().get_goal_streak_active());
+    }
+
+    // 6. `tick_100ms` drains unread `live_dsp_rx` rather than overwriting it with a new worker
+    {
+        let mut c = ctrl.borrow_mut();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let gen = c.live_capture_gen;
+        let snap = vga_core::LiveSnapshot {
+            cur_f0: 218.0,
+            voiced_count: 12,
+            overall_female_pct: 86.0,
+            overall_male_pct: 14.0,
+            ..vga_core::LiveSnapshot::default()
+        };
+        tx.send((snap, 9.0, gen)).unwrap();
+        c.live_dsp_rx = Some(rx);
+        c.host.capture_shared().push_block(&[0.2f32; 4410], LIVE_SR);
+        c.tick_100ms(&ui);
+        assert!(
+            (c.live_snap.cur_f0 - 218.0).abs() < 1e-6,
+            "Unread live_dsp_rx snapshot must be drained and applied, never overwritten"
+        );
+    }
+    ui.global::<AppActions>().invoke_cancel_live();
+}

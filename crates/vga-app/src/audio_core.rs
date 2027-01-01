@@ -127,6 +127,11 @@ impl LiveCaptureShared {
     }
 
     /// Drain any pending samples from the wait-free SPSC staging ring into `pcm`.
+    ///
+    /// Live capture is intentionally hard-capped at `LIVE_MAX_SAMPLES` (90 s, matching
+    /// `VGA_MAX_ANALYZE_SECONDS` and the 90 s auto-stop in `StudioController`). Once full,
+    /// advancing `spsc_read` by `avail` discards samples past 90 s so the wait-free producer
+    /// ring never stalls while `snapshot_tail_10s()` reports `90.0 s` and triggers auto-stop.
     fn drain_into_locked(&self, pcm: &mut Vec<f32>) {
         let mut r = self.spsc_read.load(Ordering::Relaxed);
         let w = self.spsc_write.load(Ordering::Acquire);

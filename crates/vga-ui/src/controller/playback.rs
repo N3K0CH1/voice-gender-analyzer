@@ -5,7 +5,10 @@ use std::time::Duration;
 
 use slint::{ComponentHandle, Model, SharedString};
 use vga_app::session::compact_filename;
-use vga_core::{clamp_f64, desk_str, fmt_c_template, fmt_mm_ss_tenths, lang_idx, FmtArg, DS_TAKE_TOAST_FMT};
+use vga_core::{
+    clamp_f64, desk_str, fmt_c_template, fmt_mm_ss_tenths, lang_idx, ui_str, FmtArg,
+    DS_TAKE_TOAST_FMT, U_TOAST_NEED_AUDIO,
+};
 
 use super::{DirtyFlags, ResultTab, StudioController, StudioMode};
 use crate::host::PlatformHost;
@@ -92,7 +95,10 @@ impl<H: PlatformHost> StudioController<H> {
                 }
             }
         }
-        true
+        self.is_playing_flag = false;
+        let li = lang_idx(&self.prefs.lang);
+        self.set_toast(ui_str(li, U_TOAST_NEED_AUDIO), true, 3000);
+        false
     }
 
     pub fn toggle_playback(&mut self, ui: &AppWindow) {

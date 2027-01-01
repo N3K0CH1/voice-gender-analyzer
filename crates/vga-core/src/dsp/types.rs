@@ -393,6 +393,7 @@ impl VgaSummary {
         let (sibilant_cog_hz, sibilant_peak_hz) = if !self.sibilant_cog_hz.is_finite()
             || !self.sibilant_peak_hz.is_finite()
             || self.sibilant_cog_hz <= 0.0
+            || self.sibilant_peak_hz <= 0.0
             || self.sibilant_cog_hz > 1e12
             || self.sibilant_peak_hz > 1e12
         {
@@ -400,7 +401,7 @@ impl VgaSummary {
         } else {
             (
                 fin_round(self.sibilant_cog_hz, 0),
-                fin_round(self.sibilant_peak_hz, 0).max(0.0),
+                fin_round(self.sibilant_peak_hz, 0),
             )
         };
         let mut scores = self.scores;

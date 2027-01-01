@@ -147,12 +147,13 @@ impl AppPrefs {
             0
         };
         format!(
-            "lang={lang}\ntheme={}\nexpl={expl}\nidentity={identity}\nidentity_confirmed={}\ngate_idx={}\nauto_stop={auto_stop}\nauto_boost={}\nscale={}\nmic_mode={}\naccent={accent}\nhigh_contrast={}\nglow={glow}\ncompact_density={}\ncompact_hero={}\ninspector={}\n",
+            "lang={lang}\ntheme={}\nexpl={expl}\nidentity={identity}\nidentity_confirmed={}\ngate_idx={}\nauto_stop={auto_stop}\nauto_boost={}\nscale={}\nprompt_idx={}\nmic_mode={}\naccent={accent}\nhigh_contrast={}\nglow={glow}\ncompact_density={}\ncompact_hero={}\ninspector={}\n",
             if self.dark { "dark" } else { "light" },
             if self.identity_confirmed { 1 } else { 0 },
             self.gate_idx.min(2),
             if self.auto_boost { 1 } else { 0 },
             normalize_scale_pct(self.ui_scale_pct),
+            self.prompt_idx.min(3),
             self.android_mic_mode.min(1),
             if self.high_contrast { 1 } else { 0 },
             if self.compact_density { 1 } else { 0 },
@@ -231,6 +232,13 @@ impl AppPrefs {
                 "scale" => {
                     if let Ok(sc) = v.parse::<i32>() {
                         p.ui_scale_pct = normalize_scale_pct(sc);
+                    }
+                }
+                "prompt_idx" => {
+                    if let Ok(pi) = v.parse::<usize>() {
+                        if pi <= 3 {
+                            p.prompt_idx = pi;
+                        }
                     }
                 }
                 "mic_mode" => {

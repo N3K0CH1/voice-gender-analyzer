@@ -11,7 +11,7 @@ use vga_app::audio_desktop::{enumerate_devices, AudioEngine};
 use vga_app::media_decode::decode_path_with_fallback;
 use vga_app::prefs::{save_prefs, AppPrefs};
 use vga_app::{AudioDeviceList, AudioEngineBackend, LiveCaptureShared};
-use vga_core::{lang_idx, ui_str, U_SYS_DEF};
+use vga_core::{ext_str, lang_idx, ui_str, U_SYS_DEF, X_NO_FILE_PICKER};
 use vga_desktop::platform::{self, DialogOutcome};
 use vga_ui::{
     AppWindow, ExportPayload, HostEvent, PathDecoderFn, PlatformHost, UiPlatformProfile,
@@ -229,8 +229,9 @@ impl PlatformHost for DesktopHost {
                 }
                 Ok(DialogOutcome::Unavailable) => {
                     self.open_dialog_rx = None;
+                    let li = lang_idx(&self.lang_code);
                     self.queued_events.push(HostEvent::Toast {
-                        msg: "No system file picker (zenity/kdialog) found — drag & drop an audio file onto the window.".to_string(),
+                        msg: ext_str(li, X_NO_FILE_PICKER).to_string(),
                         is_error: true,
                         dur_ms: 5000,
                     });

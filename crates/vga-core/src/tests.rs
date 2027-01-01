@@ -2952,3 +2952,58 @@ fn test_v324_live_and_offline_exact_fit_terminal_yin_frames() {
         snap.voiced_count
     );
 }
+
+#[test]
+fn test_v325_scrubbed_sibilant_sentinel_fmt_padding_bw_and_denoise_tail() {
+    use crate::i18n::{fmt_c_template, FmtArg};
+
+    // 1. `scrubbed()` must reset both sibilant fields to -1.0 when peak is unmeasured (-1.0)
+    let sum = VgaSummary {
+        sibilant_cog_hz: 6400.0,
+        sibilant_peak_hz: -1.0,
+        ..VgaSummary::default()
+    };
+    let sc = sum.scrubbed();
+    assert_eq!(sc.sibilant_cog_hz, -1.0);
+    assert_eq!(sc.sibilant_peak_hz, -1.0);
+
+    // 2. `%s`, `%f`, `%g` honor width and zero_pad flags cleanly
+    assert_eq!(fmt_c_template("%5s", &[FmtArg::Str("hi")]), "   hi");
+    assert_eq!(fmt_c_template("%06.1f", &[FmtArg::Float(3.5)]), "0003.5");
+    assert_eq!(fmt_c_template("%+07.1f", &[FmtArg::Float(-3.5)]), "-0003.5");
+    assert_eq!(fmt_c_template("%6g", &[FmtArg::Float(42.0)]), "    42");
+    assert_eq!(fmt_c_template("%06g", &[FmtArg::Float(42.0)]), "000042");
+
+    // 3. `estimate_bandwidth` evaluates an exact-fit single window (`n_sig == win_s`)
+    let exact_win = vec![0.25f64; 640];
+    let bw = estimate_bandwidth(None, &exact_win, 16_000);
+    assert!((3400..=8000).contains(&bw), "unexpected exact-fit bw={bw}");
+
+    // 4. `spectral_denoise_f64` covers trailing `< hop` samples when `(n - nfft) % hop != 0`
+    let sr = 16_000u32;
+    let n = 16_000 + 63; // (n - 512) % 128 != 0
+    let mut noisy = vec![0.0f64; n];
+    for (i, slot) in noisy.iter_mut().enumerate() {
+        let t = i as f64 / sr as f64;
+        // Alternate speech burst (0.0..0.5s) and steady hiss (0.5..1.0s) so denoiser engages
+        let hiss = 0.04 * ((i as f64 * 1.7321).sin());
+        let voice = if i < 8000 {
+            0.35 * (2.0 * PI * 210.0 * t).sin()
+        } else {
+            0.0
+        };
+        *slot = voice + hiss;
+    }
+    let orig_tail = noisy[n - 32..].to_vec();
+    if spectral_denoise_f64(&mut noisy, sr) {
+        let diff: f64 = noisy[n - 32..]
+            .iter()
+            .zip(orig_tail.iter())
+            .map(|(a, b)| (a - b).abs())
+            .sum();
+        assert!(
+            diff > 1e-4,
+            "Trailing <hop samples must be denoised by anchored final STFT frame (diff={diff})"
+        );
+    }
+}

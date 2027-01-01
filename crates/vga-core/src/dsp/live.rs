@@ -174,7 +174,10 @@ pub fn eval_live_buffer(pcm: &[f32], sr_in: u32, noise_gate_mult: f64) -> LiveSn
                 if vf0[k] <= 156.0 {
                     continue;
                 }
-                let s = (vidx[k] * hop).min(win_n - 640);
+                let s = vidx[k] * hop;
+                if s + 640 > win_n {
+                    continue;
+                }
                 for n in 0..640 {
                     seg_w[n] = x[s + n] * hann_lv[n];
                 }

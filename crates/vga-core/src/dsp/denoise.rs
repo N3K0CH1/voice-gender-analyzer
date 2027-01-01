@@ -32,6 +32,10 @@ pub(crate) fn frame_diff_ratio_f64(x: &[f64], start: usize, win_len: usize) -> f
 type RealFftPair = (Arc<dyn RealToComplex<f64>>, Arc<dyn ComplexToReal<f64>>);
 
 pub(crate) fn cached_real_fft_plans(nfft: usize) -> &'static RealFftPair {
+    debug_assert!(
+        nfft == 512 || nfft == 1024,
+        "cached_real_fft_plans only supports 512 or 1024, got {nfft}"
+    );
     static PLANS_512: OnceLock<RealFftPair> = OnceLock::new();
     static PLANS_1024: OnceLock<RealFftPair> = OnceLock::new();
     let cell = if nfft > 512 { &PLANS_1024 } else { &PLANS_512 };
@@ -177,10 +181,17 @@ pub(crate) fn spectral_denoise_unchecked_f64(buf: &mut [f64], sr: u32) -> bool {
     let mut w_sum = vec![0.0f64; n];
     let inv_nfft = 1.0 / (nfft as f64);
 
+    let mut frame_offs: Vec<usize> = (0..n_stft).map(|t| t * hop).collect();
+    if let Some(&last_off) = frame_offs.last() {
+        let tail_off = n.saturating_sub(nfft);
+        if last_off < tail_off {
+            frame_offs.push(tail_off);
+        }
+    }
+
     const ALPHA_DD: f64 = 0.90;
     const G_MIN: f64 = 0.25;
-    for t in 0..n_stft {
-        let off = t * hop;
+    for off in frame_offs {
         for j in 0..nfft {
             time_in[j] = buf[off + j] * win[j];
         }

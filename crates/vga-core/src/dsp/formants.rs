@@ -562,7 +562,7 @@ pub fn estimate_bandwidth(x44: Option<&[f64]>, x16: &[f64], orig_sr: u32) -> i32
     let win_s = if use_44 { 1764usize } else { 640usize };
     let hop = win_s / 2;
 
-    if n_sig <= win_s {
+    if n_sig < win_s {
         return ((orig_sr / 2) as i32).min(20000);
     }
 
@@ -573,7 +573,7 @@ pub fn estimate_bandwidth(x44: Option<&[f64]>, x16: &[f64], orig_sr: u32) -> i32
     }
     let mut cands = Vec::with_capacity((n_sig - win_s) / hop + 1);
     let mut s = 0usize;
-    while s < n_sig - win_s {
+    while s + win_s <= n_sig {
         let mut ss = 0.0f64;
         let mut zc = 0usize;
         for j in 0..win_s {

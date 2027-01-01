@@ -87,15 +87,15 @@ public final class VgaShareProvider extends ContentProvider {
 
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
+        String[] cols = (projection != null && projection.length > 0)
+            ? projection
+            : new String[] { OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE };
         File f;
         try {
             f = resolveSafeFile(uri);
         } catch (FileNotFoundException e) {
-            return null;
+            return new MatrixCursor(cols, 0);
         }
-        String[] cols = (projection != null && projection.length > 0)
-            ? projection
-            : new String[] { OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE };
         MatrixCursor mc = new MatrixCursor(cols, 1);
         Object[] row = new Object[cols.length];
         for (int i = 0; i < cols.length; ++i) {

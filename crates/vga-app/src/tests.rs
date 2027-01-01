@@ -77,7 +77,7 @@ fn test_prefs_ini_roundtrip_and_invalid_values() {
         auto_stop_s: 30,
         auto_boost: false,
         ui_scale_pct: 150,
-        prompt_idx: 0,
+        prompt_idx: 2,
         android_mic_mode: 1,
         accent_variant: "velvet".to_string(),
         high_contrast: true,
@@ -91,13 +91,14 @@ fn test_prefs_ini_roundtrip_and_invalid_values() {
     assert_eq!(parsed, p);
 
     // Invalid/malicious fields safely fall back to defaults
-    let bad = "lang=../../etc\ntheme=neon\nexpl=evil\nidentity=admin\ngate_idx=99\nauto_stop=999\nscale=9999\nmic_mode=7\naccent=rainbow\nglow=mega\n";
+    let bad = "lang=../../etc\ntheme=neon\nexpl=evil\nidentity=admin\ngate_idx=99\nauto_stop=999\nscale=9999\nprompt_idx=9\nmic_mode=7\naccent=rainbow\nglow=mega\n";
     let safe = AppPrefs::parse_ini(bad);
     assert_eq!(safe.lang, "en");
     assert!(safe.dark);
     assert_eq!(safe.expl, "beginner");
     assert_eq!(safe.identity, "");
     assert_eq!(safe.gate_idx, 1);
+    assert_eq!(safe.prompt_idx, 0);
 
     // Human-edited boolean words + atmosphere aliases + serialize_ini sanitization
     let friendly = AppPrefs::parse_ini(
